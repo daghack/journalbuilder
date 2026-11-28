@@ -153,6 +153,7 @@ macro_rules! first_pages {
 
 first_pages!(
     becoming_us,
+    black_glass,
     black_priests,
     copper_letter_1,
     first_codex,
@@ -161,9 +162,11 @@ first_pages!(
     lang_font,
     loche_rules,
     matter_of_pyrius,
+    moonwater,
     night_almanac,
     nivelia_letters,
     raven_constellations,
+    undertide,
     welcome_home,
 );
 
