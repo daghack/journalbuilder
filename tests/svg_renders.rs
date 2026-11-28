@@ -162,6 +162,7 @@ first_pages!(
     lang_font,
     loche_rules,
     matter_of_pyrius,
+    moon_wake,
     moonwater,
     night_almanac,
     nivelia_letters,
