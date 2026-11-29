@@ -18,7 +18,9 @@
 //! `linked_content` lists content kept outside the journal, read as it's
 //! asked for (see `Resources::with_linked_content`): folders of content
 //! files, or content files, each a path from the journal's directory or an
-//! absolute one (`~/` for the home directory).
+//! absolute one (`~/` for the home directory). `palette` names the
+//! journal's colours, `"palette": { "teal": "#2f6f6a" }`, which scripts
+//! read with `palette("teal")`.
 
 use super::resources::Resources;
 use super::sources::Sources;
@@ -48,6 +50,9 @@ pub struct Manifest {
     /// Content outside the journal, in front of its own: folders and files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linked_content: Vec<String>,
+    /// The journal's colours by name, for `palette(name)`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub palette: std::collections::BTreeMap<String, String>,
 }
 
 impl Manifest {
@@ -74,6 +79,14 @@ impl Manifest {
             }
             if manifest.linked_content[..i].contains(link) {
                 return Err(format!("linked_content lists '{}' twice", link));
+            }
+        }
+        for (name, colour) in &manifest.palette {
+            if !valid_name(name) {
+                return Err(format!("palette colour '{}' isn't a name: letters, digits and _ only", name));
+            }
+            if colour.trim().is_empty() {
+                return Err(format!("palette colour '{}' is empty", name));
             }
         }
         Ok(manifest)
@@ -117,6 +130,40 @@ impl Journal {
         Ok(Journal { dir, manifest, entries })
     }
 
+    /// Its checks, `checks/NAME.rhai`, by name, in order: scripts that
+    /// test its puzzles (that they solve, say), passing if they run.
+    pub fn checks(&self) -> Result<Vec<String>, String> {
+        let dir = self.dir.join("checks");
+        if !dir.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&dir).map_err(|e| format!("couldn't read {}: {}", dir.display(), e))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|ext| ext == "rhai"))
+            .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
+    /// Run the check `name` (see `checks`) in an engine of its own.
+    pub fn run_check(&self, library: Resources, name: &str) -> Result<(), String> {
+        let path = self.dir.join("checks").join(format!("{}.rhai", name));
+        self.run_script(library, &path).map(|_| ())
+    }
+
+    /// Run the script at `path` with the journal's resources, as an entry
+    /// is run (it has `journal_entry` to add pages to), giving the entry it
+    /// built.
+    pub fn run_script(&self, library: Resources, path: &Path) -> Result<Entry, String> {
+        let source = std::fs::read_to_string(path).map_err(|e| format!("couldn't read {}: {}", path.display(), e))?;
+        let mut engine = self.engine(library)?;
+        engine.build_entry(&source).map_err(|err| match err.line {
+            Some(line) => format!("{}:{}: {}", path.display(), line, err.message),
+            None => format!("{}: {}", path.display(), err.message),
+        })
+    }
+
     /// The journal's name: its directory's.
     pub fn name(&self) -> String {
         self.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -130,7 +177,7 @@ impl Journal {
 
     /// Its own resources, in front of `library`'s, without its links.
     pub fn own_resources(&self, library: Resources) -> Resources {
-        Resources::dir(&self.dir).over(library)
+        Resources::dir(&self.dir).with_palette(&self.manifest.palette).over(library)
     }
 
     /// Where its linked content is: each path from its directory, or

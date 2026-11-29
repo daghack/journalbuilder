@@ -39,7 +39,6 @@ use super::glyphs::{add_glyphs, Glyph, GLYPH_PROPS};
 use super::illustrations::description;
 use super::locks::{self, LockValue};
 use super::options::{apply_props, check_keys, declared_defaults, over_defaults, unwrap_runtime, Settings};
-use super::random::SharedRng;
 use super::sources::Sources;
 use super::text_settings::{ParagraphStyle, TypeStyle};
 use super::text_styles::{whole, TextStyleLibrary};
@@ -441,8 +440,8 @@ fn symbol_of(caller: &str, set: &SymbolSet, symbol: &Dynamic) -> RhaiResult<u32>
 
 /// Add what `set` draws for `glyphs` (each standing for one of its symbols)
 /// to `canvas`: a simple set's strokes in its style, a scripted set's
-/// drawings. The generator is only borrowed after any script has run.
-fn add_drawn(ctx: &NativeCallContext, canvas: &mut Canvas, glyphs: Vec<Glyph>, set: &SymbolSet, rng: &SharedRng) -> RhaiResult<Canvas> {
+/// drawings.
+fn add_drawn(ctx: &NativeCallContext, canvas: &mut Canvas, glyphs: Vec<Glyph>, set: &SymbolSet) -> RhaiResult<Canvas> {
     const CALLER: &str = "canvas.add";
     let mut placed = Vec::with_capacity(glyphs.len());
     for (i, g) in glyphs.iter().enumerate() {
@@ -464,11 +463,11 @@ fn add_drawn(ctx: &NativeCallContext, canvas: &mut Canvas, glyphs: Vec<Glyph>, s
     }
     let style = set.style().map_err(|e| format!("{}: {}", CALLER, e))?;
     let mut result = Ok(());
-    let canvas = canvas.update(|data| result = add_glyphs(data, &placed, |_| false, &style, &mut *rng.borrow_mut()));
+    let canvas = canvas.update(|data| result = data.drawing(|data, rng| add_glyphs(data, &placed, |_| false, &style, rng)));
     result.map(|()| canvas)
 }
 
-pub fn register(engine: &mut Engine, library: Rc<SymbolSetLibrary>, rng: SharedRng) {
+pub fn register(engine: &mut Engine, library: Rc<SymbolSetLibrary>) {
     engine.register_type_with_name::<SymbolSet>("SymbolSet");
     let lib = library.clone();
     engine.register_fn("symbol_set", move |ctx: NativeCallContext, name: &str| -> RhaiResult<SymbolSet> {
@@ -505,13 +504,13 @@ pub fn register(engine: &mut Engine, library: Rc<SymbolSetLibrary>, rng: SharedR
         symbols.into_iter().map(|s| set.glyph(s).map(|g| Dynamic::from(Glyph::new(g))).map_err(|e| format!("glyphs: {}", e).into())).collect()
     });
 
-    let r = rng.clone();
-    engine.register_fn("add", move |ctx: NativeCallContext, canvas: &mut Canvas, glyph: Glyph, set: SymbolSet| -> RhaiResult<Canvas> {
-        add_drawn(&ctx, canvas, vec![glyph], &set, &r)
+    // Drawn on the canvas's own stream.
+    engine.register_fn("add", |ctx: NativeCallContext, canvas: &mut Canvas, glyph: Glyph, set: SymbolSet| -> RhaiResult<Canvas> {
+        add_drawn(&ctx, canvas, vec![glyph], &set)
     });
-    engine.register_fn("add", move |ctx: NativeCallContext, canvas: &mut Canvas, glyphs: Array, set: SymbolSet| -> RhaiResult<Canvas> {
+    engine.register_fn("add", |ctx: NativeCallContext, canvas: &mut Canvas, glyphs: Array, set: SymbolSet| -> RhaiResult<Canvas> {
         let glyphs = super::glyphs::glyph_array("canvas.add", glyphs)?;
-        add_drawn(&ctx, canvas, glyphs, &set, &rng)
+        add_drawn(&ctx, canvas, glyphs, &set)
     });
 }
 

@@ -1,0 +1,6 @@
+{
+  "description": "A to Z in plain, easy to read: the symbols of a base-26 text (the Veiled's heart).",
+  "glyphset": "plain",
+  "glyphs": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],
+  "style": "plain_hand"
+}

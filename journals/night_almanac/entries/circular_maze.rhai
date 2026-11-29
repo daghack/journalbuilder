@@ -25,11 +25,11 @@ let leaf = book::leaf("circular_maze", 17);
 // The maze, its walls heavy, in a wall of black with the days ticked round
 // it, on the lines he set it out by.
 let heart = vec2(540, 820);
-plates::construction(leaf.under, heart, 590, 560, SEPIA);
+leaf.under.add(plates::construction(heart, 590, 560, SEPIA));
 let maze = illustration("circular_maze", #{ size: 1000.0, glyph_size: 52.0, editor: "maze" })
 	.run(#{ maze: made.get("lab.maze").value(), wall_style: #{ style: inks::contour(INK, 2.4) } })[0];
 leaf.figures.add(maze.translate_by(heart - vec2(500, 500)));
-engraving::dark(leaf.figures, shapes::ring(heart, 490.0, 507.0), INK, 3.0);
+leaf.figures.add(engraving::dark(shapes::ring(heart, 490.0, 507.0), INK, 3.0));
 leaf.figures.add(new_circle(heart, 516.0), inks::contour(INK, 1.8));
 leaf.figures.add(plates::ticks(heart, 364, 519.0, 527.0, 28, 536.0), inks::fine(INK, 0.9));
 leaves::clear(leaf, new_circle(heart, 540), 6);
@@ -37,7 +37,7 @@ leaves::clear(leaf, new_circle(heart, 540), 6);
 // The moon he went in by, worked out: its disc set out with the compass,
 // the dark side inked solid.
 let moon_at = vec2(1040, 175);
-plates::construction(leaf.under, moon_at, 120, 0.0, SEPIA);
+leaf.under.add(plates::construction(moon_at, 120, 0.0, SEPIA));
 leaf.under.add(new_circle(moon_at, 104), inks::pencil(SEPIA, 0.8));
 leaf.figures.add(inks::moon(art::moon(moon_at, 88.0, 0.86), INK, 2.0, #{ gap: 2.6 }));
 leaves::clear(leaf, new_circle(moon_at, 124), 4);

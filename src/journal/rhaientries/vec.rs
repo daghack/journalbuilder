@@ -72,6 +72,13 @@ impl Vec2 {
             .with_fn("-", |a: Self, b: Self| Vec2::new(a.x - b.x, a.y - b.y))
             .with_fn("-", |a: Self| a.scaled(-1.0))
             .with_fn("*", |a: Self, k: Dynamic| -> RhaiResult<Self> { Ok(a.scaled(float("*", "a vec's factor", &k)?)) })
+            .with_fn("*", |a: Self, b: Self| Vec2::new(a.x * b.x, a.y * b.y))
+            .with_fn("/", |a: Self, b: Self| -> RhaiResult<Self> {
+                if b.x == 0.0 || b.y == 0.0 {
+                    return Err(format!("/: can't divide by vec2({}, {}), which has a 0", b.x, b.y).into());
+                }
+                Ok(Vec2::new(a.x / b.x, a.y / b.y))
+            })
             .with_fn("*", |k: f64, a: Self| a.scaled(k))
             .with_fn("*", |k: INT, a: Self| a.scaled(k as f64))
             .with_fn("/", |a: Self, k: Dynamic| -> RhaiResult<Self> {

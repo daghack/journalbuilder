@@ -96,6 +96,9 @@ pub struct Resources {
     /// Pictures: PNGs and JPEGs.
     pub png_images: Sources,
     pub jpg_images: Sources,
+    /// The journal's colours by name, from its manifest's `palette`, for
+    /// `palette(name)`.
+    pub palette: std::rc::Rc<std::collections::BTreeMap<String, String>>,
 }
 
 impl Resources {
@@ -141,6 +144,7 @@ impl Resources {
             graphs: sources("content", "graph"),
             png_images: sources("images", "png"),
             jpg_images: sources("images", "jpg"),
+            palette: Default::default(),
         }
     }
 
@@ -164,7 +168,18 @@ impl Resources {
             graphs: self.graphs.over(under.graphs),
             png_images: self.png_images.over(under.png_images),
             jpg_images: self.jpg_images.over(under.jpg_images),
+            palette: {
+                let mut palette = (*under.palette).clone();
+                palette.extend(self.palette.iter().map(|(k, v)| (k.clone(), v.clone())));
+                std::rc::Rc::new(palette)
+            },
         }
+    }
+
+    /// These resources with `palette`'s colours.
+    pub fn with_palette(mut self, palette: &std::collections::BTreeMap<String, String>) -> Self {
+        self.palette = std::rc::Rc::new(palette.clone());
+        self
     }
 
     /// These resources with linked content in front of their content: each
@@ -213,6 +228,7 @@ impl Resources {
             graphs: record(self.graphs),
             png_images: record(self.png_images),
             jpg_images: record(self.jpg_images),
+            palette: self.palette,
         };
         (resources, used)
     }

@@ -35,28 +35,26 @@ fn room(size, base) {
 // and middles, #{ at, clear }, the circles lines stop short of: one round
 // the middle's symbols. bordered rings the places' symbols and
 // center_bordered the middle's.
-fn ring(o, m, count) {
+fn ring(_o, m, count) {
 	let t = m.type;
-	let centre = vec2(o.size / 2.0, o.size / 2.0);
-	let radius = o.size / 2.0 - room(o.size, o.base);
-	let glyph = min(t.glyph_scale * t.glyph_scale_factor, room(o.size, o.base));
+	let _centre = vec2(_o.size / 2.0, _o.size / 2.0);
+	let _radius = _o.size / 2.0 - room(_o.size, _o.base);
+	let glyph = min(t.glyph_scale * t.glyph_scale_factor, room(_o.size, _o.base));
 	// From the first middle symbol's middle to the last's, over their size.
 	let row = (count - 1) * spacing();
-	let big = min(glyph * o.center_scale, radius * 0.5 / (1.0 + row / 1.5));
-	let reach = big * row / 2.0;
-	let at = [];
-	for k in 0..o.base {
-		let a = -PI() / 2.0 + 2.0 * PI() * k / o.base;
-		at.push(centre + vec2(a.cos(), a.sin()) * radius);
-	}
-	let middle_at = [];
-	for k in 0..count { middle_at.push(centre + vec2(big * spacing() * k - reach, 0.0)); }
+	let _big = min(glyph * _o.center_scale, _radius * 0.5 / (1.0 + row / 1.5));
+	let _reach = _big * row / 2.0;
+	let at = (0.._o.base).map(|k| {
+		let a = -PI() / 2.0 + 2.0 * PI() * k / _o.base;
+		_centre + vec2(a.cos(), a.sin()) * _radius
+	});
+	let middle_at = (0..count).map(|k| _centre + vec2(_big * spacing() * k - _reach, 0.0));
 	#{
-		centre: centre, radius: radius, at: at, glyph: glyph, big: big,
-		bordered: o.bordered, center_bordered: o.center_bordered,
-		middle_at: middle_at, middle_border: reach + big * 0.75,
-		clear: clear_of(glyph, glyph, o.bordered),
-		middles: [#{ at: centre, clear: reach + clear_of(big, glyph, o.center_bordered) }],
+		centre: _centre, radius: _radius, at: at, glyph: glyph, big: _big,
+		bordered: _o.bordered, center_bordered: _o.center_bordered,
+		middle_at: middle_at, middle_border: _reach + _big * 0.75,
+		clear: clear_of(glyph, glyph, _o.bordered),
+		middles: [#{ at: _centre, clear: _reach + clear_of(_big, glyph, _o.center_bordered) }],
 	}
 }
 
@@ -68,12 +66,14 @@ fn spacing() {
 
 // The symbols in the middle, side by side, symbol symbols[k] in
 // styles[k], and round them all, if the ring's center_bordered, one
-// circle in border_style.
-fn draw_middle(c, r, m, symbols, styles, border_style) {
+// circle in border_style. Gives the canvas.
+fn draw_middle(r, m, symbols, styles, border_style) {
+	let c = new_canvas();
 	if r.center_bordered { c.add(new_circle(r.centre, r.middle_border), border_style); }
 	for k in 0..symbols.len() {
 		draw_symbol(c, m, symbols[k], r.middle_at[k], r.big, false, styles[k]);
 	}
+	c
 }
 
 // How far from the middle of a symbol size across its lines stop, beside
@@ -88,8 +88,7 @@ fn clear_of(size, glyph, bordered) {
 fn symbol_names(set, base) {
 	let own = set.characters();
 	if "-13" in own {
-		let digits = [];
-		for s in 0..base { digits.push(if s <= 13 { s } else { s - 27 }); }
+		let digits = (0..base).map(|s| if s <= 13 { s } else { s - 27 });
 		return digits;
 	}
 	let letters = letters_in(own, "A", "Z");
@@ -100,18 +99,20 @@ fn symbol_names(set, base) {
 }
 
 // The single characters of own from one to another.
-fn letters_in(own, from, to) {
-	own.filter(|c| c.len() == 1 && c >= from && c <= to)
+fn letters_in(own, _from, _to) {
+	own.filter(|c| c.len() == 1 && c >= _from && c <= _to)
 }
 
-// The ring's symbols, drawn on c in style: at place k, symbol k times
+// The ring's symbols, drawn in style, as a canvas: at place k, symbol k times
 // `times` (1 for the symbols in order). Times 0 takes no path, and leaves
 // every place empty.
-fn draw_symbols(c, r, m, times, style) {
+fn draw_symbols(r, m, times, style) {
+	let c = new_canvas();
 	let base = r.at.len();
 	for k in 0..base {
 		draw_symbol(c, m, if times == 0 { () } else { (k * times) % base }, r.at[k], r.glyph, r.bordered, style);
 	}
+	c
 }
 
 // Symbol `symbol` (() is a gap) drawn at `at`, `size` across, in a circle
@@ -210,13 +211,14 @@ fn key_of(k, j) {
 	`${min(k, j)}-${max(k, j)}`
 }
 
-// A walk drawn on c in style: dashed lines from place to place, dash and
+// A walk drawn in style, as a canvas: dashed lines from place to place, dash and
 // gap long (o's), the half line stopping half way, or short of the
 // middle's symbols, in an arrow; none inside the middle's symbols. The
 // lines in common are moved nudge to the left of the line from their
 // lower place to their higher, so that two walks nudged opposite ways
 // keep apart where they cross the same line.
-fn draw_walk(c, r, w, style, o, nudge, common) {
+fn draw_walk(r, w, style, o, nudge, common) {
+	let c = new_canvas();
 	let lines = new_path();
 	for l in w.lines {
 		let ends = line_ends(r, l, nudge, common);
@@ -232,6 +234,7 @@ fn draw_walk(c, r, w, style, o, nudge, common) {
 	}
 	for m in r.middles { lines.erase_inside(new_circle(m.at, m.clear)); }
 	c.add(lines, style);
+	c
 }
 
 // Where line l's dashes start and end: clear of the symbols at each end,

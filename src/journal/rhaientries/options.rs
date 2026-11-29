@@ -112,6 +112,9 @@ pub(super) trait Settings: Clone + 'static {
 /// Register each of `T`'s settings as a property; setting one checks the
 /// settings together, as constructors do.
 pub(super) fn register_settings<T: Settings>(engine: &mut rhai::Engine) {
+    // `s.changed(#{ ... })`: a copy with those settings changed (`with`
+    // is a reserved word in rhai).
+    engine.register_fn("changed", |s: &mut T, map: Map| -> RhaiResult<T> { s.with(&format!("{}.changed", T::NAME), &map) });
     for &key in T::KEYS {
         engine.register_get(key, move |s: &mut T| s.get(key));
         engine.register_set(key, move |s: &mut T, value: Dynamic| -> RhaiResult<()> {

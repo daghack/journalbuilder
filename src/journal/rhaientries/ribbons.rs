@@ -122,7 +122,7 @@ pub(super) fn ribbons(trees: &Array, width: &Dynamic, settings: Map, source: &Te
     let mut out = Array::new();
     for (t, (_, text, own)) in read.into_iter().enumerate() {
         let set = PathText::parse_words(CALLER, &text, own, source, &RIBBONS_KEYS)?;
-        let (text_canvas, unplaced) = write(&woven, t, &set, repeat, engine, source)?;
+        let (text_canvas, unplaced) = write(&woven, t, &set, repeat, engine)?;
         let mut parts = Map::new();
         parts.insert("lines".into(), Dynamic::from(Path::new(woven.lines(t))));
         parts.insert("rules".into(), Dynamic::from(Path::new(woven.rules(t))));
@@ -136,12 +136,12 @@ pub(super) fn ribbons(trees: &Array, width: &Dynamic, settings: Map, source: &Te
 
 /// Tree `t`'s text along its ribbons, once or over and over: the canvas,
 /// and how many of its glyphs didn't fit.
-fn write(woven: &art::Ribbons, t: usize, set: &PathText, repeat: bool, engine: &Engine, source: &TextSource) -> RhaiResult<(super::Canvas, usize)> {
+fn write(woven: &art::Ribbons, t: usize, set: &PathText, repeat: bool, engine: &Engine) -> RhaiResult<(super::Canvas, usize)> {
     let tree = format!("tree {}", t + 1);
     let room = woven.room(t) as f32;
     if !room.is_finite() {
         // No ribbons: nothing to write on.
-        return Ok((set.draw_runs(engine, Vec::new(), &source.1)?, if repeat { 0 } else { set.symbols.len() }));
+        return Ok((set.draw_runs(engine, Vec::new())?, if repeat { 0 } else { set.symbols.len() }));
     }
     // How far the glyphs' ink reaches up and down from the line they're
     // set on, at glyph scale 1: half of all it spans, the line being moved
@@ -242,5 +242,5 @@ fn write(woven: &art::Ribbons, t: usize, set: &PathText, repeat: bool, engine: &
         runs.push((run, 0));
     }
     let unplaced = if repeat { 0 } else { rest.len() };
-    Ok((set.draw_runs(engine, runs, &source.1)?, unplaced))
+    Ok((set.draw_runs(engine, runs)?, unplaced))
 }

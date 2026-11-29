@@ -53,8 +53,8 @@ fn render(o, i) {
 	let r = rings::ring(o, m, 1);
 	let c = new_canvas();
 	let style = i.glyph_style.style;
-	rings::draw_symbols(c, r, m, o.step, style);
-	rings::draw_middle(c, r, m, [o.step], [style], style);
+	c.add(rings::draw_symbols(r, m, o.step, style));
+	c.add(rings::draw_middle(r, m, [o.step], [style], style));
 	c
 }
 

@@ -13,3 +13,8 @@ fn of(seed, k, n) {
 fn either_way(seed, k, n) {
 	of(seed, k, n) * 2.0 - 1.0
 }
+
+// A number from lo up to hi for thing k's n-th choice under seed.
+fn between(seed, k, n, lo, hi) {
+	lo + (hi - lo) * of(seed, k, n)
+}

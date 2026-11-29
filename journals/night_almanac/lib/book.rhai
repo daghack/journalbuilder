@@ -24,7 +24,6 @@ fn sepia() { "#5b3e22" }
 // A leaf of the notebook to draw a page on (leaves::leaf), aged as his
 // are: three tea stains, foxing and a fold, and never burnt. o as
 // leaves::leaf takes it; his fold is "down" and his foxing 160 specks.
-fn leaf(name, seed) { leaf(name, seed, #{}) }
 fn leaf(name, seed, o) {
 	leaves::leaf(name, seed, #{
 		tea: [104, 66, 24], stain_size: [120, 80], stain_strength: [0.12, 0.07],
@@ -33,17 +32,14 @@ fn leaf(name, seed, o) {
 }
 
 // A note of his on the leaf in his cursive (leaves::jot, o as it takes it).
-fn jot(leaf, text, at, width) { jot(leaf, text, at, width, #{}) }
 fn jot(leaf, text, at, width, o) { leaves::jot(leaf, text, at, width, cursive(o)) }
 
 // A note in his cursive (leaves::note, o as it takes it).
-fn note(text, at, width) { note(text, at, width, #{}) }
 fn note(text, at, width, o) { leaves::note(text, at, width, cursive(o)) }
 
 // The leaf as a page, walled with his account (leaves::bind): o: size
 // (15), the wall's glyphs; hand (wall_hand at that size); area (the leaf,
 // 40 in from its edges).
-fn bind(leaf, account) { bind(leaf, account, #{}) }
 fn bind(leaf, account, o) {
 	leaves::bind(leaf, account, #{
 		hand: wall_hand(o.size ?? 15.0),

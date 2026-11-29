@@ -100,20 +100,17 @@ let result = lock.run(#{ "sub.plain_text": symbols(27, WHISPER, #{ lenient: true
 
 // Two hundred points spread evenly, joined from the one nearest the middle,
 // each by its shortest way there by squared distance: many short hops.
-let points = distribute_points("poisson_disk", 200, [[MARGIN, W - MARGIN], [MARGIN, H - MARGIN]]);
+let points = distribute_points("poisson_disk", 200, new_rectangle(vec2(W / 2.0, H / 2.0), W - 2.0 * MARGIN, H - 2.0 * MARGIN));
 let root = nearest(points, CENTRE);
 let tree = points.spanning_tree(#{ algorithm: "shortest_path", metric: "squared_euclidean", root: root });
 let branches = new_edges(points, tree);
 let plant = art::bramble_along(branches, FLOWER_SIZE, #{ seed: 41, origin: points[root], thickness: 6.0 });
 
 // Nothing of the bramble under the eye.
-let outline = eye_outline(CENTRE, EYE_LENGTH, EYE_WIDTH);
-plant.vines.erase_inside(outline);
-plant.leaves.erase_inside(outline);
-plant.flowers.erase_inside(outline);
+let bramble = new_canvas().keep_bare(eye_outline(CENTRE, EYE_LENGTH, EYE_WIDTH));
+draw_bramble(bramble, plant);
 
-let canvas = new_canvas();
-draw_bramble(canvas, plant);
+let canvas = new_canvas().add(bramble);
 canvas.add(result.canvases("eye")[0].translate_by(CENTRE - vec2(EYE_WIDTH / 2.0, EYE_LENGTH / 2.0)));
 
 journal_entry.add(new_page(#{ name: "welcome_home_page_0", size: vec2(W, H) }).add(canvas));

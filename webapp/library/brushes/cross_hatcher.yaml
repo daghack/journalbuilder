@@ -1,0 +1,93 @@
+name: Cross-Hatcher
+description: Hatching at a fixed slant, its lines longer the harder it's pressed, crossed by a second set where it's pressed hardest.
+tags: ["svg:crosshatched"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.12
+      stabilize: 0.5
+  needle:
+    type: circle
+    inputs:
+      aspect: 0.035
+      rotation: 0.7853982
+      softness: 0.2
+  cross:
+    type: circle
+    inputs:
+      aspect: 0.035
+      rotation: -0.7853982
+      softness: 0.2
+  round:
+    type: circle
+    inputs:
+      softness: 1.0
+  cut:
+    type: subtract
+    inputs:
+      a: 1.0
+  cut_top:
+    type: add
+    inputs:
+      b: 0.04
+  reach:
+    type: remap
+    inputs:
+      clamp: true
+  shown:
+    type: multiply
+  heavy:
+    type: remap
+    inputs:
+      clamp: true
+      in_low: 0.55
+      in_high: 0.6
+  cross_reach:
+    type: multiply
+  crossed:
+    type: multiply
+  both:
+    type: add
+  full:
+    type: remap
+    inputs:
+      clamp: true
+  flow:
+    type: remap
+    inputs:
+      out_low: 0.5
+      out_high: 1.0
+  paint:
+    type: paint
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- pen_input.pressure -> cut.b
+- cut.result -> reach.in_low
+- cut.result -> cut_top.a
+- cut_top.result -> reach.in_high
+- round.mask -> reach.input
+- needle.mask -> shown.a
+- reach.output -> shown.b
+- pen_input.pressure -> heavy.input
+- reach.output -> cross_reach.a
+- heavy.output -> cross_reach.b
+- cross.mask -> crossed.a
+- cross_reach.result -> crossed.b
+- shown.result -> both.a
+- crossed.result -> both.b
+- both.result -> full.input
+- full.output -> stamp.tip
+- paint_color.color -> stamp.color
+- pen_input.position -> paint.position
+- pen_input.pressure -> flow.input
+- flow.output -> paint.build_flow
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.opacity: {}

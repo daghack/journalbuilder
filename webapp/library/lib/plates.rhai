@@ -54,11 +54,12 @@ fn frame(width, height, inset, gap, step) {
 	#{ rules: rules, ticks: ticks }
 }
 
-// Glyphs set round a ring, added to canvas c: names[k] (() for a gap) in
+// Glyphs set round a ring, as a canvas: names[k] (() for a gap) in
 // the middle of the k-th of names.len() even places, clockwise from the
 // top, each `size` across, in the type's glyphset, its foot to the centre.
 // styles is one style, or one for each.
-fn glyph_ring(c, t, names, centre, radius, size, styles) {
+fn glyph_ring(t, names, centre, radius, size, styles) {
+	let c = new_canvas();
 	let count = names.len();
 	for k in 0..count {
 		if names[k] == () { continue; }
@@ -69,6 +70,7 @@ fn glyph_ring(c, t, names, centre, radius, size, styles) {
 		g.rotation = 2.0 * PI() * turn;
 		c.add(g, if type_of(styles) == "array" { styles[k] } else { styles });
 	}
+	c
 }
 
 // The names of thirteen digits among a glyphset's own glyphs: its first
@@ -130,11 +132,10 @@ fn slot(given, count, set, what, fallback) {
 	out
 }
 
-// `count` points evenly round a circle of `radius` about `centre`,
+// `_count` points evenly round a circle of `_radius` about `_centre`,
 // clockwise from the top: an array of vecs.
-fn around(centre, radius, count) {
-	let points = [];
-	for k in 0..count { points.push(centre + toward(k * 1.0 / count) * radius); }
+fn around(_centre, _radius, _count) {
+	let points = (0.._count).map(|k| _centre + toward(k * 1.0 / _count) * _radius);
 	points
 }
 
@@ -154,19 +155,21 @@ fn ruler(a, b, count, short, every, long) {
 	path
 }
 
-// A ring ruled twice, added to canvas c: a contour `weight` wide at
+// A ring ruled twice, as a canvas: a contour `weight` wide at
 // `radius` about `centre`, and a finer line `gap` inside it, in `ink`.
-fn double_ring(c, centre, radius, gap, ink, weight) {
+fn double_ring(centre, radius, gap, ink, weight) {
+	let c = new_canvas();
 	c.add(new_circle(centre, radius), inks::contour(ink, weight));
 	c.add(new_circle(centre, radius - gap), inks::fine(ink, weight * 0.45));
+	c
 }
 
-// The lines a figure is built on, as a draughtsman leaves them, added to
-// canvas c in pencil in `ink`: a cross through `centre` reaching `reach`
+// The lines a figure is built on, as a draughtsman leaves them, as a
+// canvas, in pencil in `ink`: a cross through `centre` reaching `reach`
 // each way, and a compass circle `radius` round it (0 for none), broken
 // where the pen was lifted. o.weight (1): how heavy the pencil is.
-fn construction(c, centre, reach, radius, ink) { construction(c, centre, reach, radius, ink, #{}) }
-fn construction(c, centre, reach, radius, ink, o) {
+fn construction(centre, reach, radius, ink, o) {
+	let c = new_canvas();
 	let weight = o.weight ?? 1.0;
 	let lines = new_path();
 	lines.append(new_line(centre - vec2(reach, 0), centre + vec2(reach, 0)));
@@ -176,30 +179,33 @@ fn construction(c, centre, reach, radius, ink, o) {
 		c.add(new_arc(centre, radius, -1.3, 1.9), inks::pencil(ink, 0.9 * weight));
 		c.add(new_arc(centre, radius, 2.3, 4.5), inks::pencil(ink, 0.9 * weight));
 	}
+	c
 }
 
-// A line ruled twice, added to canvas c: a contour `weight` wide from a to
+// A line ruled twice, as a canvas: a contour `weight` wide from a to
 // b, and a finer line `gap` to its right as it runs (below, for one
 // running left to right), in `ink`.
-fn double_rule(c, a, b, gap, ink, weight) {
+fn double_rule(a, b, gap, ink, weight) {
+	let c = new_canvas();
 	let way = (b - a).normalized();
 	let down = vec2(-way.y, way.x) * gap;
 	c.add(new_line(a, b), inks::contour(ink, weight));
 	c.add(new_line(a + down, b + down), inks::fine(ink, weight * 0.45));
+	c
 }
 
-// What to write along `path` so path.fit_text sets it at about the glyph
-// scale of `hand` (a text style, #{ style, type, ... }): as many whole
+// What to write along `_path` so path.fit_text sets it at about the glyph
+// scale of `_hand` (a text style, #{ style, type, ... }): as many whole
 // words of `text`, over and over, as go along it at that scale, each with
 // the space after it. fit_text sets them a little larger, to run the
 // path's whole length, so a ring's inscription closes between two words
 // and is as big as the hand says, give or take a word's room.
-fn inscription(path, text, hand) {
-	let words = [];
-	for w in text.split(" ") { if w != "" { words.push(w); } }
-	if words.is_empty() { return ""; }
-	let upto = |k| { let said = ""; for n in 0..k { said += words[n % words.len()] + " "; } said };
-	let fits = |k| { let ok = false; try { ok = path.fill_with_text(upto.call(k), hand).len() == 1; } catch { ok = false; } ok };
+fn inscription(_path, text, _hand) {
+	let _words = [];
+	for w in text.split(" ") { if w != "" { _words.push(w); } }
+	if _words.is_empty() { return ""; }
+	let _upto = |k| { let said = ""; for n in 0..k { said += _words[n % _words.len()] + " "; } said };
+	let fits = |k| { let ok = false; try { ok = _path.fill_with_text(_upto.call(k), _hand).len() == 1; } catch { ok = false; } ok };
 	let low = 1;
 	let high = 2;
 	while fits.call(high) { low = high; high *= 2; }
@@ -207,5 +213,5 @@ fn inscription(path, text, hand) {
 		let mid = (low + high) / 2;
 		if fits.call(mid) { low = mid; } else { high = mid; }
 	}
-	upto.call(low)
+	_upto.call(low)
 }

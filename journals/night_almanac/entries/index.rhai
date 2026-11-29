@@ -26,7 +26,7 @@ let leaf = book::leaf("index", 15, #{ foxing: 170 });
 // in their medallions, the thirteen-pointed star three ways, and what
 // watches at the heart.
 let centre = vec2(330, 335);
-plates::construction(leaf.under, centre, 300, 292, SEPIA);
+leaf.under.add(plates::construction(centre, 300, 292, SEPIA));
 let table = illustration("banded_disc", #{ size: 540.0, seed: 17, editor: "table" })
 	.run(#{ inscription: "every two of them once never none never twice", text_style: book::loud_hand(22, INK) })[0];
 leaves::place(leaf, table.translate_by(centre - vec2(270, 270)), 4);
@@ -45,8 +45,8 @@ book::jot(leaf, "Twenty-six of them are true. The rest are liars, and they lie i
 // A triple on the ring of thirteen, as he worked it: the ring, its places,
 // the three joined, and the lines he ruled to find them.
 let worked = vec2(940, 500);
-plates::construction(leaf.under, worked, 150, 0.0, SEPIA);
-plates::double_ring(leaf.figures, worked, 104, 6, INK, 1.6);
+leaf.under.add(plates::construction(worked, 150, 0.0, SEPIA));
+leaf.figures.add(plates::double_ring(worked, 104, 6, INK, 1.6));
 leaf.figures.add(plates::ticks(worked, 13, 98, 112, 0, 0.0), inks::detail(INK, 1.0));
 let corners = plates::around(worked, 98, 13);
 let three = [0, 3, 9];

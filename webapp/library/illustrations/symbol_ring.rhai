@@ -69,10 +69,10 @@ fn render(o, i) {
 	rings::check_steps(o.steps);
 	let r = rings::ring(o, m, 1);
 	let c = new_canvas();
-	rings::draw_walk(c, r, rings::walk(o.base, o.step, o.steps), i.line_style.style, o, 0.0, #{});
+	c.add(rings::draw_walk(r, rings::walk(o.base, o.step, o.steps), i.line_style.style, o, 0.0, #{}));
 	let style = i.glyph_style.style;
-	rings::draw_symbols(c, r, m, 1, style);
-	rings::draw_middle(c, r, m, [o.step], [style], style);
+	c.add(rings::draw_symbols(r, m, 1, style));
+	c.add(rings::draw_middle(r, m, [o.step], [style], style));
 	c
 }
 

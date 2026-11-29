@@ -11,12 +11,20 @@
 //! if random() < 0.25 { ... }               // float in [0, 1)
 //! ```
 //!
-//! Native helpers that make random choices (glyph variants, text layout,
-//! hatching) draw from the same generator, so `seed` fixes those too.
+//! Native helpers that make random choices in building paths and values
+//! (hatching, distributions, glyphs) draw from the same generator, so
+//! `seed` fixes those too.
+//!
+//! A canvas draws on a stream of its own: its strokes' wobble and colour,
+//! and everything a call that makes it chooses (a text call's glyphs and
+//! their places, a layout's pages). Each stream is seeded by the last
+//! `seed` and how many streams were given out since, not by the
+//! generator's numbers, so what's drawn on one canvas leaves the others
+//! as they are; only making a canvas earlier moves the ones after it.
 
-use rhai::Engine;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{Rng, RngCore, SeedableRng};
+use rhai::Engine;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -26,16 +34,71 @@ pub const DEFAULT_SEED: u64 = 0;
 use super::RhaiResult;
 
 /// An engine's generator, shared between the script functions and the
+/// native helpers, and where canvases' streams come from.
+#[derive(Clone, Debug)]
+pub struct Generator {
+    rng: StdRng,
+    /// The seed it last started from, and how many streams it's given out
+    /// since.
+    seed: u64,
+    streams: u64,
+}
+
+impl Generator {
+    pub fn new(seed: u64) -> Self {
+        Generator { rng: StdRng::seed_from_u64(seed), seed, streams: 0 }
+    }
+    /// A stream for a new canvas (or a call that makes canvases), the
+    /// next from the last seed.
+    pub fn stream(&mut self) -> StdRng {
+        let n = self.streams;
+        self.streams += 1;
+        StdRng::seed_from_u64(stream_seed(self.seed, n))
+    }
+}
+
+impl RngCore for Generator {
+    fn next_u32(&mut self) -> u32 {
+        self.rng.next_u32()
+    }
+    fn next_u64(&mut self) -> u64 {
+        self.rng.next_u64()
+    }
+    fn fill_bytes(&mut self, dst: &mut [u8]) {
+        self.rng.fill_bytes(dst)
+    }
+}
+
+/// A stream of its own split off `stream`, for a copy of a canvas or one
+/// of the canvases a call makes: it moves `stream` on, so each split is
+/// different.
+pub fn split(stream: &mut StdRng) -> StdRng {
+    StdRng::seed_from_u64(stream.next_u64())
+}
+
+/// Stream `n` from `seed`'s seed: splitmix64's mix of the two, so nearby
+/// seeds and counts give unrelated streams, none the generator's own.
+fn stream_seed(seed: u64, n: u64) -> u64 {
+    let mix = |mut z: u64| {
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    };
+    mix(mix(seed ^ 0x6a09_e667_f3bc_c908).wrapping_add(n.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15)))
+}
+
+/// An engine's generator, shared between the script functions and the
 /// native helpers.
-pub type SharedRng = Rc<RefCell<StdRng>>;
+pub type SharedRng = Rc<RefCell<Generator>>;
 
 /// Register the random functions, returning the generator they share.
 pub fn register(engine: &mut Engine) -> SharedRng {
-    let rng = Rc::new(RefCell::new(StdRng::seed_from_u64(DEFAULT_SEED)));
+    let rng = Rc::new(RefCell::new(Generator::new(DEFAULT_SEED)));
 
+    // The generator starts again from the seed, and so do canvases' streams.
     let r = rng.clone();
     engine.register_fn("seed", move |seed: i64| {
-        *r.borrow_mut() = StdRng::seed_from_u64(seed as u64);
+        *r.borrow_mut() = Generator::new(seed as u64);
     });
 
     let r = rng.clone();
@@ -91,6 +154,25 @@ mod tests {
         assert_eq!(a, b);
         let c = sequence(&engine(), &format!("seed(8); {}", DRAW));
         assert_ne!(a, c);
+    }
+
+    #[test]
+    fn streams_count_from_the_seed() {
+        let mut a = Generator::new(7);
+        let first = a.stream().next_u64();
+        // The generator's own numbers don't move the streams on.
+        let mut b = Generator::new(7);
+        b.next_u64();
+        assert_eq!(b.stream().next_u64(), first);
+        let second = b.stream().next_u64();
+        assert_ne!(second, first);
+        assert_ne!(Generator::new(8).stream().next_u64(), first);
+        // Nor do streams move the generator on.
+        let mut c = Generator::new(7);
+        c.stream();
+        assert_eq!(c.next_u64(), StdRng::seed_from_u64(7).next_u64());
+        let mut stream = Generator::new(7).stream();
+        assert_ne!(split(&mut stream).next_u64(), split(&mut stream).next_u64());
     }
 
     #[test]

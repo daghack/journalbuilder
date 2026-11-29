@@ -133,6 +133,35 @@ pub fn stitched(images: &[RgbaImage]) -> RgbaImage {
     out
 }
 
+/// Images in a grid `columns` across, in order, each in a cell as big as
+/// the biggest of them, `gap` pixels apart: a contact sheet.
+pub fn sheet(images: &[RgbaImage], columns: usize, gap: u32) -> RgbaImage {
+    let columns = columns.max(1).min(images.len().max(1));
+    let rows = images.len().div_ceil(columns);
+    let cell = (images.iter().map(|i| i.width()).max().unwrap_or(0), images.iter().map(|i| i.height()).max().unwrap_or(0));
+    let size = |n: usize, cell: u32| n as u32 * cell + n.saturating_sub(1) as u32 * gap;
+    let mut out = RgbaImage::new(size(columns, cell.0).max(1), size(rows, cell.1).max(1));
+    for (k, image) in images.iter().enumerate() {
+        let (column, row) = ((k % columns) as u32, (k / columns) as u32);
+        image::imageops::replace(&mut out, image, (column * (cell.0 + gap)) as i64, (row * (cell.1 + gap)) as i64);
+    }
+    out
+}
+
+/// A page as its SVG renders draw it, with no GPU: its canvases' PNGs (as
+/// `svgs` makes them at `scale`) layered where they are. `None` if nothing
+/// is drawn.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn page_svg_image(page: &Page, index: usize, scale: f32) -> Option<RgbaImage> {
+    let layers: Vec<Placed> = SvgRender::of_page(page, index, scale).into_par_iter().map(|render| {
+        let [x, y, _, _] = render.canvas.svg_view_box(render.scale);
+        let (_, png) = render.canvas.to_svg_and_png(render.scale, render.style.as_ref(), render.seed);
+        let image = image::load_from_memory(&png).expect("our own PNG reads back").to_rgba8();
+        Placed { image, at: ((x * render.scale).round() as i64, (y * render.scale).round() as i64) }
+    }).collect();
+    compose::flatten(layers).map(|placed| placed.image)
+}
+
 /// Page images gathered into stitches of `n` (see `stitched`), for a PDF
 /// whose pages are stitches; with no `n`, each image alone.
 pub struct Stitcher {

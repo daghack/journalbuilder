@@ -120,7 +120,7 @@ use stretch::style::{AlignContent, AlignItems, AlignSelf, Dimension, FlexDirecti
 use super::glyphs::Glyph;
 use super::markdown::{FlowText, Spans, Styled};
 use super::options::{at_least_zero, check_keys, number, setting_number, Settings};
-use super::random::SharedRng;
+use super::random::{split, SharedRng};
 use super::text_settings::{Jitter, ParagraphStyle, TypeStyle};
 use super::{check_finite, CanvasData, Page, Path, Stroke, Style};
 use crate::journal::avoid::AvoidanceTree;
@@ -831,7 +831,7 @@ impl SlotText<'_> {
     }
 }
 
-fn slot_text<'a>(content: &'a mut Content, node: &Node, role: &Role, labels: &'a HashMap<usize, (Styled, Vec<char>)>, index: usize, symdict: &FontBook, rng: &SharedRng) -> RhaiResult<Option<SlotText<'a>>> {
+fn slot_text<'a>(content: &'a mut Content, node: &Node, role: &Role, labels: &'a HashMap<usize, (Styled, Vec<char>)>, index: usize, symdict: &FontBook, rng: &Stream) -> RhaiResult<Option<SlotText<'a>>> {
     match &node.kind {
         Kind::Flow(name) | Kind::Initial(name) => {
             let caller = format!("typeset: {} in role '{}'", node.kind.describe(), node.role);
@@ -860,10 +860,11 @@ fn fitted(path: &StrokePath, from: Aabb, rect: Aabb) -> StrokePath {
 
 /// Strokes of art: a canvas's own, or a path or glyph in `style`, gone
 /// over as its hand goes, from `rng`.
-fn art_strokes(caller: &str, art: &Dynamic, style: &Style, rng: &SharedRng) -> RhaiResult<Vec<Stroke>> {
+fn art_strokes(caller: &str, art: &Dynamic, style: &Style, rng: &Stream) -> RhaiResult<Vec<Stroke>> {
     let styled = |path: StrokePath| -> RhaiResult<Vec<Stroke>> {
-        let mut canvas = CanvasData::default();
-        canvas.add_path(path, style, &mut *rng.borrow_mut());
+        let mut rng = rng.borrow_mut();
+        let mut canvas = CanvasData::new(split(&mut rng));
+        canvas.add_path(path, style, &mut rng);
         Ok(canvas.strokes)
     };
     if let Some(canvas) = super::symbolic::canvas_of(art) {
@@ -891,7 +892,7 @@ fn bounds_of(strokes: &[Stroke]) -> Aabb {
 /// Lay out and fill one page. Returns the page's canvas and whether any
 /// flow moved on.
 #[allow(clippy::too_many_arguments)]
-fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Content, symdict: &FontBook, rng: &SharedRng) -> RhaiResult<(CanvasData, bool)> {
+fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Content, symdict: &FontBook, rng: &Stream) -> RhaiResult<(CanvasData, bool)> {
     let mut nodes = Vec::new();
     root.walk(&mut nodes);
     let roles: Vec<Option<Role>> = nodes.iter().map(|node| {
@@ -947,7 +948,7 @@ fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Co
         placed = compute(root, page, &sizes)?;
     }
 
-    let mut canvas = CanvasData::default();
+    let mut canvas = CanvasData::new(split(&mut rng.borrow_mut()));
     let mut avoid = AvoidanceTree::new();
     let mut moved = false;
     let draw = |canvas: &mut CanvasData, path: StrokePath, style: &Style| -> RhaiResult<()> {
@@ -1091,7 +1092,7 @@ fn avoiding_paint<'a>(avoid: &'a AvoidanceTree, style: &Style) -> std::borrow::C
     }
 }
 
-fn set_slot(rect: Aabb, style: &TextStyle, role: &Role, glyphs: &[Symbol], chars: &[char], paragraph_start: bool, avoid: &AvoidanceTree, rng: &SharedRng) -> crate::journal::typeset::Setting {
+fn set_slot(rect: Aabb, style: &TextStyle, role: &Role, glyphs: &[Symbol], chars: &[char], paragraph_start: bool, avoid: &AvoidanceTree, rng: &Stream) -> crate::journal::typeset::Setting {
     let mut style = style.clone();
     if role.settings.paragraph.fit()
         && let Some(size) = fitting_size(rect, &style, glyphs, chars, paragraph_start, Some(avoid)) {
@@ -1139,9 +1140,15 @@ fn band(strokes: &[Stroke], from: Aabb, rect: Aabb, turn: Option<f32>) -> Vec<St
     out
 }
 
+/// A call's own stream (see random.rs): typesetting's choices and its
+/// pages' strokes draw on one, each page keeping a split of it.
+type Stream = std::cell::RefCell<rand::rngs::StdRng>;
+
 fn typeset(ctx: NativeCallContext, layout: &mut Layout, content: Map, symdict: &FontBook, rng: &SharedRng) -> RhaiResult<Array> {
     let caller = "typeset";
     let mut content = parse_content(caller, &content, layout, &ctx)?;
+    let stream = Stream::new(rng.borrow_mut().stream());
+    let rng = &stream;
     let mut pages = Array::new();
     for n in 0.. {
         if content.flows.iter().all(|(_, f)| f.remaining() == 0) && n > 0 {

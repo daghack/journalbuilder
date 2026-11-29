@@ -41,10 +41,9 @@ fn inside(sectors, k, s) {
 }
 
 // The cells of ring k + 1 against ring k's cell s.
-fn outside(sectors, k, s) {
-	let each = sectors[k + 1] / sectors[k];
-	let cells = [];
-	for r in 0..each { cells.push(s * each + r); }
+fn outside(sectors, k, _s) {
+	let _each = sectors[k + 1] / sectors[k];
+	let cells = (0.._each).map(|r| _s * _each + r);
 	cells
 }
 

@@ -1,0 +1,68 @@
+name: Scatter
+description: "Small round marks thrown across the stroke's width, each dab somewhere new, the middle ones largest: snow, sparks, motes in a beam, stars in a band. They spread wider the harder it's pressed."
+tags: ["svg:dotted"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.6
+      stabilize: 0.5
+  round:
+    type: circle
+    inputs:
+      softness: 0.3
+  toss:
+    type: random
+    name: Where across
+  across:
+    type: remap
+    name: From one side to the other
+    inputs:
+      out_low: -1.0
+      out_high: 1.0
+  reach:
+    type: multiply
+    name: Half the stroke's width
+    comment: a dab spans about 4.8 times the brush size
+    inputs:
+      b: 2.4
+  pressed:
+    type: multiply
+    name: Wider pressed harder
+  spread:
+    type: multiply
+  thrown:
+    type: offset
+    name: Thrown across the stroke
+  middling:
+    type: curve
+    name: Larger in the middle
+    inputs:
+      curve: [[0.0, 0.05], [0.5, 0.22], [1.0, 0.05]]
+  paint:
+    type: paint
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- toss.value -> across.input
+- toss.value -> middling.input
+- brush_settings.size -> reach.a
+- reach.result -> pressed.a
+- pen_input.pressure -> pressed.b
+- across.output -> spread.a
+- pressed.result -> spread.b
+- spread.result -> thrown.across
+- pen_input.drawing_angle -> thrown.angle
+- pen_input.position -> thrown.position
+- thrown.position -> paint.position
+- middling.output -> paint.size
+- round.mask -> stamp.tip
+- paint_color.color -> stamp.color
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.opacity: {}

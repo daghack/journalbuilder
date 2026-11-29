@@ -1,0 +1,62 @@
+name: Rastrum
+description: Six even lines drawn at once down the stroke, as a music-ruling pen draws them, each heavier the harder it's pressed, for hatching that follows a form.
+tags: ["svg:lines"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.015
+      stabilize: 0.5
+  across:
+    type: circle
+    inputs:
+      aspect: 0.06
+      softness: 0.08
+  round:
+    type: circle
+    inputs:
+      softness: 1.0
+  lines:
+    type: curve
+    inputs:
+      curve: [[0.0, 0.0], [0.016, 0.0], [0.074, 1.0], [0.132, 0.0], [0.2, 0.0], [0.33, 0.0], [0.395, 0.0], [0.5, 1.0], [0.605, 0.0], [0.67, 0.0], [0.8, 0.0], [0.868, 0.0], [0.926, 1.0], [0.984, 0.0], [1.0, 0.0]]
+  weight:
+    type: remap
+    inputs:
+      out_low: 0.9
+      out_high: 0.08
+  weight_top:
+    type: add
+    inputs:
+      b: 0.06
+  drawn:
+    type: remap
+    inputs:
+      clamp: true
+  inked:
+    type: multiply
+  paint:
+    type: paint
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- pen_input.drawing_angle -> across.rotation_input
+- round.mask -> lines.input
+- pen_input.pressure -> weight.input
+- weight.output -> drawn.in_low
+- weight.output -> weight_top.a
+- weight_top.result -> drawn.in_high
+- lines.output -> drawn.input
+- across.mask -> inked.a
+- drawn.output -> inked.b
+- inked.result -> stamp.tip
+- paint_color.color -> stamp.color
+- pen_input.position -> paint.position
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.opacity: {}

@@ -55,7 +55,9 @@ Units: coordinates are canvas units, one pixel at --scale 1, with y running down
 
 Shared values: paths, glyphs, canvases and avoidance trees are shared. Assigning one, passing it or looping over it gives the same value, so changes through any copy reach it; copy() makes an independent one. Their transforms change the value and return it, so calls chain: p.move_to(a).line_to(b). Vecs, glyphsets, styles (of every kind) and pages are plain values: changing one changes that copy only.
 
-Randomness is seeded: random(), glyph variant picks, text layout, hatching, point distributions and random spanning trees all draw on one generator with a fixed seed, so a journal renders the same every run. So does the handwriting that strokes are added to canvases in, and the procedural art when it isn't given a seed of its own.
+A script's own functions and closures: a closure (|x| ...) is called like a function, at(x, y), as well as with at.call(x, y). A call is to a function of its name taking that many arguments if there is one, the script's own or a built-in one, and otherwise to the variable of its name. A script function whose last parameter is o, opts or options can be called without it, f(a) for f(a, #{}), unless the script has an f(a) of its own; a lib's from outside it too, as sky::wash(region, colour). One thing is an error: a variable a closure captures that's named like one of the script's functions, since rhai would read it as the function. The error names the variable; rename it. A closure a lib makes runs where any journal's functions are in reach, so the library's libs start the variables their closures capture with an underscore (_seed, _centre), which no journal names a function. A closure from elsewhere run where a function has its name fails when it uses the function as a value, saying so.
+
+Randomness is seeded, so a journal renders the same every run. random(), hatching, point distributions, random spanning trees, glyphset.glyphs, textbox.fill and place_all, and the procedural art without a seed of its own draw on one generator with a fixed seed. A canvas draws on a stream of its own: the handwriting its strokes are added in, and everything a call that makes it picks (a text call's glyph variants and their places, a layout's pages). Each stream is seeded by the last seed(n) and how many canvases were made since it, not by the generator's numbers, so what's drawn on one canvas, or picked from the generator, leaves every other canvas as it was: only making a canvas before it moves it on.
 
 ## The Entry and Its Pages
 
@@ -156,7 +158,7 @@ A canvas holds strokes, each a path drawn in a style. It's cropped to its stroke
 
 ### `new_canvas(), new_canvas(options)`
 
-A new, empty canvas.
+A new, empty canvas, with a random stream of its own for the strokes added to it: the next from the last seed(n) (see seed).
 
 | option | default | what it does | takes |
 |---|---|---|---|
@@ -164,14 +166,20 @@ A new, empty canvas.
 
 canvas.add puts a copy of what it's given on the canvas, as it is now (later changes don't reach the canvas), and returns the canvas, so adds chain.
 
-### `canvas.add(path, style)`
+### `canvas.add(path, style), canvas.add(path, style, options)`
 
-Adds the path, drawn in the style.
+Adds the path, drawn in the style. With covers, it lies over what's on the canvas already: what's there is cut back out of the shape it covers, by the width its ink spreads, so a figure drawn over a ground shows the ground's strokes stopping at its edge rather than running under it.
 
 | argument | what it does | takes |
 |---|---|---|
 | `path` | The lines to draw. | a path whose points are all finite (no infinity or NaN). |
 | `style` | How the strokes are drawn: their brush style and handwriting. | a style, from new_style or default_style. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.covers` | false | What the path covers of the strokes already on the canvas: they're cut out of it. true is the path's own shape, every subpath closed. | true, false, or a path (closed shapes, as for hatching). |
+| `options.fill_rule` | holes | Which parts of the covering shape's overlapping subpaths are inside. Only with covers. | holes, evenodd or nonzero, as for hatch. |
+| `options.reach` | each stroke's own | How far outside the shape the strokes are cut back, in place of how far each one's ink spreads (2.4 times its brush_size at its max_pressure, half what Darkly draws). Only with covers. | a number of at least 0. |
 
 ```rhai render=canvas_add
 page.add(new_circle(vec2(50, 50), 45), PEN);
@@ -179,6 +187,35 @@ page.add(new_rectangle(vec2(170, 50), 120, 80), RED_PEN);
 ```
 
 ![canvas_add](images/canvas_add.svg)
+
+```rhai render=canvas_add_covers
+let ground = new_rectangle(vec2(150, 50), 300, 100);
+page.add(ground.hatch(5.0, #{ angle: 0.6 }), PEN);
+page.add(new_circle(vec2(150, 50), 38), RED_PEN, #{ covers: true });
+```
+
+![canvas_add_covers](images/canvas_add_covers.svg)
+
+### `canvas.keep_bare(shape), canvas.keep_bare(shape, options)`
+
+Keeps the canvas's strokes out of a closed shape: those on it now, and those added to it later, each cut back from the shape by the width its ink spreads, so the shape is left bare as an engraver leaves a lit face or the moon's road. Gives the canvas.
+
+| argument | what it does | takes |
+|---|---|---|
+| `shape` | What's kept bare. Every subpath is taken as a closed shape, as for hatching. | a path, all its points finite. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.fill_rule` | holes | Which parts of the shape's overlapping subpaths are inside. | holes, evenodd or nonzero, as for hatch. |
+| `options.reach` | each stroke's own | How far outside the shape strokes are cut back, in place of how far each one's ink spreads. | a number of at least 0. |
+
+```rhai render=keep_bare
+let ground = new_canvas().keep_bare(new_circle(vec2(150, 50), 30));
+ground.add(new_rectangle(vec2(150, 50), 300, 100).hatch(5.0, #{ angle: 0.6 }), PEN);
+page.add(ground);
+```
+
+![keep_bare](images/keep_bare.svg)
 
 ### `canvas.add(glyph, style), canvas.add(glyphs, style)`
 
@@ -189,13 +226,28 @@ Adds a placed glyph's strokes, or each of an array of glyphs', drawn in the styl
 | `glyph`, `glyphs` | What to draw, where it's placed. | a glyph, or an array of them (as glyphset.glyphs or textbox.fill give); a blank one (a space) adds nothing. |
 | `style` | How the strokes are drawn: their brush style and handwriting. | a style, from new_style or default_style. |
 
-### `canvas.add(other), canvas.add(canvases)`
+### `canvas.add(other), canvas.add(other, options), canvas.add(canvases)`
 
-Adds every stroke on another canvas, or each of an array of canvases (as fill_with_text gives), in its own style. The symbolics the other canvas holds (see Symbol Sets: a symbolic itself, and those added to a canvas) come with their strokes, so this canvas holds them too, after its own, and commit_to_editor offers each to the visual editor.
+Adds every stroke on another canvas, or each of an array of canvases (as fill_with_text gives), in its own style. The symbolics the other canvas holds (see Symbol Sets: a symbolic itself, and those added to a canvas) come with their strokes, so this canvas holds them too, after its own, and commit_to_editor offers each to the visual editor. With covers, the other canvas lies over what's on this one already: what's there is cut back out of the shape it covers, as an added path's covers does, so a figure drawn on a canvas of its own stands in front of the layers behind it without each of them being drawn around it.
 
 | argument | what it does | takes |
 |---|---|---|
 | `other`, `canvases` | The canvases whose strokes are copied. | a canvas (this one included), or an array of them. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.covers` | false | What the other canvas covers of the strokes already on this one: they're cut out of it. A canvas has no shape of its own, so this is the shape: its silhouette, holes and all, rather than where its ink is. | false, or a path (closed shapes, as for hatching). |
+| `options.fill_rule` | holes | Which parts of the covering shape's overlapping subpaths are inside. Only with covers. | holes, evenodd or nonzero, as for hatch. |
+| `options.reach` | each stroke's own | How far outside the shape the strokes are cut back, in place of how far each one's ink spreads. Only with covers. | a number of at least 0. |
+
+```rhai render=canvas_add_canvas_covers
+let ground = new_canvas().add(new_rectangle(vec2(150, 50), 300, 100).hatch(5.0, #{ angle: 0.6 }), PEN);
+let disc = new_circle(vec2(150, 50), 38);
+let figure = new_canvas().add(disc, RED_PEN).add(disc.hatch(6.0, #{ angle: -0.6 }), RED_PEN);
+page.add(ground).add(figure, #{ covers: disc });
+```
+
+![canvas_add_canvas_covers](images/canvas_add_canvas_covers.svg)
 
 ### `canvas.add(parts, styles)`
 
@@ -285,9 +337,38 @@ for i in 0..4 {
 
 ![canvas_rotate_around](images/canvas_rotate_around.svg)
 
+### `canvas.translated(offset), canvas.rotated(point, angle), canvas.scaled(factor)`
+
+A copy of the canvas moved as translate_by, rotate_around and scale_by move it in place; the canvas itself is unchanged. The copy's random stream is split off the canvas's, as canvas.copy's is.
+
+| argument | what it does | takes |
+|---|---|---|
+| `offset` | How far to move, across and down. | a vec. |
+| `point`, `angle` | The centre of the turn, and how far: positive turns clockwise. | a vec, and a number in radians. |
+| `factor` | How many times bigger, across and down, about the origin. | a vec. |
+
+```rhai render=canvas_translated
+let mark = new_canvas().add(new_star(vec2(40, 50), 36, 14, 5), PEN);
+page.add(mark).add(mark.translated(vec2(100, 0)).rotated(vec2(140, 50), 0.6)).add(mark.scaled(vec2(0.6, 0.6)).translated(vec2(210, 20)));
+```
+
+![canvas_translated](images/canvas_translated.svg)
+
+### `canvas.warp(f), canvas.warp(f, options)`
+
+Bends every stroke on the canvas point by point, in place: each stroke's lines are cut to at most step long and each point put where f says. Gives the canvas. What it held as symbolics is strokes after, and can't be drawn again as other symbols.
+
+| argument | what it does | takes |
+|---|---|---|
+| `f` | Where each point goes. | a function \|p\| giving a vec for the vec p. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.step` | 4 | How long the lines are cut to, at most, before they're bent: shorter bends more smoothly. | a number above 0. |
+
 ### `canvas.copy()`
 
-An independent copy of the canvas.
+An independent copy of the canvas. Its random stream is split off the canvas's (moving the canvas's on), so strokes added to each later are gone over each their own way.
 
 ### `canvas.commit_to_editor(name)`
 
@@ -317,7 +398,7 @@ page.add(sign(PEN).commit_to_editor("sign").translate_by(vec2(140, 0)));
 
 ## Vectors and Angles
 
-Vecs are points and directions: vec2s on the page, and vec3s and vec4s for points of more coordinates, such as distribute_points gives for 3 or 4 bounds. They're values: methods give new vecs and leave the one they're called on as it was. Where an entry says a vec, it means a vec2.
+Vecs are points and directions: vec2s on the page, and vec3s and vec4s for points of more coordinates, such as distribute_points gives with extra coordinates. They're values: methods give new vecs and leave the one they're called on as it was. Where an entry says a vec, it means a vec2.
 
 ### `vec2(x, y)`
 
@@ -352,6 +433,14 @@ Scaled by a number.
 |---|---|---|
 | `v` | The vec. | a vec. |
 | `number` | What it's multiplied, or divided, by. | a finite number, whole or decimal; not 0 to divide by. |
+
+### `a * b, a / b`
+
+Multiplied or divided coordinate by coordinate: vec2(2, 3) * vec2(4, 5) is vec2(8, 15), to stretch a shape's points across and down by different amounts.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a`, `b` | The vecs. | vec2s; b has no 0 coordinate to divide by. |
 
 ### `a == b, a != b`
 
@@ -546,11 +635,19 @@ Closes the subpath back to its start.
 
 ### `path.append(other)`
 
-Adds a copy of another path's subpaths, so several shapes are one path: to hatch a shape with holes, say.
+Adds a copy of another path's subpaths, so several shapes are one path: to hatch a shape with holes, say. A path built up in a loop can append each new shape as it is: the copy's already made.
 
 | argument | what it does | takes |
 |---|---|---|
 | `other` | The path whose subpaths are added. | a path, this one included. |
+
+### `path.append(paths)`
+
+Adds a copy of each of an array of paths' subpaths, in order: path.append([a, b, c]) for path.append(a).append(b).append(c).
+
+| argument | what it does | takes |
+|---|---|---|
+| `paths` | The paths whose subpaths are added. | an array of paths, this one among them or not. |
 
 ### `new_line(start, end)`
 
@@ -666,6 +763,40 @@ page.add(new_wave(vec2(0, 30), vec2(360, 30), #{ amplitude: 25, waves: 3 }), PEN
 
 ![new_wave](images/new_wave.svg)
 
+### `new_curve(points), new_curve(points, options)`
+
+A smooth curve through the points, in order, each span a cubic (uniform Catmull-Rom: the curve shapes::curve samples).
+
+| argument | what it does | takes |
+|---|---|---|
+| `points` | What it goes through. | an array of vec2s. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.closed` | false | Whether it comes round back to the first point, smooth there too. | true or false. |
+
+### `new_tube(spine, widths), new_tube(spine, widths, options)`
+
+A closed band along a spine, as wide at each place as widths says: a limb, a stem, a ribbon's edge, to fill or hatch.
+
+| argument | what it does | takes |
+|---|---|---|
+| `spine` | What it runs along: the curve through an array of points (as new_curve draws it), or a path. | an array of vec2s, or a path of one subpath. |
+| `widths` | How wide it is: all along; at each of the spine's points, eased between them; or by how far along it is. | a number of at least 0; an array of them, one for each point of the spine (each point of a path's lines and curves); or a function \|t\| of how far along, from 0 at the start to 1 at the end, giving one. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.caps` | flat | How its ends are closed. | flat or round. |
+
+```rhai render=new_tube
+let spine = [vec2(10, 80), vec2(80, 20), vec2(160, 70), vec2(240, 20)];
+page.add(new_curve(spine), RED_PEN);
+page.add(new_tube(spine, |t| 4.0 + 26.0 * (t * PI()).sin(), #{ caps: "round" }), PEN);
+page.add(new_tube(new_line(vec2(270, 10), vec2(270, 90)), [4, 20]), PEN);
+```
+
+![new_tube](images/new_tube.svg)
+
 ### `path.area()`
 
 How much the path encloses: each subpath's area, closed back to its start, taken away where it's inside an odd number of the others, as a hole is. 0 for open lines.
@@ -673,6 +804,40 @@ How much the path encloses: each subpath's area, closed back to its start, taken
 ### `path.bounds()`
 
 What the path's lines cover: #{ min, max, center, width, height }. Fails for an empty path.
+
+### `path.contains(point), path.contains(point, options)`
+
+Whether the point is inside the path, read as a shape: every subpath closed, as for hatching.
+
+| argument | what it does | takes |
+|---|---|---|
+| `point` | Where to look. | a vec. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.fill_rule` | holes | Which parts of overlapping subpaths are inside. | holes, evenodd or nonzero, as for hatch. |
+
+### `path.distance_to(point)`
+
+How far the point is from the path's line, the nearest of it: 0 on it, and from inside a closed shape as from outside. Its curves are measured as the short straight pieces they're drawn by, so to within a few hundredths. Fails for an empty path.
+
+| argument | what it does | takes |
+|---|---|---|
+| `point` | Where to measure from. | a vec. |
+
+```rhai render=path_contains
+let moon = new_circle(vec2(150, 80), 60).subtract(new_circle(vec2(185, 60), 50));
+page.add(moon, PEN);
+for p in distribute_points("grid", 300, new_rectangle(vec2(150, 80), 290, 150)) {
+	if moon.contains(p) {
+		page.add(new_circle(p, 2), RED_PEN);
+	} else if moon.distance_to(p) < 12.0 {
+		page.add(new_circle(p, 1), PEN);
+	}
+}
+```
+
+![path_contains](images/path_contains.svg)
 
 ### `path.translate_by(offset)`
 
@@ -699,6 +864,16 @@ Turns the path about a point.
 | `point` | The centre of the turn. | a vec. |
 | `angle` | How far to turn. Positive turns clockwise, y being down. | a number, in radians. |
 
+### `path.translated(offset), path.rotated(point, angle), path.scaled(factor)`
+
+A copy of the path moved as translate_by, rotate_around and scale_by move it in place; the path itself is unchanged, so one shape can be set down in several places without copy().
+
+| argument | what it does | takes |
+|---|---|---|
+| `offset` | How far to move, across and down. | a vec. |
+| `point`, `angle` | The centre of the turn, and how far: positive turns clockwise. | a vec, and a number in radians. |
+| `factor` | How many times bigger, across and down, about the origin. | a vec. |
+
 ### `path.copy()`
 
 An independent copy of the path.
@@ -709,11 +884,11 @@ Shading for the inside of a closed path, as a new path (the path itself is uncha
 
 | argument | what it does | takes |
 |---|---|---|
-| `spacing` | How far apart the lines are. | a positive number. |
+| `spacing` | How far apart the lines are; with a function, as far apart as it says at each place: lines start in the gaps where it shrinks, and end as they crowd where it grows, as an engraver's do. | a positive number, or a function \|p\| giving one for the vec p. |
 
 | option | default | what it does | takes |
 |---|---|---|---|
-| `options.angle` | PI() / 4 | Which way the lines run. | a number, in radians, or an array of them for a layer each (cross-hatching). |
+| `options.angle` | PI() / 4 | Which way the lines run; with a function, whichever way it says at each place, so they curve to follow it, evenly spaced. | a number in radians, a function \|p\| giving one, or an array of either for a layer each (cross-hatching). |
 | `options.roughness` | 0 | How far each line's ends are jittered, at most. | a number of at least 0. |
 | `options.bow` | 0 | How far each line bends from straight, at most. | a number of at least 0. |
 | `options.inset` | 0 | How far inside the outline lines stop. | a number of at least 0. |
@@ -726,6 +901,14 @@ page.add(disc.hatch(6.0, #{ angle: 0.8 }), RED_PEN);
 ```
 
 ![hatch](images/hatch.svg)
+
+```rhai render=hatch_field
+let disc = new_circle(vec2(60, 50), 45);
+page.add(disc, PEN);
+page.add(disc.hatch(|p| 2.5 + (p.x - 15.0) * 0.12, #{ angle: |p| (p - vec2(60, 50)).angle() + PI() / 2.0 }), RED_PEN);
+```
+
+![hatch_field](images/hatch_field.svg)
 
 ### `path.erase_inside(shape), path.erase_inside(shape, options)`
 
@@ -763,6 +946,51 @@ Cuts away the parts of the path outside a closed shape, keeping what it covers, 
 |---|---|---|---|
 | `options.fill_rule` | holes | Which parts of overlapping shapes are inside. | holes, evenodd or nonzero, as for hatch. |
 
+### `path.union(other), path.union(other, options), path.intersect(other), path.intersect(other, options), path.subtract(other), path.subtract(other, options)`
+
+The shape the path encloses joined with another's, cut down to where they overlap, or with the other's taken away, in place: the path becomes the outline of what's left, as closed subpaths. Gives the path. Both are taken as closed shapes, every subpath closed, as for hatching.
+
+| argument | what it does | takes |
+|---|---|---|
+| `other` | The other shape. | a path, all its points finite (this one included). |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.fill_rule` | holes | Which parts of each shape's overlapping subpaths are inside it. | holes, evenodd or nonzero, as for hatch. |
+
+```rhai render=booleans
+let a = || new_circle(vec2(40, 50), 36);
+let b = || new_circle(vec2(80, 50), 36);
+page.add(a().union(b()), PEN);
+page.add(a().intersect(b()).translate_by(vec2(120, 0)), RED_PEN);
+page.add(a().subtract(b()).translate_by(vec2(220, 0)), PEN);
+```
+
+![booleans](images/booleans.svg)
+
+### `path.offset(distance), path.offset(distance, options)`
+
+The shape the path encloses grown outward by distance, or shrunk with a negative one, in place, as an outline of closed subpaths; an open path is taken as a line, and becomes the band distance either side of it. Gives the path.
+
+| argument | what it does | takes |
+|---|---|---|
+| `distance` | How far out (or, below 0, in). | a number. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.join` | round | How corners are turned. | round, miter or bevel. |
+| `options.caps` | round | How an open path's ends are closed. | round, flat or square. |
+| `options.fill_rule` | holes | Which parts of overlapping subpaths are inside. | holes, evenodd or nonzero, as for hatch. |
+
+```rhai render=offset
+let star = new_star(vec2(50, 50), 44, 18, 5);
+page.add(star, RED_PEN);
+page.add(star.copy().offset(8.0, #{ join: "miter" }), PEN);
+page.add(new_wave(vec2(130, 50), vec2(290, 50)).offset(6.0, #{ caps: "flat" }), PEN);
+```
+
+![offset](images/offset.svg)
+
 ### `path.points_along(count), path.points_along(count, options)`
 
 count points evenly spaced along a path of one subpath, by length, each #{ position, angle }: where it is, and which way the path runs there (the angle a glyph turned to the path has). On a path that comes back to its start, as circles do, they go once round without doubling up at the start; on an open one the first and last are at its ends.
@@ -784,6 +1012,66 @@ for at in ring.points_along(12) {
 ```
 
 ![points_along](images/points_along.svg)
+
+### `path.length()`
+
+How long the path's lines and curves are, all its subpaths together, a closed one's closing line included; moves draw nothing, so add nothing.
+
+### `path.point_at(distance)`
+
+Where the path is distance along it, as #{ position, angle }: the point, and which way the path runs there. Distance runs over each subpath in turn, closing lines included, and is held to the path's ends.
+
+| argument | what it does | takes |
+|---|---|---|
+| `distance` | How far along. | a number; below 0 is the start and past the length the end. |
+
+### `path.facing(direction), path.facing(direction, options)`
+
+The parts of the path's outline that face a way, as a new path: where the outline's outward side (away from what it encloses; an open subpath's as if closed back to its start) points within spread of direction, each part kept a subpath of lines. A shape's lit edge, say, to draw heavier, or its shadow side to hatch.
+
+| argument | what it does | takes |
+|---|---|---|
+| `direction` | Which way. | a vec of some length. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.spread` | PI() / 2 | How far from direction the outline may face and still be kept, either way. | a number from 0 to PI(). |
+
+```rhai render=facing
+let rock = new_curve([vec2(20, 90), vec2(40, 30), vec2(110, 12), vec2(170, 50), vec2(180, 90)], #{ closed: true });
+page.add(rock, PEN);
+page.add(rock.facing(vec2(-1, -1), #{ spread: 0.9 }), new_style(new_brush_style(RED, "Ink Pen", 5.0), new_handwriting_style()));
+```
+
+![facing](images/facing.svg)
+
+### `path.points`
+
+Read only: the points its lines and curves end at, in order, each a vec2: the points it goes through, not its curves' control points.
+
+### `path.warp(f), path.warp(f, options)`
+
+Bends the path point by point, in place: its lines cut to at most step long, and each point put where f says. Gives the path.
+
+| argument | what it does | takes |
+|---|---|---|
+| `f` | Where each point goes. | a function \|p\| giving a vec for the vec p. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.step` | 4 | How long the lines are cut to, at most, before they're bent. | a number above 0. |
+
+```rhai render=warp
+let grid = new_path();
+for i in 0..=6 {
+	grid.append(new_line(vec2(10, 10 + i * 13), vec2(160, 10 + i * 13)));
+	grid.append(new_line(vec2(10 + i * 25, 10), vec2(10 + i * 25, 88)));
+}
+page.add(grid.copy(), RED_PEN);
+page.add(grid.warp(|p| vec2(p.x + 170.0, p.y + 8.0 * (p.x * 0.05).sin())), PEN);
+```
+
+![warp](images/warp.svg)
 
 ### `path.subpaths()`
 
@@ -820,7 +1108,7 @@ The name of every brush, sorted: the library's (see The Library) and the journal
 
 ### `new_brush_style(color, brush, brush_size), new_brush_style(color, brush, brush_size, options)`
 
-A brush style. Pressure runs from min_pressure to max_pressure along each stroke, as its pressure_profile says. Options set its properties (below) as setting them does. In SVG output (--svg) a stroke is brush_size \* max_pressure wide.
+A brush style. Pressure runs from min_pressure to max_pressure along each stroke, as its pressure_profile says. Options set its properties (below) as setting them does. In SVG output (--svg) a stroke is brush_size \* max_pressure wide, drawn as its brush's look says (see Brush files: solid, unless its file tags it).
 
 | argument | what it does | takes |
 |---|---|---|
@@ -841,6 +1129,7 @@ A brush style. Pressure runs from min_pressure to max_pressure along each stroke
 | `options.ink_load` | 0 | As brush_style.ink_load. | as brush_style.ink_load. |
 | `options.redip_every` | 40 | As brush_style.redip_every. | as brush_style.redip_every. |
 | `options.redip_by` | glyphs | As brush_style.redip_by. | as brush_style.redip_by. |
+| `options.inputs` | #{} | As brush_style.inputs. | as brush_style.inputs. |
 
 ### `brush_style.color = color`
 
@@ -857,6 +1146,18 @@ The brush, by its name: reading it gives the name.
 | argument | what it does | takes |
 |---|---|---|
 | `name` | Which brush draws: the journal's or the library's. | one of brush_names(). |
+
+### `brush_style.inputs = map`
+
+Inputs of the brush's nodes, set as its file would set them: to turn Hatcher's needle, say, or move a noise's seed, without a file of its own. Reading it gives the map. A new brush keeps the inputs, so it must have the same nodes: set inputs to #{} first to change to one that hasn't.
+
+| argument | what it does | takes |
+|---|---|---|
+| `map` | Each input, NODE.PORT (the node as the brush's file names it, and an input of it that isn't wired from another node), to its value. | a map of those to numbers: a whole number for a choice, 0 or 1 (or true or false) for a toggle. |
+
+```rhai
+let hatch = new_brush_style(INK, "Hatcher", 10, #{ inputs: #{ "needle.rotation": 0.4 } });
+```
 
 ### `brush_style.brush_size = number`
 
@@ -1060,6 +1361,23 @@ Any brush style or handwriting style setting, read and set on the style: style.c
 | argument | what it does | takes |
 |---|---|---|
 | `value` | The setting's value. | as its part takes it. |
+
+### `style.changed(settings)`
+
+A copy of the style with some settings changed, checked together as its constructor checks them; the style itself is unchanged. Brush, handwriting, type, paragraph and flex styles, and styles, all have it. (with is a reserved word in rhai.)
+
+| argument | what it does | takes |
+|---|---|---|
+| `settings` | What to change. | a map of the properties its constructor's options take. |
+
+```rhai render=changed
+let pen = new_brush_style(INK, "Ink Pen", 1.0);
+for i in 0..5 {
+	page.add(new_line(vec2(10 + i * 40, 10), vec2(10 + i * 40, 90)), new_style(pen.changed(#{ brush_size: 0.6 + i }), new_handwriting_style()));
+}
+```
+
+![changed](images/changed.svg)
 
 ## Gradients
 
@@ -1886,11 +2204,11 @@ free_regions over the page as it's rendered, avoiding all its canvases: a page w
 
 ### `seed(n)`
 
-Reseeds the generator that random, glyph variants, text layout and hatching draw on.
+Starts the generator again from n: the one random, hatching, distributions, random trees, glyphset.glyphs, textbox.fill and place_all, and the art without a seed draw on. Canvases' streams start again from it too: the first canvas made after seed(n) gets the same stream wherever the call is, the second the next, and so on. So a part of an entry that starts with seed(n) is drawn the same whatever comes before it.
 
 | argument | what it does | takes |
 |---|---|---|
-| `n` | Where the generator starts again: the same seed gives the same numbers after it. | a whole number. |
+| `n` | Where the generator and the canvases' streams start again: the same seed gives the same numbers, and the same canvases, after it. | a whole number. |
 
 ### `random()`
 
@@ -1922,28 +2240,91 @@ Stops the script, with the message and the script line, unless the condition hol
 | `condition` | What must hold. | true or false. |
 | `message` | What went wrong, if it doesn't. | a string. |
 
+## Ranges, Numbers and Text
+
+Small things scripts kept writing for themselves. Lock and chain files have them too.
+
+### `range.map(f), range.filter(f), range.reduce(f), range.reduce(f, initial)`
+
+What arrays' map, filter and reduce do, on a range of whole numbers, a..b or a..=b, without making the array first: (0..5).map(|k| k * k) is [0, 1, 4, 9, 16].
+
+| argument | what it does | takes |
+|---|---|---|
+| `f` | For map, what each number becomes; for filter, whether it's kept; for reduce, the running value and the next number made one. | a function \|k\| (map), \|k\| giving true or false (filter), or \|sum, k\| (reduce). |
+| `initial` | Where reduce starts. | anything; () if left out. |
+
+### `bool.to_int()`
+
+1 for true, 0 for false: to count what's true, or step by it.
+
+### `text.replaced(find, with)`
+
+A copy of the text with every find replaced by with.
+
+| argument | what it does | takes |
+|---|---|---|
+| `find`, `with` | What to replace, and with what. | two strings, or two characters. |
+
+### `letters(text)`
+
+The text's letters, as capitals, and nothing else: no spaces, digits or punctuation. What a cipher reads: letters("She sang, for none!") is SHESANGFORNONE.
+
+| argument | what it does | takes |
+|---|---|---|
+| `text` | The text. | a string. |
+
 ## Generators
 
 Points to draw from, and the trees that join them. Distributions and the depth_first and random trees draw on the script's generator, so seed(n) fixes them.
 
-### `distribute_points(kind, count, bounds)`
+### `distribute_points(kind, count, region), distribute_points(kind, count, region, options)`
 
-Exactly count points scattered through a box, as an array of vec2s, vec3s or vec4s: as many coordinates as bounds has pairs.
+Points scattered through a region, as an array of vec2s, or with extra, vec3s or vec4s. Count points are scattered through the region's box, region.bounds(), and those inside the region kept: every one when the region is that box, as new_rectangle gives. With avoid or density, fewer still: none in the avoided shape, and only those the density keeps.
 
 | argument | what it does | takes |
 |---|---|---|
 | `kind` | How they're scattered. uniform_random: each anywhere, so clumps and gaps. poisson_disk: evenly at random, none close, by weighted sample elimination. jittered_grid: one at random in each of count cells of a grid. grid: the cells' centres, row by row, x fastest, every cell when count fills the grid. halton: the Halton sequence, quasi-random and even, shifted at random. golden: the generalised golden-ratio sequence, like halton but more even. | uniform_random, poisson_disk, jittered_grid, grid, halton or golden. |
-| `count` | How many points. | a whole number from 0 to 1000000. |
-| `bounds` | The box: the least and greatest each coordinate can be, x first. | an array of 2, 3 or 4 [low, high] pairs of numbers, low below high. |
+| `count` | How many points are scattered through the region's box. | a whole number from 0 to 1000000. |
+| `region` | Where they go: the shape inside the path, every subpath closed, as for hatching. A box from x0 to x1 and y0 to y1 is new_rectangle(vec2((x0 + x1) / 2.0, (y0 + y1) / 2.0), x1 - x0, y1 - y0). | a path that encloses something. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | the journal's generator | A generator of its own, so the points are the same whatever came before, and the journal's generator is left as it was. | a whole number. |
+| `options.fill_rule` | holes | Which parts of overlapping subpaths are inside, for the region and for the avoided shape. | holes, evenodd or nonzero, as for hatch. |
+| `options.avoid` | none | A shape the points stay out of: a figure standing in the field, say. | a path (closed shapes, as for the region). |
+| `options.clearance` | 0 | How far outside the avoided shape the points stay too. Only with avoid. | a number of at least 0. |
+| `options.density` | 1 | The chance each point is kept: the same everywhere, or by where it is, to thin them toward an edge. | a number from 0 to 1, or a function \|p\| giving one. |
+| `options.extra` | none | A third coordinate for each point, and a fourth, each from its low up to its high: a depth, say, or a colour. | an array of 1 or 2 [low, high] pairs of numbers, low below high. |
 
 ```rhai render=distribute_points
 page.add(new_rectangle(vec2(150, 80), 300, 160), RED_PEN);
-for p in distribute_points("poisson_disk", 80, [[5, 295], [5, 155]]) {
+for p in distribute_points("poisson_disk", 80, new_rectangle(vec2(150, 80), 290, 150)) {
 	page.add(new_circle(p, 3), PEN);
 }
 ```
 
 ![distribute_points](images/distribute_points.svg)
+
+```rhai render=distribute_points_inside
+let moon = new_circle(vec2(150, 80), 70);
+page.add(moon, RED_PEN);
+for p in distribute_points("poisson_disk", 400, moon, #{ seed: 3, density: |p| (p.x - 80.0) / 140.0 }) {
+	page.add(new_circle(p, 1.5), PEN);
+}
+```
+
+![distribute_points_inside](images/distribute_points_inside.svg)
+
+```rhai render=distribute_points_avoid
+let field = new_rectangle(vec2(150, 80), 290, 150);
+let stone = new_star(vec2(150, 80), 50, 22, 5);
+page.add(stone, RED_PEN);
+for p in distribute_points("poisson_disk", 300, field, #{ seed: 2, avoid: stone, clearance: 8 }) {
+	page.add(new_circle(p, 1.5), PEN);
+}
+```
+
+![distribute_points_avoid](images/distribute_points_avoid.svg)
 
 ### `points.spanning_tree(), points.spanning_tree(options)`
 
@@ -1961,7 +2342,7 @@ A tree joining every point by one way only, as an array of [parent, child] index
 | `options.neighbours` | 4 per coordinate, less 2: 6 for vec2s | For the neighbour algorithms, how many nearest points each point is joined to (and they to it); the shortest tree's edges are added too, so it's in one piece. | a whole number of at least 1. |
 
 ```rhai render=spanning_tree
-let points = distribute_points("poisson_disk", 60, [[0, 300], [0, 160]]);
+let points = distribute_points("poisson_disk", 60, new_rectangle(vec2(150, 80), 300, 160));
 page.add(new_edges(points, points.spanning_tree()), PEN);
 for p in points {
 	page.add(new_circle(p, 3), RED_PEN);
@@ -2270,6 +2651,34 @@ A chart's tree cut into constellations, a page each: pieces that hold together, 
 | `options.label_gap` | 6 | How far from its star's edge a label sits, at least. | a number of at least 0. |
 | `options.most_stars` | no limit | The most stars a constellation may have: the cut is the one nearest count pieces whose pieces all fit, so there are more pieces than count if that's what it takes (with count 1, as few as fit). | a whole number of at least 2. |
 | `options.split_at` | [] | Stars whose constellation is split in two at them, one more piece each, both keeping the star: its branches from the star (the parts of it that meet only there) are taken round the star by the way they go, from the widest gap between them, and cut into two runs with about as many links each, so the pieces lie either side of it, the leftmost first. | an array of star indices, each with a constellation that has two or more branches from it. |
+
+### `art::morse_along(path, marks), art::morse_along(path, marks, options)`
+
+Morse laid along a path, as #{ dots, dashes }, two paths: each mark the piece of the path it covers, or what draw gives for it, the dots and dashes apart to draw each their own way.
+
+| argument | what it does | takes |
+|---|---|---|
+| `path` | What the marks run along. | a path. |
+| `marks` | The marks, as the morse_code lock gives them: 1 a dot, 2 a dash, 0 a gap; one 0 ends a letter, two a word. | an array of 0, 1 and 2. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.dot` | 6 | How long a dot is, along the path. | a number above 0. |
+| `options.dash` | 3 dots | How long a dash is. | a number above 0. |
+| `options.gaps` | [dot, 3 dots, 7 dots] | How far apart marks are within a letter, between letters and between words. | an array of three numbers of at least 0. |
+| `options.align` | start | Where the marks sit on the path: from its start, centred, against its end, or stretched to fit it. | start, center, end or fit. |
+| `options.draw` | none | What to draw for each mark, in place of the path's piece. | a function \|m\| giving a path, m being #{ kind (dot or dash), index (in marks), start, end, position (its middle), angle (the way the path runs there), length }. |
+
+```rhai render=morse_along
+let line = new_wave(vec2(10, 30), vec2(290, 30));
+let sos = [1, 1, 1, 0, 2, 2, 2, 0, 1, 1, 1];
+let m = art::morse_along(line, sos, #{ align: "fit" });
+page.add(m.dots, RED_PEN).add(m.dashes, PEN);
+let beads = art::morse_along(new_line(vec2(10, 80), vec2(290, 80)), sos, #{ dot: 10, draw: |m| if m.kind == "dot" { new_circle(m.position, 4) } else { new_rectangle(m.position, m.length, 8) } });
+page.add(beads.dots, RED_PEN).add(beads.dashes, PEN);
+```
+
+![morse_along](images/morse_along.svg)
 
 ### `art::ribbons(trees, width, settings)`
 
@@ -3194,7 +3603,7 @@ A value kind's default drawing as a parts map for canvas.add(parts, styles): eac
 
 ## Journals and Their Files
 
-A journal is a directory: its manifest, journal.json; its entries, entries/NAME.rhai, each a script building a journal_entry of pages; and files of its own, each kind in a directory of its own: locks/, helpers/, layouts/, illustrations/, chains/ and lib/ (rhai files), styles/ and glyphsets/ (NAME.json), brushes/ (NAME.yaml, Darkly brushes: see Brush files), symbolsets/ (NAME.json or NAME.rhai: see Symbol set files), content/ (NAME.txt, a String; NAME.md, Markdown; NAME.json, Symbols: { base, text }, with strict: true or not, or { base, symbols }; or NAME.graph, a Graph), and images/ (NAME.png or NAME.jpg, pictures for image(name)). They stand in front of the built-in library's, webapp/library/, which has the same directories: a journal's file stands in for the library's of the same name. Beside them, edits/ENTRY.json holds the visual editor's edits to the canvases entry ENTRY commits to it (canvas.commit_to_editor); the library has none. Each entry runs on its own, sharing the journal's files but not code with the other entries.
+A journal is a directory: its manifest, journal.json; its entries, entries/NAME.rhai, each a script building a journal_entry of pages; and files of its own, each kind in a directory of its own: locks/, helpers/, layouts/, illustrations/, chains/ and lib/ (rhai files), styles/ and glyphsets/ (NAME.json), brushes/ (NAME.yaml, Darkly brushes: see Brush files), symbolsets/ (NAME.json or NAME.rhai: see Symbol set files), content/ (NAME.txt, a String; NAME.md, Markdown; NAME.json, Symbols: { base, text }, with strict: true or not, or { base, symbols }; or NAME.graph, a Graph), images/ (NAME.png or NAME.jpg, pictures for image(name)), and checks/ (NAME.rhai, scripts that test the journal's puzzles: see journalbuild --check-locks). They stand in front of the built-in library's, webapp/library/, which has the same directories: a journal's file stands in for the library's of the same name. Beside them, edits/ENTRY.json holds the visual editor's edits to the canvases entry ENTRY commits to it (canvas.commit_to_editor); the library has none. Each entry runs on its own, sharing the journal's files but not code with the other entries.
 
 Content can also be linked: kept outside the journal, in files and folders journal.json's linked_content names, and read when content(name) asks for it, so each build (or, in the web editor, each run) sees it as it is then. A linked folder gives the content files directly inside it (NAME.txt, NAME.md, NAME.json and NAME.graph, as content/ does); a linked file gives itself, named for its name without its extension. Linked content stands in front of the journal's own content, earlier links in front of later ones, so content the journal keeps of the same name is used where a link isn't there. A link that isn't there gives nothing, and journalbuild warns of it. The web editor reads links through the file or folder the user picks for each (in browsers that can read the user's files: Chrome and Edge), again whenever they change; it never saves or exports their files. It can also import a content file, copying it into the journal.
 
@@ -3207,7 +3616,18 @@ journal.json: the journal's manifest, a JSON object.
 | `description` | none | What it is. | a string. |
 | `entries` | required | Its entries, in order: entries/NAME.rhai each. | a non-empty array of names: letters, digits and underscores. |
 | `bundled` | none | Library files an export copied in beside the journal's own, as paths from the journal (locks/huffman.rhai), so an import can drop them. | an array of strings. |
+| `palette` | none | The journal's colours, by name, for palette(name): one place to change a colour every entry uses. | an object of colours (CSS colours, as everywhere), each named with letters, digits and underscores: { "teal": "#2f6f6a" }. |
 | `linked_content` | none | Content outside the journal, in front of its own (see above): folders of content files, and content files, which a path ending .txt, .md, .json or .graph names. | an array of paths, none twice: each from the journal's directory (../notes), or absolute, ~/ starting from the home directory. |
+
+### `palette(name)`
+
+The colour of that name in the journal's palette (journal.json's palette), as a string; fails, naming the palette's colours, if it has none of that name.
+
+| argument | what it does | takes |
+|---|---|---|
+| `name` | Which colour. | a string. |
+
+checks/NAME.rhai: a script that tests the journal's puzzles, run by journalbuild --check-locks NAME as an entry is run, with the journal's files: it passes if it runs without an error, so it asserts what should hold (that a chain's secrets spell what the pages say, that a ladder's words change a letter at a time). The pages it adds aren't drawn. The web editor keeps a journal's checks and doesn't list them.
 
 edits/ENTRY.json: the visual editor's edits to entry ENTRY's committed canvases, a JSON object, written by the web editor. An edit is applied when its canvas is committed: its corners pinned, then moved, turned, scaled and skewed about the centre C of the box its strokes cover, to C + move + R(turn)·K(skew)·S(scale)·(p − C), then re-inked. An edit for a name the entry doesn't commit is warned of; the web editor drops it.
 
@@ -3271,7 +3691,7 @@ A content file, content/NAME.txt, NAME.md, NAME.json or NAME.graph, linked (see 
 |---|---|---|
 | `name` | Which content file; there mustn't be more than one of that name. | a content file's name without its extension: no slashes, not starting with a dot. |
 
-Any script, an entry or a lock, layout, illustration or chain file, imports shared functions from lib/: import "lib/NAME" as NAME; then NAME::f(x) calls lib/NAME.rhai's function f. A lib function runs in the engine of the script importing it: a lock file's lib functions can't draw.
+Any script, an entry or a lock, layout, illustration or chain file, imports shared functions from lib/: import "lib/NAME" as NAME; then NAME::f(x) calls lib/NAME.rhai's function f. A lib function runs in the engine of the script importing it: a lock file's lib functions can't draw. The library's lib functions that draw give a canvas of what they draw, for the caller to add (page.add(engraving::mass(rock, new_path(), ink, 1.2))), rather than drawing into a canvas passed in; a journal's own libs should do the same.
 
 ## Lock, Illustration, Layout and Style Files
 
@@ -3559,6 +3979,10 @@ styles/NAME.json: a text style, a JSON object of every setting a style, type and
 
 brushes/NAME.yaml: a Darkly brush, in the format Darkly writes and copies brushes in, so a brush can go from one to the other as it is. Its nodes are wired from the pen (pen_input: position, pressure, tilt, speed...) through shapes, textures and maths to the nodes that paint each dab (brush_settings, stamp, paint...). Styles draw with it by its name, its name key or, without one, NAME: new_brush_style(colour, name, size). Two of a journal's brush files of one name are an error; a journal's stands in for a library brush of its name. The web editor's brush editor wires its nodes, previews it in Darkly, and writes it back in this format.
 
+SVG output can't paint a brush as Darkly does, so it draws a band of the stroke's width; a tag in the brush's file, `tags: ["svg:LOOK"]`, draws it otherwise: faint (the band, faint: washes), soft (faint at its edges, stronger down its middle: glows), dashed (a thread down its middle, cut into dashes), dotted (dots scattered through it: stipple, stars), hatched (short lines at a slant across it), crosshatched (both ways) or lines (fine lines down it: staves, strands). Solid without one; Darkly keeps tags as they are.
+
+A noise node's scale (its grain's feature size) is in pixels at scale 1 without supersampling: where it's a number rather than wired from something, it's scaled with the render (its scale times its supersampling, as brush sizes are), so a brush's grain looks the same however it's rendered. Wire `brush_settings.size` into it (through a multiply) for grain that grows with the brush, too.
+
 | key | default | what it does | takes |
 |---|---|---|---|
 | `name` | NAME | What styles call it. | a string. |
@@ -3650,6 +4074,20 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `brushes/cinder` | Cinder: a charred stroke with a ragged edge, shedding flakes that rise up the page, thick about it and thinning as they go. |
 | `brushes/drypoint` | Drypoint: a fine needle line with a fainter skid beside it and a soft grit of burr along both. |
 | `brushes/balefire` | Balefire: slender pointed tongues of flame standing up the page from the stroke, most low and a few leaping, their feet run together. |
+| `brushes/hatcher` | Hatcher: hatching laid along the stroke, a fine line at a fixed slant on the page every little way, reaching further across the harder it's pressed: shading by the stroke. |
+| `brushes/cross_hatcher` | Cross-Hatcher: Hatcher's lines, crossed by a second set at the other slant where it's pressed hardest, so the darkest parts of a shading cross-hatch themselves. |
+| `brushes/stipple` | Stipple: dots of ink pinned to the page, which the stroke uncovers, more of them the harder it's pressed; strokes over one place show the same dots, so tone builds as they overlap. |
+| `brushes/rastrum` | Rastrum: a music staff's pen, five even lines down the stroke, heavier when pressed: staves, rulings, bands about a jar. |
+| `brushes/stitch` | Stitch: a seam's thread, dots pressed lightly and dashes pressed hard: sewing, routes on a map, cut lines. |
+| `brushes/bubbles` | Bubbles: rings of every size along the stroke, some broken, with gaps between: rising air, froth, spawn. |
+| `brushes/glow` | Glow: soft light that doesn't build up where strokes cross: one stroke round a moon is its halo. For dark grounds. |
+| `brushes/ripples` | Ripples: level glints, whatever way the stroke runs, so level strokes make rows of broken water lines. For dark grounds. |
+| `brushes/moon_road` | Moon Road: glints laid close and long down the stroke: the moon's road on water. For dark grounds. |
+| `brushes/starfield` | Starfield: points of light pinned to the page, which the stroke uncovers, more and brighter the harder it's pressed; strokes over one place show the same stars. Stipple in a dark ink. |
+| `brushes/prism` | Prism: a lit hairline whose colour turns through the spectrum with the way the stroke runs: a crystal's facets, each edge its own colour. For dark grounds. |
+| `brushes/sparks` | Sparks: new specks every dab, scattered across the stroke's width: sparks, embers, motes. |
+| `brushes/rim_light` | Rim Light: a lit edge that knows which way the stroke runs: drawn round a shape clockwise, it lights the edges facing the light (the top and left) and leaves the rest dark: a moon's rim, a lamp-lit face. For dark grounds. |
+| `brushes/scatter` | Scatter: round marks thrown across the stroke's width, each dab somewhere new, the middle ones largest, spreading wider the harder it's pressed: snow, motes, stars in a band. |
 | `brushes/warding` | Warding: a ward circle's band: a heavy rule and a fine one each side, a row of dots between, and ticks across at a measured step, every one the same distance from the last (draw rings with `new_ellipse`, which goes round once). |
 | `brushes/concertina` | Concertina: razor wire coiled along the stroke, loop over loop, every turn the same, with a barb across the wire every so far. |
 | `brushes/hatching` | Hatching: fine lines at one slant across the page whichever way the stroke runs, each a hair off true; pressed past 0.55 a second set crosses them: an engraver's shading. |
@@ -3682,14 +4120,15 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `lib/huffman` | Reading and writing text with a Huffman code given as its tree. |
 | `lib/names` | Names for stars and constellations, made from syllables. |
 | `lib/permutations` | Permutations of a base's symbols, as tables, for the substitution and doublering locks. |
-| `lib/inks`, `lib/plates`, `lib/chance`, `lib/digit_rows` | What the puzzle illustrations are drawn with: a few shared pens (contour, band, detail, fine, fill, pencil, wash, stain, soot) and the art tools' moons, stars and eyes inked with them (inks::moon, inks::star, inks::eye); frames, ticks, rulers (plates::ruler), points round a ring (plates::around), rings and lines ruled twice (plates::double_ring, plates::double_rule), a draughtsman's construction lines, a cross and a broken compass circle in pencil (plates::construction(c, centre, reach, radius, ink, o), o.weight 1), the words to write round a path at a hand's size with fit_text (plates::inscription), rings of glyphs, blots and the design slots' check (plates::slot); numbers picked by a seed without moving the generator; and rows of marks. |
+| `lib/inks`, `lib/plates`, `lib/chance`, `lib/digit_rows` | What the puzzle illustrations are drawn with (plates' drawing calls each give a canvas to add): a few shared pens (contour, band, detail, fine, fill, pencil, wash, stain, soot) and the art tools' moons, stars and eyes inked with them (inks::moon, inks::star, inks::eye); frames, ticks, rulers (plates::ruler), points round a ring (plates::around), rings and lines ruled twice (plates::double_ring, plates::double_rule), a draughtsman's construction lines, a cross and a broken compass circle in pencil (plates::construction(centre, reach, radius, ink, o), o.weight 1), the words to write round a path at a hand's size with fit_text (plates::inscription), rings of glyphs, blots and the design slots' check (plates::slot); numbers picked by a seed without moving the generator (chance::of(seed, k, n), from 0 up to 1; chance::either_way, from -1; chance::between(seed, k, n, lo, hi), from lo up to hi); and rows of marks. |
 | `lib/routes` | Texts written into a grid's cells along a route and read off row by row, the empty cells skipped: what knights_tour and turning_grille share. order(route, count) gives which place of the text each place of the cipher text comes from; check(route, cells, what) throws unless the route takes every cell once. |
-| `lib/shapes` | Shapes to draw with: arrays from a function (steps(n, f) gives f(0) to f(n), times(n, f) f(0) to f(n - 1); f runs inside lib/shapes, so a variable it captures named like one of its functions reads as the function), one path of a list of paths (join(items)), the unit vec at an angle (polar), an array backwards (reversed), a grid cell's middle (cell_centre); closed shapes (shape, closed: wound clockwise so shapes added together merge; wound), rings and discs (ring(centre, inner, outer)), what of a path shows behind a solid (behind); smooth curves through points (curve, loop_curve), arcs, ellipses and whorls as points (arc_points, ellipse_points, whorl_points), halves mirrored (mirrored), points moved to one side of the way they run (offset(points, d)), tubes and slivers along a curve (tube, sliver, side); and gothic tracery: pointed arches and their orders (arch_points, arch_order, arch_rise), lancets (lancet_points) and foils (foil_points). |
-| `lib/engraving` | Darks as an engraver lays them, in an ink given: shapes massed solid with holes left bare (mass), closed shapes filled ragged-edged (dark), a mezzotint's velvet (velvet), a shape hatched with its lit side left bare (shade(region, gap, o): o as path.hatch takes it, and lit, a vec toward the light: what the shape moved that far covers is left bare; gives the path), water at night in level lines laid so close they close up black (black_water; o: gap, wave, weight, seed), and the moon's road on it as slivers to leave bare (moon_road; o.split leaves a reflection dark). |
-| `lib/gothic` | Gothic figures: headstones (headstone, kinds round, gothic, shoulder, cross), bare trees, rooks flying and perched, reeds, as closed shapes to mass; a star that watches (watcher), looking-glasses with their glints (looking_glass, glints), a canvas reflected or a text written backwards (reflected, backwards); swords and knives of black glass (sword, glass_knife). Each draws in the ink it's given. |
-| `lib/leaves` | A journal's aged leaves: leaf(name, seed, o) gives a leaf stained, foxed, folded, tide-marked and burnt or rotted at its edges (o: size; ink, black; stains, 3, in tea, [96, 58, 20], stain_size [110, 90] and stain_strength [0.1, 0.08]; foxing, 140, in fox, [110, 66, 26], foxing_margin 30 in; fold, "none", "down" or "across"; tide, 0, in tide_ink; burn, 1, with char, brown, brown_width and rim); place, place_open, clear and jot put figures and notes on it with the account kept off them; bind(leaf, account, o) walls the account round them and gives the page (o: size, hand, area, density). Writing: note (a cursive note turned a little, o.hand for another hand), centred, wall (o.density, 0.5, how much text it's given), ribbon(points, width, text, hand, ink) (a band of writing along a curve, #{ canvas, hole }), old_text, repeated; the hands: wall_hand, note_hand, figures_hand, title_hand, carved_hand; the ageing on its own: stains, foxing, crease, tidemarks, scorch. |
+| `lib/shapes` | Shapes to draw with: arrays from a function (steps(n, f) gives f(0) to f(n), times(n, f) f(0) to f(n - 1); as a range's own map does: (0..=n).map(f) and (0..n).map(f)), one path of a list of paths (join(items)), the unit vec at an angle (polar), an array backwards (reversed), a grid cell's middle (cell_centre); closed shapes (shape, closed: wound clockwise so shapes added together merge; wound), rings and discs (ring(centre, inner, outer)), what of a path shows behind a solid (behind; canvas.add's covers and canvas.keep_bare do this by each stroke's reach); smooth curves through points (curve, loop_curve), arcs, ellipses and whorls as points (arc_points, ellipse_points, whorl_points), halves mirrored (mirrored), points moved to one side of the way they run (offset(points, d)), tubes and slivers along a curve (tube, as points; sliver, as new_tube draws it; side); and gothic tracery: pointed arches and their orders (arch_points, arch_order, arch_rise), lancets (lancet_points) and foils (foil_points). |
+| `lib/sky` | Night skies and night water, each call giving what it draws (a canvas, or a path to draw or leave bare) and every options map optional: night washed on in rough watercolour (sky::wash(region, colour, o): w 34, gap, angle 0.02, brush, lo and hi pressure, holes; it spills about twice its width past its region) or laid in mezzotint velvet (sky::velvet(region, colour, o): w 9, gap, angle 1.15, holes); airbrushed rings of light (sky::halo(centre, r0, r1, colour, o): n 4, squash 1, strength 0.6, w) and one stroke of Glow along a path (sky::glow(path, colour, w, o): pressure 0.85); stars scattered through a shape, most faint and a few bright (sky::stars(region, count, o): seed 0, sizes [1, 9], scatter poisson_disk, density a number or a function \|p\|, fill_rule, ink, pen, and star, a function \|at, size, k\| giving each star's path; sky::star(at, size) by default, a dot with four rays and then eight); water rippled in perspective below a horizon (sky::ripples(region, horizon, o): gaps [3, 26], dashes [6, 60] and weights [0.4, 1.4], each far and near, ink, brush, seed, holes); what stands over it mirrored, squashed and broken (sky::reflection(path, horizon, o): squash 0.8, wave 3, gap 7, cut 2, 0 for unbroken); and the moon's road (sky::moon_road(x, horizon, bottom, w, o): engraving::moon_road's glints; seed, split). |
+| `lib/engraving` | Darks as an engraver lays them, in an ink given, each as a canvas to add: shapes massed solid with holes left bare (mass(outline, holes, ink, gap)), closed shapes filled ragged-edged (dark(region, ink, gap)), a mezzotint's velvet (velvet(region, ink, gap)), a shape hatched with its lit side left bare (shade(region, gap, o): o as path.hatch takes it, and lit, a vec toward the light: what the shape moved that far covers is left bare; gives the path), water at night in level lines laid so close they close up black (black_water(region, holes, ink, o); o: gap, wave, weight, seed), and the moon's road on it as slivers to leave bare (moon_road; o.split leaves a reflection dark). |
+| `lib/gothic` | Gothic figures: headstones (headstone, kinds round, gothic, shoulder, cross), bare trees, rooks flying and perched, reeds, as closed shapes to mass; a star that watches (watcher), looking-glasses with their glints (looking_glass, glints), a canvas reflected or a text written backwards (reflected, backwards); swords and knives of black glass (sword, glass_knife). Each draws in the ink it's given; glints(glass, centre, size, ink) gives a canvas. |
+| `lib/leaves` | A journal's aged leaves: leaf(name, seed, o) gives a leaf stained, foxed, folded, tide-marked and burnt or rotted at its edges (o: size; ink, black; stains, 3, in tea, [96, 58, 20], stain_size [110, 90] and stain_strength [0.1, 0.08]; foxing, 140, in fox, [110, 66, 26], foxing_margin 30 in; fold, "none", "down" or "across"; tide, 0, in tide_ink; burn, 1, with char, brown, brown_width and rim); place, place_open, clear and jot put figures and notes on it with the account kept off them; bind(leaf, account, o) walls the account round them and gives the page (o: size, hand, area, density). Writing: note (a cursive note turned a little, o.hand for another hand), centred, wall (o.density, 0.5, how much text it's given), ribbon(points, width, text, hand, ink) (a band of writing along a curve, #{ canvas, hole }), old_text, repeated; the hands: wall_hand, note_hand, figures_hand, title_hand, carved_hand; the ageing on its own: stains, foxing, crease, tidemarks, scorch (stains, foxing and crease give a canvas to add). |
 | `lib/circular_maze`, `lib/steiner`, `lib/crt` | A circular maze's rings and its way through; the Steiner triple system S(2, 3, 13) (its 26 triples, and the pairs and third points they make); remainders, gcd, lcm and the Chinese remainder theorem. |
-| `lib/symbol_rings` | Rings of a base's symbols and the walks round them, for the symbol ring illustrations; arrowhead(tip, direction, size) draws an arrowhead. |
+| `lib/symbol_rings` | Rings of a base's symbols and the walks round them, for the symbol ring illustrations; arrowhead(tip, direction, size) draws an arrowhead; draw_walk, draw_symbols and draw_middle give a canvas of what they draw. |
 | `lib/graph_maps` | A Graph drawn as a map, what graph_map and modular_maze draw with: draw(graph, options, styles, who) lays it out and draws it as graph_map does, with a style for each way (edge_styles and line_styles, by index) and the places listed in twice boxed twice; check(options, who) checks label_place. |
 
 ## Building
@@ -3713,13 +4152,16 @@ Runs a journal's entries, each on its own, with the visual editor's edits (edits
 | `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on procedural parchment; light inks are drawn dark, and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |
 | `--pdf` | off | Puts each entry's pages in one PDF, ENTRY.pdf, a page each at 150 canvas units to the inch, rather than writing images; on parchment with --parchment; with --stitch N, N pages side by side to a PDF page. | a flag. |
 | `--stitch N` | off | Also lays every N pages side by side, in order, tops level, named for the pages they hold: page_0 to page_5 as darkly_page_0-5.png (the last may have fewer; a page left alone is not stitched). Pages are rendered one image each, as with --parchment, on parchment with it. With --pdf, the PDF's pages are the stitches instead, a page left alone at the end a page of its own. | a whole number of at least 1. |
+| `--crop X,Y,W,H` | the whole page | Renders only that region of each page, in canvas units, X and Y its top-left corner: to look closely at part of a page, quickly. | four numbers, separated by commas, the width and height above 0. |
+| `--sheet COLS` | off | Renders each entry's pages as one contact sheet instead, sheet.png in its directory, COLS pages across, in order (with --svg, from the SVG renders); it takes no --pdf or --stitch. | a whole number of at least 1. |
+| `--run FILE.rhai` | off | Runs a script with the journal's files instead of its entries, as an entry is run, and renders the pages it adds, if any, into a directory named for the file: for trying something out. It takes no --entry. | a rhai script's path. |
 | `--journals-dir DIR` | the repository's journals/, then webapp/journals/ (the web editor's built-in journals) | Where journals are, in place of the default's two. | a directory. |
 | `--library DIR` | the repository's webapp/library/ | The built-in library the journal's files stand in front of. | a directory. |
 | `--output-dir DIR` | NAME_output in the current directory | Where renders go, a directory for each entry. The default's entry directories are emptied first, except with --page; in a given directory, earlier .png, .svg and .pdf renders in an entry's directory are cleared first, except with --page. | a directory. |
 
 ### `journalbuild --check-locks [NAME] [--journals-dir DIR] [--library DIR]`
 
-Runs every lock file's examples, and every chain file's, through lock and unlock instead of building a journal: the library's, or with NAME, the journal's own. Unlocking must give back what was locked: the example's inputs, and a chain's fixed inputs; a chain with every input fixed is checked without an example.
+Runs every lock file's examples, and every chain file's, through lock and unlock instead of building a journal: the library's, or with NAME, the journal's own, and then the journal's checks (checks/NAME.rhai, each passing if it runs without an error). Unlocking must give back what was locked: the example's inputs, and a chain's fixed inputs; a chain with every input fixed is checked without an example.
 
 | option | default | what it does | takes |
 |---|---|---|---|

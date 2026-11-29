@@ -107,7 +107,7 @@ fn render(o, i) {
 		let at = b[kind];
 		if kind == "rule" {
 			if b.double ?? false {
-				plates::double_ring(c, centre, at * r, (b.gap ?? 0.026) * r, ink, 2.0 * u * weight);
+				c.add(plates::double_ring(centre, at * r, (b.gap ?? 0.026) * r, ink, 2.0 * u * weight));
 			} else {
 				c.add(new_circle(centre, at * r), inks::contour(ink, 2.0 * u * weight));
 			}

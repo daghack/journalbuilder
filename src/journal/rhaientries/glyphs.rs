@@ -52,7 +52,7 @@ use std::rc::Rc;
 
 use super::options::{apply_props, float};
 use super::random::SharedRng;
-use rand::RngCore;
+use rand::rngs::StdRng;
 use super::canvas::TextRun;
 use super::{Canvas, CanvasData, Path, Shared, Style, Vec2};
 use crate::journal::fonts::{Font, Mapping};
@@ -107,7 +107,7 @@ fn register_glyph(engine: &mut Engine) {
 
 /// Add (a copy of) a glyph's strokes to a canvas, gone over as the style's
 /// hand goes, from `rng`; blanks add nothing.
-pub(super) fn add_glyph(canvas: &mut CanvasData, glyph: &Glyph, style: &Style, rng: &mut dyn RngCore) -> RhaiResult<()> {
+pub(super) fn add_glyph(canvas: &mut CanvasData, glyph: &Glyph, style: &Style, rng: &mut StdRng) -> RhaiResult<()> {
     let glyph = glyph.borrow();
     if !glyph.is_blank() {
         let path = glyph.placed_strokepath();
@@ -120,7 +120,7 @@ pub(super) fn add_glyph(canvas: &mut CanvasData, glyph: &Glyph, style: &Style, r
 /// Add glyphs' strokes to a canvas, as `add_glyph` does, joined up where
 /// their glyphset joins (see `symbol::joined_paths`), but not to a glyph
 /// where `breaks` says so.
-pub(super) fn add_glyphs(canvas: &mut CanvasData, glyphs: &[Symbol], breaks: impl Fn(usize) -> bool, style: &Style, rng: &mut dyn RngCore) -> RhaiResult<()> {
+pub(super) fn add_glyphs(canvas: &mut CanvasData, glyphs: &[Symbol], breaks: impl Fn(usize) -> bool, style: &Style, rng: &mut StdRng) -> RhaiResult<()> {
     for (span, path) in joined_paths(glyphs, breaks) {
         super::check_finite("add_glyph", &path)?;
         canvas.add_text_path(path, TextRun::of(glyphs, span), style, rng);
@@ -287,15 +287,15 @@ pub fn register(engine: &mut Engine, symdict: Rc<FontBook>, rng: SharedRng) {
             .collect()
     });
 
-    let r = rng.clone();
-    engine.register_fn("add", move |canvas: &mut Canvas, glyph: Glyph, style: Style| -> RhaiResult<Canvas> {
-        add_glyph(&mut canvas.borrow_mut(), &glyph, &style, &mut *r.borrow_mut())?;
+    // Glyphs drawn on a canvas draw on its stream.
+    engine.register_fn("add", |canvas: &mut Canvas, glyph: Glyph, style: Style| -> RhaiResult<Canvas> {
+        canvas.borrow_mut().drawing(|data, rng| add_glyph(data, &glyph, &style, rng))?;
         Ok(canvas.clone())
     });
-    engine.register_fn("add", move |canvas: &mut Canvas, glyphs: Array, style: Style| -> RhaiResult<Canvas> {
+    engine.register_fn("add", |canvas: &mut Canvas, glyphs: Array, style: Style| -> RhaiResult<Canvas> {
         let glyphs = glyph_array("canvas.add", glyphs)?;
         let glyphs: Vec<Symbol> = glyphs.iter().map(|g| g.borrow().clone()).collect();
-        add_glyphs(&mut canvas.borrow_mut(), &glyphs, |_| false, &style, &mut *rng.borrow_mut())?;
+        canvas.borrow_mut().drawing(|data, rng| add_glyphs(data, &glyphs, |_| false, &style, rng))?;
         Ok(canvas.clone())
     });
     // An array of glyphs moved, scaled or turned as one: each glyph

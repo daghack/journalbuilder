@@ -646,6 +646,8 @@ fn lock_engine(lib: &Sources) -> Engine {
     // Every value kind's kernels, as their modules (stars::layout(code)),
     // and new_maze, maze.cells() and maze.fill(symbols).
     crate::journal::kinds::register(&mut engine, |_, _| {});
+    // letters(text), map/filter/reduce on ranges, to_int, replaced.
+    crate::journal::rhaientries::functional::register(&mut engine);
     // new_random(seed): the only randomness a lock file has, the same
     // every run for the same seed.
     engine.register_type_with_name::<Random>("Random")
@@ -697,6 +699,7 @@ fn lock_engine(lib: &Sources) -> Engine {
                 .map_err(|e| format!("symbol_text: {}", e))?;
             Ok(symbols_to_string(&symbols, base))
         });
+    crate::journal::rhaientries::prep::setup(&mut engine);
     engine
 }
 

@@ -286,27 +286,27 @@ fn splat(canvas: &Canvas, msgs: Array, width_range: Dynamic, height_range: Dynam
         }
     }).collect::<RhaiResult<Vec<_>>>()?;
 
-    let mut rng = rng.borrow_mut();
+    // The notes' own stream, from their glyphs to their drawing.
+    let (mut splatted, mut rng) = CanvasData::for_call(rng);
     let mut styled = Vec::with_capacity(msgs.len());
     let mut symbol_msgs: Vec<Vec<Symbol>> = Vec::with_capacity(msgs.len());
     for msg in &msgs {
-        let note = Styled::of_text(CALLER, msg, &text, symdict, &mut *rng)?;
+        let note = Styled::of_text(CALLER, msg, &text, symdict, &mut rng)?;
         let mut symbols = note.glyphs.clone();
-        jitter_symbols(&mut symbols, rotation_jitter, scale_jitter, &mut *rng);
+        jitter_symbols(&mut symbols, rotation_jitter, scale_jitter, &mut rng);
         symbol_msgs.push(symbols);
         styled.push(note);
     }
     let journal_canvas: JournalCanvas = canvas.into();
     let tree = avoid.now();
-    let placed = scatter_notes(&journal_canvas, tree.as_deref(), &symbol_msgs, &opts, &mut *rng)
+    let placed = scatter_notes(&journal_canvas, tree.as_deref(), &symbol_msgs, &opts, &mut rng)
         .map_err(|err| format!("{}: {}", CALLER, err))?;
 
-    let mut splatted = CanvasData::default();
     // Each note in its own text's looks; notes don't join each other.
     let tree = if styled.iter().any(Styled::has_rules) { avoid.now() } else { None };
     for (mut note, styled) in placed.into_iter().zip(&styled) {
-        after.apply(&mut note, &mut *rng);
-        styled.draw_row(CALLER, &mut splatted, &note, 0, &text.style, tree.as_deref(), avoid.padding(), &mut *rng)?;
+        after.apply(&mut note, &mut rng);
+        styled.draw_row(CALLER, &mut splatted, &note, 0, &text.style, tree.as_deref(), avoid.padding(), &mut rng)?;
     }
     Ok(Canvas::new(splatted))
 }
@@ -351,13 +351,13 @@ fn write_block(msg: &FlowText, at: Vec2, width: Dynamic, settings: Map, symdict:
         (line.wander, line.line_gap_jitter) = (0.0, 0.0);
         Ok(line)
     };
-    let mut r = rng.borrow_mut();
-    let styled = Styled::of_text(CALLER, msg, &text, symdict, &mut *r)?;
+    // The block's own stream, from its glyphs to their drawing.
+    let (mut canvas, mut r) = CanvasData::for_call(rng);
+    let styled = Styled::of_text(CALLER, msg, &text, symdict, &mut r)?;
     let mut to_place = styled.glyphs.clone();
     // The text's glyph the next line starts at.
     let mut first = 0;
     let pitch = paragraph.line_height() * size;
-    let mut canvas = CanvasData::default();
     // How far lines have strayed from their even spacing, all told.
     let mut drift = 0.0;
     let mut lines = 0;
@@ -367,7 +367,7 @@ fn write_block(msg: &FlowText, at: Vec2, width: Dynamic, settings: Map, symdict:
         }
         let tb = line_box(at.y + lines as f32 * pitch + drift)?;
         let given = to_place.len();
-        let (mut row, rest) = tb.with_core(|core| core.fill_bounds_with(std::mem::take(&mut to_place), &mut *r));
+        let (mut row, rest) = tb.with_core(|core| core.fill_bounds_with(std::mem::take(&mut to_place), &mut r));
         debug_assert_eq!(row.len() + rest.len(), given, "a line places a prefix of its glyphs");
         if row.is_empty() {
             return Err(format!("{}: {} glyph(s) don't fit a line {} wide", CALLER, rest.len(), width).into());
@@ -376,16 +376,14 @@ fn write_block(msg: &FlowText, at: Vec2, width: Dynamic, settings: Map, symdict:
         lines += 1;
         if wander > 0.0 {
             // A little past the width: glyphs can reach over it.
-            Wander::new(wander, size, width + size * 2.0, &mut *r).bend(&mut row, at.x);
+            Wander::new(wander, size, width + size * 2.0, &mut r).bend(&mut row, at.x);
         }
-        tb.jitter.apply(&mut row, &mut *r);
+        tb.jitter.apply(&mut row, &mut r);
         let tree = if styled.has_rules() { tb.avoid.now() } else { None };
-        styled.draw_row(CALLER, &mut canvas, &row, first, &text.style, tree.as_deref(), tb.padding, &mut *r)?;
+        styled.draw_row(CALLER, &mut canvas, &row, first, &text.style, tree.as_deref(), tb.padding, &mut r)?;
         first += row.len();
     }
     let rows = lines;
-    // A scripted symbol set's script runs with the generator free.
-    drop(r);
     styled.finish(engine, &mut canvas)?;
     let mut out = Map::new();
     out.insert("canvas".into(), Dynamic::from(Canvas::new(canvas)));
@@ -418,11 +416,12 @@ fn write_inside_path(msg: &FlowText, path: &Path, settings: Map, symdict: &FontB
     let size = text.type_.size(CALLER)?;
     let shape = shape_rings(CALLER, "the path", path, size)?;
     let mut tb = TextBox::with_shape(CALLER, &text, shape)?;
-    let mut r = rng.borrow_mut();
-    let styled = Styled::of_text(CALLER, msg, &text, symdict, &mut *r)?;
+    // Its own stream, from its glyphs to their drawing.
+    let (mut canvas, mut r) = CanvasData::for_call(rng);
+    let styled = Styled::of_text(CALLER, msg, &text, symdict, &mut r)?;
     let symbols = styled.glyphs.clone();
     let set = |tb: &TextBox, r: &mut dyn rand::RngCore| tb.with_core(|core| core.fill_bounds_with(symbols.clone(), r));
-    let (mut placed, unplaced) = set(&tb, &mut *r);
+    let (mut placed, unplaced) = set(&tb, &mut r);
     if fit && !unplaced.is_empty() {
         // The largest scale at which everything fits, closed in on by
         // halving until it's known to within the tolerance.
@@ -433,7 +432,7 @@ fn write_inside_path(msg: &FlowText, path: &Path, settings: Map, symdict: &FontB
             }
             let mid = (low + high) / 2.0;
             let scaled = tb.at_scale(mid);
-            let (at, rest) = set(&scaled, &mut *r);
+            let (at, rest) = set(&scaled, &mut r);
             if rest.is_empty() {
                 (low, best) = (mid, Some((scaled, at)));
             } else {
@@ -459,11 +458,9 @@ fn write_inside_path(msg: &FlowText, path: &Path, settings: Map, symdict: &FontB
             Dynamic::from(chars[chars.len() - unplaced.len().min(chars.len())..].iter().collect::<String>().trim_start().to_string())
         }
     };
-    tb.jitter.apply(&mut placed, &mut *r);
-    let mut canvas = CanvasData::default();
+    tb.jitter.apply(&mut placed, &mut r);
     let tree = if styled.has_rules() { tb.avoid.now() } else { None };
-    styled.draw_row(CALLER, &mut canvas, &placed, 0, &text.style, tree.as_deref(), tb.padding, &mut *r)?;
-    drop(r);
+    styled.draw_row(CALLER, &mut canvas, &placed, 0, &text.style, tree.as_deref(), tb.padding, &mut r)?;
     styled.finish(engine, &mut canvas)?;
     let mut out = Map::new();
     out.insert("canvas".into(), Dynamic::from(Canvas::new(canvas)));
@@ -945,7 +942,8 @@ mod tests {
             let out = write_inside_path(text, circle, hand);
             if out.rest != "" { throw "fit should leave nothing over"; }
             let b = out.canvas.bounds();
-            if b.max.x > 52.0 || b.min.x < -52.0 { throw "outside the circle"; }
+            // Within a glyph's jitter of it.
+            if b.max.x > 53.0 || b.min.x < -53.0 { throw "outside the circle"; }
             // Text that fits as it is stays its size.
             let line = write_inside_path("ab", circle, hand).canvas.bounds();
             let plain = write_inside_path("ab", circle, hand + #{ paragraph: #{ fit: false } }).canvas.bounds();

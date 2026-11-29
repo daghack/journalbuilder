@@ -7,7 +7,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 
 /** The kinds of file a journal has, each in a directory of its own. */
-export type Kind = 'entries' | 'chains' | 'locks' | 'helpers' | 'illustrations' | 'layouts' | 'styles' | 'brushes' | 'content' | 'glyphsets' | 'symbolsets' | 'lib' | 'images' | 'edits';
+export type Kind = 'entries' | 'chains' | 'locks' | 'helpers' | 'illustrations' | 'layouts' | 'styles' | 'brushes' | 'content' | 'glyphsets' | 'symbolsets' | 'lib' | 'images' | 'edits' | 'checks';
 
 /** The kinds the resource editor edits. */
 export const RESOURCE_KINDS: readonly Kind[] = ['locks', 'helpers', 'illustrations', 'layouts', 'symbolsets', 'lib'];
@@ -40,6 +40,8 @@ export const KINDS: KindInfo[] = [
   { kind: 'lib', label: 'Lib', exts: ['rhai'], library: true },
   { kind: 'images', label: 'Images', exts: ['png', 'jpg'], library: true },
   { kind: 'edits', label: 'Edits', exts: ['json'], library: false, hidden: true },
+  // Kept so they go back to disk: journalbuild --check-locks runs them.
+  { kind: 'checks', label: 'Checks', exts: ['rhai'], library: false, hidden: true },
 ];
 
 export const KIND_INFO = new Map(KINDS.map((k) => [k.kind, k]));
@@ -102,6 +104,8 @@ export interface Manifest {
   bundled?: string[];
   /** Content outside the journal, in front of its own: folders and content files, each a path from the journal's directory (or absolute) for journalbuild; the editor reads them through files the user links. */
   linked_content?: string[];
+  /** The journal's colours by name, for scripts' palette(name). */
+  palette?: Record<string, string>;
 }
 
 /** A journal: its name (its directory's), manifest, and files by path, journal.json aside. */
@@ -153,7 +157,7 @@ export function editsPath(name: string): string {
 export function checkManifest(value: unknown): Manifest {
   if (!value || typeof value !== 'object') throw new Error('journal.json should be a JSON object');
   const m = value as Record<string, unknown>;
-  const known = ['version', 'title', 'description', 'entries', 'bundled', 'linked_content'];
+  const known = ['version', 'title', 'description', 'entries', 'bundled', 'linked_content', 'palette'];
   const unknown = Object.keys(m).find((key) => !known.includes(key));
   if (unknown) throw new Error(`journal.json has '${unknown}', which a manifest doesn't: ${known.join(', ')}`);
   if (m['version'] !== MANIFEST_VERSION) throw new Error(`journal.json is version ${String(m['version'])}; this editor reads ${MANIFEST_VERSION}`);
@@ -173,6 +177,14 @@ export function checkManifest(value: unknown): Manifest {
     const twice = linked.find((p, i) => linked.indexOf(p) !== i);
     if (twice !== undefined) throw new Error(`journal.json's linked_content lists '${twice}' twice`);
   }
+  const palette = m['palette'];
+  if (palette !== undefined) {
+    if (!palette || typeof palette !== 'object' || Array.isArray(palette)) throw new Error("journal.json's palette should map names to colours");
+    for (const [name, colour] of Object.entries(palette)) {
+      if (!VALID_NAME.test(name)) throw new Error(`palette colour '${name}' isn't a name: letters, digits and _ only`);
+      if (typeof colour !== 'string' || !colour.trim()) throw new Error(`palette colour '${name}' should be a colour, as a string`);
+    }
+  }
   return {
     version: MANIFEST_VERSION,
     title: m['title'],
@@ -180,6 +192,7 @@ export function checkManifest(value: unknown): Manifest {
     entries: entries as string[],
     ...(bundled ? { bundled: bundled as string[] } : {}),
     ...(Array.isArray(linked) && linked.length ? { linked_content: linked as string[] } : {}),
+    ...(palette && Object.keys(palette).length ? { palette: palette as Record<string, string> } : {}),
   };
 }
 
@@ -191,6 +204,7 @@ export function manifestText(manifest: Manifest): string {
     ...(manifest.description ? { description: manifest.description } : {}),
     entries: manifest.entries,
     ...(manifest.bundled?.length ? { bundled: manifest.bundled } : {}),
+    ...(manifest.palette && Object.keys(manifest.palette).length ? { palette: manifest.palette } : {}),
   };
   return JSON.stringify(ordered, null, 2) + '\n';
 }

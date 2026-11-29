@@ -80,18 +80,18 @@ fn render(o, i) {
 	let common = rings::common(first, second);
 	let nudge = r.glyph * 0.12;
 	let paths = new_canvas();
-	rings::draw_walk(paths, r, first, i.first_style.style, o, nudge, common);
-	rings::draw_walk(paths, r, second, i.second_style.style, o, -nudge, common);
-	rings::draw_symbols(paths, r, m, 1, i.glyph_style.style);
-	rings::draw_middle(paths, r, m, [o.first, o.second], [i.first_style.style, i.second_style.style], i.glyph_style.style);
+	paths.add(rings::draw_walk(r, first, i.first_style.style, o, nudge, common));
+	paths.add(rings::draw_walk(r, second, i.second_style.style, o, -nudge, common));
+	paths.add(rings::draw_symbols(r, m, 1, i.glyph_style.style));
+	paths.add(rings::draw_middle(r, m, [o.first, o.second], [i.first_style.style, i.second_style.style], i.glyph_style.style));
 
 	// What they join to: the ring of their product.
 	let product = (o.first * o.second) % o.base;
 	let r = rings::ring(o, m, 1);
 	let joined = new_canvas();
-	rings::draw_walk(joined, r, rings::walk(o.base, product, o.steps), i.joined_style.style, o, 0.0, #{});
-	rings::draw_symbols(joined, r, m, 1, i.glyph_style.style);
-	rings::draw_middle(joined, r, m, [product], [i.joined_style.style], i.glyph_style.style);
+	joined.add(rings::draw_walk(r, rings::walk(o.base, product, o.steps), i.joined_style.style, o, 0.0, #{}));
+	joined.add(rings::draw_symbols(r, m, 1, i.glyph_style.style));
+	joined.add(rings::draw_middle(r, m, [product], [i.joined_style.style], i.glyph_style.style));
 	[paths, joined]
 }
 

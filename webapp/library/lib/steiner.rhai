@@ -10,8 +10,7 @@
 // either way round, are every gap there is, once each: so each pair of
 // points is in one triple.
 fn triples() {
-	let all = [];
-	for i in 0..13 { all.push([i, (i + 1) % 13, (i + 4) % 13]); }
+	let all = (0..13).map(|i| [i, (i + 1) % 13, (i + 4) % 13]);
 	for i in 0..13 { all.push([i, (i + 2) % 13, (i + 7) % 13]); }
 	all
 }
@@ -21,8 +20,7 @@ fn triples() {
 fn pairs() {
 	let table = [];
 	for a in 0..13 {
-		let row = [];
-		for b in 0..13 { row.push(-1); }
+		let row = (0..13).map(|b| -1);
 		table.push(row);
 	}
 	for (triple, n) in triples() {
@@ -38,10 +36,10 @@ fn pairs() {
 // The point that makes up a triple with each two: thirds()[a][b], or a
 // itself where a and b are the same point.
 fn thirds() {
-	let all = triples();
+	let _all = triples();
 	let table = [];
-	for (row, a) in pairs() {
-		table.push(row.map(|n, b| if n < 0 { a } else { all[n][0] + all[n][1] + all[n][2] - a - b }));
+	for (row, _a) in pairs() {
+		table.push(row.map(|n, b| if n < 0 { _a } else { _all[n][0] + _all[n][1] + _all[n][2] - _a - b }));
 	}
 	table
 }
