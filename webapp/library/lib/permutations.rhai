@@ -19,8 +19,8 @@ fn check(ring, base, what) {
 }
 
 // Each symbol replaced by the table's entry for it.
-fn apply(symbols, table) {
-	symbols.map(|s| table[s])
+fn apply(symbols, _table) {
+	symbols.map(|s| _table[s])
 }
 
 // The table that undoes `table`.

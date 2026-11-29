@@ -130,6 +130,13 @@ pub fn set_journal(files: JsValue) -> Result<(), JsError> {
 fn journal_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Resources {
     let mut journal = Resources::none();
     for (path, text) in files {
+        // The manifest, for its palette.
+        if path == "journal.json" {
+            if let Ok(manifest) = scribe::journal::rhaientries::Manifest::parse(text) {
+                journal = journal.with_palette(&manifest.palette);
+            }
+            continue;
+        }
         let Some((kind, file)) = path.split_once('/') else { continue };
         let Some((name, ext)) = file.rsplit_once('.') else { continue };
         let sources = match (kind, ext) {

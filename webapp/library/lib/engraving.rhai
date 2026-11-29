@@ -2,13 +2,13 @@
 // left bare (masses, darks, a mezzotint's velvet), shadow sides hatched
 // (shade), and water cut at night, level lines laid so close they close
 // up black, with the moon's road and whatever else catches the light left
-// bare in it.
+// bare in it. Each gives a canvas of what it draws, to add.
 // import "lib/engraving" as engraving;
 //
 //   let pool = shapes::closed(shapes::ellipse_points(vec2(600, 900), 300, 80, 80));
 //   let road = engraving::moon_road(600.0, 840.0, 960.0, 60.0, 7);
-//   engraving::black_water(page, pool, road, ink);
-//   engraving::mass(page, rock, shapes::sliver(ridge, 4.0), ink, 1.2);
+//   page.add(engraving::black_water(pool, road, ink));
+//   page.add(engraving::mass(rock, shapes::sliver(ridge, 4.0), ink, 1.2));
 
 import "lib/inks" as inks;
 import "lib/chance" as chance;
@@ -16,19 +16,23 @@ import "lib/shapes" as shapes;
 
 // `outline`, shapes (a path of closed subpaths, each wound clockwise), as
 // one mass of solid `ink`, merged where they overlap, with `holes` (a
-// path) left bare, added to c. gap is how close it's hatched, and so how
+// path) left bare, as a canvas. gap is how close it's hatched, and so how
 // coarse its edge.
-fn mass(c, outline, holes, ink, gap) {
+fn mass(outline, holes, ink, gap) {
+	let c = new_canvas();
 	let lines = outline.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero" });
 	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
 	c.add(lines, new_style(new_brush_style(ink, "Rough Ink", gap / 2.5, #{ min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()));
+	c
 }
 
-// A closed shape filled with solid `ink`, added to c: hatched close two
+// A closed shape filled with solid `ink`, as a canvas: hatched close two
 // ways and stroked as wide as the gap, so it closes up ragged-edged. gap
 // (3 is usual) is how coarse.
-fn dark(c, region, ink, gap) {
+fn dark(region, ink, gap) {
+	let c = new_canvas();
 	c.add(inks::solid(region, gap), inks::fill(ink, gap));
+	c
 }
 
 // Hatching across `region`, `gap` apart, as region.hatch lays it (o:
@@ -36,22 +40,23 @@ fn dark(c, region, ink, gap) {
 // left bare: o.lit, a vec toward the light, leaves bare what the region
 // moved that far covers, so the hatching lies along its shadow side, a
 // crescent of it. Gives the path, to add in a pen.
-fn shade(region, gap) { shade(region, gap, #{}) }
 fn shade(region, gap, o) {
 	let hatch = o;
 	let lit = hatch.remove("lit");
 	let lines = region.hatch(gap, hatch);
-	if lit != () { lines.erase_inside(region.copy().translate_by(lit), #{ fill_rule: "nonzero" }); }
+	if lit != () { lines.erase_inside(region.translated(lit), #{ fill_rule: "nonzero" }); }
 	lines
 }
 
 // The velvet black of a mezzotint, laid along a shape's hatching, in
 // `ink`: for the deepest darks, the voids of arches and the yew.
-fn velvet(c, region, ink, gap) {
+fn velvet(region, ink, gap) {
+	let c = new_canvas();
 	c.add(region.hatch(gap, #{ angle: [1.2], roughness: gap * 0.5 }), new_style(new_brush_style(ink, "Mezzotint", gap * 0.9, #{
 		min_pressure: 0.7, max_pressure: 0.95, pressure_profile: "constant",
 	}), new_handwriting_style()));
-	dark(c, region, ink, gap * 0.8);
+	c.add(dark(region, ink, gap * 0.8));
+	c
 }
 
 // Water as the engraver cuts it at night: level lines `gap` apart across
@@ -60,34 +65,33 @@ fn velvet(c, region, ink, gap) {
 // ripple's rim, a reflection. o: gap (2.4), wave (0.8, how far the lines
 // waver), weight (2.1, how many times thinner than the gap the lines are
 // drawn), seed (0).
-fn black_water(c, region, holes, ink) { black_water(c, region, holes, ink, #{}) }
-fn black_water(c, region, holes, ink, o) {
+fn black_water(region, holes, ink, o) {
+	let c = new_canvas();
 	let gap = o.gap ?? 2.4;
-	let wave = o.wave ?? 0.8;
-	let s = (o.seed ?? 0) * 1.0;
-	let b = region.bounds();
+	let _wave = o.wave ?? 0.8;
+	let _s = (o.seed ?? 0) * 1.0;
+	let _b = region.bounds();
 	let lines = new_path();
-	let n = ((b.max.x - b.min.x) / 24.0).to_int() + 2;
-	let y = b.min.y + gap * 0.5;
-	while y < b.max.y {
-		let pts = [];
-		for j in 0..=n {
-			let x = b.min.x - 4.0 + (b.max.x - b.min.x + 8.0) * j / n;
-			pts.push(vec2(x, y + wave * (x * 0.031 + y * 0.17 + s).sin() + wave * 0.5 * (x * 0.083 - y * 0.05).sin()));
-		}
+	let _n = ((_b.max.x - _b.min.x) / 24.0).to_int() + 2;
+	let _y = _b.min.y + gap * 0.5;
+	while _y < _b.max.y {
+		let pts = (0..=_n).map(|j| {
+			let x = _b.min.x - 4.0 + (_b.max.x - _b.min.x + 8.0) * j / _n;
+			vec2(x, _y + _wave * (x * 0.031 + _y * 0.17 + _s).sin() + _wave * 0.5 * (x * 0.083 - _y * 0.05).sin())
+		});
 		lines.append(new_polyline(pts));
-		y += gap;
+		_y += gap;
 	}
 	lines.erase_outside(region, #{ fill_rule: "nonzero" });
 	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
 	c.add(lines, new_style(new_brush_style(ink, "Rough Ink", gap / (o.weight ?? 2.1), #{ min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
+	c
 }
 
 // The moon's road on still water: short level glints in a column under
 // x from y0 down to y1, w across far off and wider near, as slivers to
 // leave bare in black water. o.split (0): a half-width about x left dark,
 // where something standing in the water throws its reflection.
-fn moon_road(x, y0, y1, w, seed) { moon_road(x, y0, y1, w, seed, #{}) }
 fn moon_road(x, y0, y1, w, seed, o) {
 	let split = o.split ?? 0.0;
 	let road = new_path();

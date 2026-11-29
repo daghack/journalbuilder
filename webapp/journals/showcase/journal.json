@@ -4,5 +4,9 @@
   "description": "A sample book of everything journals can draw with.",
   "entries": [
     "showcase"
-  ]
+  ],
+  "palette": {
+    "ink": "#2b1d12",
+    "red": "#9b2318"
+  }
 }

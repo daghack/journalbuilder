@@ -69,7 +69,7 @@
 //! fill rules. Lines and curves are cut where they cross its outline and
 //! stay lines and curves.
 
-use rhai::{Dynamic, Engine, EvalAltResult, Map, NativeCallContext};
+use rhai::{Dynamic, Engine, EvalAltResult, FnPtr, Map, NativeCallContext};
 use super::RhaiResult;
 use std::rc::Rc;
 
@@ -80,6 +80,7 @@ use super::{avoid, random, Canvas, CanvasData, Path, Style, Vec2};
 use super::vec::scale_factors;
 use crate::journal::clip::{clip, Keep};
 use crate::journal::hatch::{FillRule, HatchOptions};
+use crate::journal::flow_hatch::{flow_lines, FlowOptions};
 use crate::journal::canvas::textbox::TextBoxLineMode;
 use crate::journal::paths::StrokePath;
 use crate::journal::symbol::{place_along_path, place_words_along_path, ScaleField, Symbol, SymbolPlacementArgs};
@@ -129,6 +130,9 @@ struct PathText {
     clearance: f32,
     /// The settings' own options, besides a style, a type and a paragraph.
     options: Map,
+    /// The call's own stream, from its glyphs to their drawing: each
+    /// canvas it draws keeps a split of it.
+    stream: std::cell::RefCell<rand::rngs::StdRng>,
 }
 
 impl PathText {
@@ -138,7 +142,8 @@ impl PathText {
     /// As `parse`, taking `keys` besides a style, a type and a paragraph.
     fn parse_with(caller: &'static str, msg: &FlowText, settings: Map, (symdict, rng): &TextSource, keys: &[&str]) -> RhaiResult<PathText> {
         let text = TextSettings::read_for(caller, msg, settings, keys)?;
-        let styled = Styled::of_text(caller, msg, &text, symdict, &mut *rng.borrow_mut())?;
+        let mut stream = rng.borrow_mut().stream();
+        let styled = Styled::of_text(caller, msg, &text, symdict, &mut stream)?;
         Ok(PathText {
             caller,
             symbols: styled.glyphs.clone(),
@@ -153,6 +158,7 @@ impl PathText {
             clearance: text.paragraph.clearance(),
             style: text.style,
             options: text.options,
+            stream: std::cell::RefCell::new(stream),
         })
     }
     /// The glyph scale `caller` sets text at.
@@ -161,15 +167,15 @@ impl PathText {
     }
     /// The glyphs placed, which are the text's from glyph `first` on, drawn
     /// as the text styles them.
-    fn draw(&self, engine: &Engine, mut placed: Vec<Symbol>, first: usize, rng: &SharedRng) -> RhaiResult<Canvas> {
-        let mut canvas = CanvasData::default();
-        {
-            let mut rng = rng.borrow_mut();
-            self.jitter.apply(&mut placed, &mut *rng);
+    fn draw(&self, engine: &Engine, mut placed: Vec<Symbol>, first: usize) -> RhaiResult<Canvas> {
+        let mut canvas = {
+            let mut stream = self.stream.borrow_mut();
+            let mut canvas = CanvasData::new(random::split(&mut stream));
+            self.jitter.apply(&mut placed, &mut *stream);
             let tree = if self.styled.has_rules() { self.avoid.now() } else { None };
-            self.styled.draw_row(self.caller, &mut canvas, &placed, first, &self.style, tree.as_deref(), self.clearance, &mut *rng)?;
-        }
-        // A scripted symbol set's script runs with the generator free.
+            self.styled.draw_row(self.caller, &mut canvas, &placed, first, &self.style, tree.as_deref(), self.clearance, &mut stream)?;
+            canvas
+        };
         self.styled.finish(engine, &mut canvas)?;
         Ok(Canvas::new(canvas))
     }
@@ -203,7 +209,7 @@ fn fill_with_text(path: &mut Path, msg: &FlowText, settings: Map, text: &TextSou
             ).into());
         }
         let count = placed.len();
-        all_canvases.push(Dynamic::from(set.draw(engine, placed, first, &text.1)?));
+        all_canvases.push(Dynamic::from(set.draw(engine, placed, first)?));
         first += count;
         symbols = unplaced;
     }
@@ -242,7 +248,7 @@ fn fit_text(path: &mut Path, msg: &FlowText, settings: Map, text: &TextSource, e
             CALLER, window_min, unplaced.len(), placed.len() + unplaced.len(),
         ).into());
     }
-    set.draw(engine, placed, 0, &text.1)
+    set.draw(engine, placed, 0)
 }
 
 /// What `art::spiral_text` takes, besides a style, a type and a paragraph.
@@ -383,7 +389,7 @@ pub(super) fn spiral_text(msg: &FlowText, center: Vec2, radius: &Dynamic, settin
     let largest = set.size.map_or(radius, |size| size.min(radius));
     let (placed, unplaced) = place(largest);
     if unplaced.is_empty() {
-        return set.draw(engine, placed, 0, &text.1);
+        return set.draw(engine, placed, 0);
     }
     let (mut window_min, mut window_max) = (0.0, largest);
     while window_max - window_min > radius * 0.0005 {
@@ -395,7 +401,7 @@ pub(super) fn spiral_text(msg: &FlowText, center: Vec2, radius: &Dynamic, settin
         return Err(format!("{}: the text doesn't fit in the circle at any glyph scale{}", CALLER,
             if inner.is_some() { "; make 'inner' smaller" } else { "" }).into());
     }
-    set.draw(engine, placed, 0, &text.1)
+    set.draw(engine, placed, 0)
 }
 
 /// How much a path's subpaths (each closed back to its start) enclose:
@@ -415,8 +421,8 @@ fn enclosed_area(path: &StrokePath) -> f32 {
 fn write_line(msg: &FlowText, at: Vec2, settings: Map, text: &TextSource, engine: &Engine) -> RhaiResult<Canvas> {
     const CALLER: &str = "write_line";
     let set = PathText::parse(CALLER, msg, settings, text)?;
-    let placed = lay_line(&set, at.into(), CALLER, text)?;
-    set.draw(engine, placed, 0, &text.1)
+    let placed = lay_line(&set, at.into(), CALLER)?;
+    set.draw(engine, placed, 0)
 }
 
 /// What `write_at` takes, besides a style, a type and a paragraph.
@@ -431,7 +437,7 @@ fn write_at(msg: &FlowText, at: Vec2, settings: Map, text: &TextSource, engine: 
     let set = PathText::parse_with(CALLER, msg, settings, text, &WRITE_AT_KEYS)?;
     let turn = number(CALLER, &set.options, "turn")?.unwrap_or(0.0);
     let at: PVec = at.into();
-    let mut placed = lay_line(&set, at, CALLER, text)?;
+    let mut placed = lay_line(&set, at, CALLER)?;
     let live: Vec<usize> = placed.iter().enumerate().filter(|(_, g)| !g.is_blank()).map(|(i, _)| i).collect();
     if let (Some(&first), Some(&last)) = (live.first(), live.last()) {
         let middle = (placed[first].position() + placed[last].position()) / 2.0;
@@ -442,17 +448,17 @@ fn write_at(msg: &FlowText, at: Vec2, settings: Map, text: &TextSource, engine: 
             glyph.rotate_rad_by(turn);
         }
     }
-    set.draw(engine, placed, 0, &text.1)
+    set.draw(engine, placed, 0)
 }
 
 /// The glyphs of `set` placed along a line from `start` to the right, as
 /// `write_line` sets them, `caller`'s errors.
-fn lay_line(set: &PathText, start: PVec, caller: &str, text: &TextSource) -> RhaiResult<Vec<Symbol>> {
+fn lay_line(set: &PathText, start: PVec, caller: &str) -> RhaiResult<Vec<Symbol>> {
     let size = set.size(caller)?;
     let wander = set.style.handwriting().baseline_wander();
     let length = (set.symbols.len() as f32 + 1.0) * size * 4.0;
     let line = if wander > 0.0 {
-        Wander::new(wander, size, length, &mut *text.1.borrow_mut()).path(start)
+        Wander::new(wander, size, length, &mut *set.stream.borrow_mut()).path(start)
     } else {
         StrokePath::line(start, start + PVec::new(length, 0.0))
     };
@@ -484,8 +490,8 @@ fn ternary_settings(caller: &str, settings: Map) -> RhaiResult<(Style, Option<f3
 }
 
 fn marks_canvas(marks: StrokePath, style: &Style, rng: &SharedRng) -> Canvas {
-    let mut canvas = CanvasData::default();
-    canvas.add_path(marks, style, &mut *rng.borrow_mut());
+    let mut canvas = CanvasData::made(rng);
+    canvas.drawing(|canvas, rng| canvas.add_path(marks, style, rng));
     Canvas::new(canvas)
 }
 
@@ -635,7 +641,7 @@ fn closed_polyline(points: &[PVec]) -> StrokePath {
     path.close_path()
 }
 
-fn vecs(caller: &str, points: &Array) -> RhaiResult<Vec<PVec>> {
+pub(super) fn vecs(caller: &str, points: &Array) -> RhaiResult<Vec<PVec>> {
     points.iter().enumerate().map(|(i, p)| {
         p.clone().try_cast::<Vec2>().map(PVec::from)
             .ok_or_else(|| format!("{}: point {} is a {}, not a vec2", caller, i, p.type_name()).into())
@@ -780,11 +786,11 @@ fn update_path(path: &mut Path, f: impl FnOnce(StrokePath) -> StrokePath) -> Pat
 pub(super) fn register(engine: &mut Engine, text: TextSource) {
     let rng = text.1.clone();
     let r = rng.clone();
-    engine.register_fn("hatch", move |path: &mut Path, spacing: Dynamic| -> RhaiResult<Path> {
-        hatch(&path.borrow(), &hatch_options(spacing, Map::new())?, &r).map(Path::new)
+    engine.register_fn("hatch", move |ctx: NativeCallContext, path: &mut Path, spacing: Dynamic| -> RhaiResult<Path> {
+        hatch(&ctx, &path.get(), &hatch_options(spacing, Map::new())?, &r).map(Path::new)
     });
-    engine.register_fn("hatch", move |path: &mut Path, spacing: Dynamic, options: Map| -> RhaiResult<Path> {
-        hatch(&path.borrow(), &hatch_options(spacing, options)?, &rng).map(Path::new)
+    engine.register_fn("hatch", move |ctx: NativeCallContext, path: &mut Path, spacing: Dynamic, options: Map| -> RhaiResult<Path> {
+        hatch(&ctx, &path.get(), &hatch_options(spacing, options)?, &rng).map(Path::new)
     });
 
     let (r1, r2) = (text.1.clone(), text.1.clone());
@@ -858,6 +864,18 @@ pub(super) fn register(engine: &mut Engine, text: TextSource) {
         // `path.area()`: how much its subpaths enclose, one inside an odd
         // number of others a hole.
         .register_fn("area", |path: &mut Path| -> f64 { enclosed_area(&path.borrow()) as f64 })
+        // `path.contains(p[, #{ fill_rule }])`: whether the point is inside
+        // the path read as a shape, every subpath closed.
+        .register_fn("contains", |path: &mut Path, p: Vec2| -> RhaiResult<bool> { contains(path, p, &Map::new()) })
+        .register_fn("contains", |path: &mut Path, p: Vec2, options: Map| -> RhaiResult<bool> { contains(path, p, &options) })
+        // `path.distance_to(p)`: how far the point is from the path's line.
+        .register_fn("distance_to", |path: &mut Path, p: Vec2| -> RhaiResult<f64> {
+            let p: PVec = p.into();
+            if !p.is_finite() {
+                return Err("distance_to: the point should be finite".into());
+            }
+            distance_to(&path.borrow(), p).map(|d| d as f64).ok_or_else(|| "distance_to: the path is empty".into())
+        })
         .register_fn("close", |path: &mut Path| -> Path {
             update_path(path, |p| p.close_path())
         })
@@ -928,29 +946,71 @@ pub(super) fn plain(text: &str) -> FlowText {
 
 const HATCH_KEYS: [&str; 5] = ["angle", "roughness", "bow", "inset", "fill_rule"];
 
+/// A hatching option that's a number, or a function giving one at each
+/// point.
+#[derive(Clone)]
+enum PerPoint {
+    Number(f32),
+    Function(FnPtr),
+}
+
+impl PerPoint {
+    fn of(caller: &str, what: &str, v: &Dynamic) -> RhaiResult<Self> {
+        match v.clone().try_cast::<FnPtr>() {
+            Some(f) => Ok(PerPoint::Function(f)),
+            None => Ok(PerPoint::Number(as_number(caller, what, v)?)),
+        }
+    }
+    /// Its value at `p`.
+    fn at(&self, ctx: &NativeCallContext, what: &str, p: PVec) -> RhaiResult<f32> {
+        match self {
+            PerPoint::Number(n) => Ok(*n),
+            PerPoint::Function(f) => {
+                let v = f.call_within_context::<Dynamic>(ctx, (Dynamic::from(Vec2::new(p.x as f64, p.y as f64)),))?;
+                as_number("hatch", &format!("the {} function's value", what), &v)
+            }
+        }
+    }
+}
+
+/// `path.hatch(spacing[, #{ angle, roughness, bow, inset, fill_rule }])`,
+/// the spacing and each angle a number or a function of the point.
+struct ScriptHatch {
+    spacing: PerPoint,
+    angles: Vec<PerPoint>,
+    roughness: f32,
+    bow: f32,
+    inset: f32,
+    fill_rule: FillRule,
+}
+
 /// `path.hatch(spacing[, #{ angle, roughness, bow, inset, fill_rule }])`;
 /// see the module docs.
-fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<HatchOptions> {
+fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch> {
     const CALLER: &str = "hatch";
     check_keys(CALLER, &options, &HATCH_KEYS)?;
-    let spacing = float(CALLER, "the spacing", &spacing)? as f32;
-    if !(spacing > 0.0) {
-        return Err(format!("{}: the spacing must be positive, got {}", CALLER, spacing).into());
-    }
+    let spacing = PerPoint::of(CALLER, "the spacing", &spacing)?;
+    if let PerPoint::Number(spacing) = spacing
+        && !(spacing > 0.0) {
+            return Err(format!("{}: the spacing must be positive, got {}", CALLER, spacing).into());
+        }
     let options = &options;
     let angles = match options.get("angle") {
-        None => vec![std::f32::consts::FRAC_PI_4],
+        None => vec![PerPoint::Number(std::f32::consts::FRAC_PI_4)],
         Some(angle) if angle.is_array() => {
             let angles = angle.clone().into_array().expect("checked").iter()
-                .map(|a| as_number(CALLER, "each 'angle'", a))
+                .map(|a| PerPoint::of(CALLER, "each 'angle'", a))
                 .collect::<RhaiResult<Vec<_>>>()?;
             if angles.is_empty() {
                 return Err(format!("{}: 'angle' needs at least one angle", CALLER).into());
             }
             angles
         }
-        Some(angle) => vec![as_number(CALLER, "'angle'", angle)?],
+        Some(angle) => vec![PerPoint::of(CALLER, "'angle'", angle)?],
     };
+    if angles.iter().any(|a| matches!(a, PerPoint::Number(a) if !a.is_finite())) {
+        return Err("hatch: angles must be finite numbers".into());
+    }
     let at_least_zero = |key: &str| -> RhaiResult<f32> {
         match number(CALLER, options, key)? {
             None => Ok(0.0),
@@ -959,7 +1019,7 @@ fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<HatchOptions> {
         }
     };
     let fill_rule = fill_rule(CALLER, options)?;
-    Ok(HatchOptions {
+    Ok(ScriptHatch {
         spacing,
         angles,
         roughness: at_least_zero("roughness")?,
@@ -970,7 +1030,7 @@ fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<HatchOptions> {
 }
 
 /// The `fill_rule` option, by default "holes".
-fn fill_rule(caller: &str, options: &Map) -> RhaiResult<FillRule> {
+pub(super) fn fill_rule(caller: &str, options: &Map) -> RhaiResult<FillRule> {
     match options.get("fill_rule") {
         None => Ok(FillRule::default()),
         Some(rule) => {
@@ -980,6 +1040,42 @@ fn fill_rule(caller: &str, options: &Map) -> RhaiResult<FillRule> {
             })
         }
     }
+}
+
+/// `path.contains(p[, #{ fill_rule }])`.
+fn contains(path: &mut Path, p: Vec2, options: &Map) -> RhaiResult<bool> {
+    const CALLER: &str = "path.contains";
+    check_keys(CALLER, options, &["fill_rule"])?;
+    let p: PVec = p.into();
+    if !p.is_finite() {
+        return Err(format!("{}: the point should be finite", CALLER).into());
+    }
+    let rule = fill_rule(CALLER, options)?;
+    Ok(crate::journal::clip::Region::new(&path.borrow(), rule).contains(p))
+}
+
+/// How far `p` is from `path`'s line: its nearest segment, a closed
+/// subpath's closing one included, or a lone point. `None` for an empty
+/// path.
+pub(super) fn distance_to(path: &StrokePath, p: PVec) -> Option<f32> {
+    let to_segment = |a: PVec, b: PVec| {
+        let ab = b - a;
+        let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+        p.distance(a + ab * t)
+    };
+    let mut nearest: Option<f32> = None;
+    for (points, closed) in path.flattened(0.01) {
+        let d = match points.len() {
+            0 => continue,
+            1 => p.distance(points[0]),
+            n => {
+                let ends = if closed { n } else { n - 1 };
+                (0..ends).map(|i| to_segment(points[i], points[(i + 1) % n])).fold(f32::MAX, f32::min)
+            }
+        };
+        nearest = Some(nearest.map_or(d, |m| m.min(d)));
+    }
+    nearest
 }
 
 /// `path.erase_inside(shape[, #{ fill_rule }])` and `erase_outside`: the
@@ -997,12 +1093,39 @@ fn erase(path: &mut Path, shape: &Path, options: &Map, keep: Keep) -> RhaiResult
 }
 
 /// The hatching of a path's inside, as a new path; the path itself is
-/// unchanged.
-fn hatch(path: &StrokePath, options: &HatchOptions, rng: &SharedRng) -> RhaiResult<StrokePath> {
-    if !options.angles.iter().all(|a| a.is_finite()) {
-        return Err("hatch: angles must be finite numbers".into());
+/// unchanged. A layer whose spacing and angle are numbers is straight
+/// lines; one where either is a function follows the field they make
+/// (`flow_hatch`).
+fn hatch(ctx: &NativeCallContext, path: &StrokePath, options: &ScriptHatch, rng: &SharedRng) -> RhaiResult<StrokePath> {
+    let mut hatching = StrokePath::new();
+    for angle in &options.angles {
+        let layer = match (&options.spacing, angle) {
+            (PerPoint::Number(spacing), PerPoint::Number(angle)) => {
+                let straight = HatchOptions {
+                    spacing: *spacing,
+                    angles: vec![*angle],
+                    roughness: options.roughness,
+                    bow: options.bow,
+                    inset: options.inset,
+                    fill_rule: options.fill_rule,
+                };
+                crate::journal::hatch::hatch(path, &straight, &mut *rng.borrow_mut())
+            }
+            (spacing, angle) => {
+                let flow = FlowOptions { roughness: options.roughness, bow: options.bow, inset: options.inset, fill_rule: options.fill_rule };
+                let lines = flow_lines(
+                    path,
+                    &flow,
+                    &mut |p| spacing.at(ctx, "spacing", p),
+                    &mut |p| angle.at(ctx, "angle", p),
+                    &|message| format!("hatch: {}", message).into(),
+                )?;
+                crate::journal::flow_hatch::finish(lines, &flow, &mut *rng.borrow_mut())
+            }
+        };
+        hatching.append(layer);
     }
-    Ok(crate::journal::hatch::hatch(path, options, &mut *rng.borrow_mut()))
+    Ok(hatching)
 }
 
 #[cfg(test)]

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "title": "Claude Generated",
+  "description": "Journals Claude made, an entry each: three gothic books, The Ossuary Psalter, The Black Door and The Black Mere; and four of the drowned moon, Moonwater, The Undertide, Black Glass and The Wake of the Moon. Each was a journal of its own before, its entries now an entry's pages.",
+  "entries": [
+    "psalter",
+    "door",
+    "mere",
+    "moonwater",
+    "undertide",
+    "black_glass",
+    "moon_wake"
+  ]
+}

@@ -7,38 +7,25 @@
 // import "lib/shapes" as shapes;
 //
 //   let ring = shapes::closed(shapes::ellipse_points(vec2(600, 800), 200, 120, 60));
-//   let limb = shapes::closed(shapes::tube([vec2(0, 0), vec2(80, 40), vec2(160, 20)], [20, 14, 6]));
-//   let wave = new_polyline(shapes::steps(40, |j| vec2(j * 20.0, 10.0 * (j * 0.4).sin())));
-//   let rays = shapes::join(shapes::times(12, |k| new_line(vec2(600, 800), vec2(600, 800) + shapes::polar(k * 0.52) * 90)));
+//   let limb = new_tube([vec2(0, 0), vec2(80, 40), vec2(160, 20)], [20, 14, 6]);
+//   let wave = new_polyline((0..=40).map(|j| vec2(j * 20.0, 10.0 * (j * 0.4).sin())));
+//   let rays = new_path().append((0..12).map(|k| new_line(vec2(600, 800), vec2(600, 800) + shapes::polar(k * 0.52) * 90)));
 //   page.add(shapes::behind(wave, ring), ink);
 
 // ---- arrays from a function ----
 
-// f runs inside lib/shapes, so a variable it captures named like one of
-// its functions (side, tube, curve, ring, ...) reads as the function:
-// name those otherwise. An array's own map has no such catch.
+// A range's own map does what steps and times do: (0..=n).map(f) is
+// steps(n, f), and (0..n).map(f) times(n, f).
 
 // [f(0), f(1), ..., f(n)]: n + 1 values, as a span sampled n times wants.
-fn steps(n, f) {
-	let out = [];
-	for j in 0..=n { out.push(f.call(j)); }
-	out
-}
+fn steps(n, f) { (0..=n).map(f) }
 
 // [f(0), ..., f(n - 1)]: n values, as n things or a loop of n points want.
-fn times(n, f) {
-	let out = [];
-	for j in 0..n { out.push(f.call(j)); }
-	out
-}
+fn times(n, f) { (0..n).map(f) }
 
 // One path of the paths in `items`, in order: what a loop appending to a
 // new path builds. shapes::join(shapes::times(n, |k| new_line(...))).
-fn join(items) {
-	let out = new_path();
-	for p in items { out.append(p); }
-	out
-}
+fn join(items) { new_path().append(items) }
 
 // The unit vec at angle a: 0 along +x, and with y down, turning clockwise.
 fn polar(a) { vec2(a.cos(), a.sin()) }
@@ -88,6 +75,10 @@ fn ring(centre, inner, outer) {
 
 // What of `path` lies outside `solid` (closed shapes, wound alike): what
 // shows of it behind something solid. Erases in place; gives the path.
+// To draw a figure over what's on a canvas, add it with #{ covers: true }
+// (or a canvas with #{ covers: shape }), or keep what's drawn later out of
+// it with canvas.keep_bare(shape): those cut by how far each stroke's ink
+// reaches, so lines stop at the figure's edge rather than under it.
 fn behind(path, solid) { path.erase_inside(solid, #{ fill_rule: "nonzero" }) }
 
 // ---- curves ----
@@ -134,35 +125,35 @@ fn loop_curve(points, per) {
 
 // Points round an arc: from angle a0 to a1 (clockwise, y down), n + 1 of
 // them.
-fn arc_points(centre, radius, a0, a1, n) {
-	steps(n, |k| centre + polar(a0 + (a1 - a0) * k / n) * radius)
+fn arc_points(_centre, _radius, _a0, _a1, _n) {
+	steps(_n, |k| _centre + polar(_a0 + (_a1 - _a0) * k / _n) * _radius)
 }
 
 // Points round an ellipse, n of them, clockwise on the page from its right.
-fn ellipse_points(centre, rx, ry, n) {
-	times(n, |k| {
-		let a = 2.0 * PI() * k / n;
-		centre + vec2(a.cos() * rx, a.sin() * ry)
+fn ellipse_points(_centre, _rx, _ry, _n) {
+	times(_n, |k| {
+		let a = 2.0 * PI() * k / _n;
+		_centre + vec2(a.cos() * _rx, a.sin() * _ry)
 	})
 }
 
-// A whorl: points round `centre` from r0 out to r1, turns times round,
-// squashed to `squash` of its height (to lie in water, say), starting at
+// A whorl: points round `_centre` from r0 out to r1, turns times round,
+// squashed to `_squash` of its height (to lie in water, say), starting at
 // angle a0.
-fn whorl_points(centre, r0, r1, turns, squash, a0) {
-	let n = (turns * 36.0).to_int();
-	steps(n, |j| {
-		let t = j * 1.0 / n;
-		let a = a0 + t * turns * 2.0 * PI();
-		let r = r0 + (r1 - r0) * t;
-		centre + vec2(a.cos() * r, a.sin() * r * squash)
+fn whorl_points(_centre, _r0, _r1, _turns, _squash, _a0) {
+	let _n = (_turns * 36.0).to_int();
+	steps(_n, |j| {
+		let t = j * 1.0 / _n;
+		let a = _a0 + t * _turns * 2.0 * PI();
+		let r = _r0 + (_r1 - _r0) * t;
+		_centre + vec2(a.cos() * r, a.sin() * r * _squash)
 	})
 }
 
-// `points` mirrored across the upright line x = `axis`, in reverse order:
+// `points` mirrored across the upright line x = `_axis`, in reverse order:
 // a right half's outline gives the left half's, to join on.
-fn mirrored(points, axis) {
-	reversed(points).map(|p| vec2(2.0 * axis - p.x, p.y))
+fn mirrored(points, _axis) {
+	reversed(points).map(|p| vec2(2.0 * _axis - p.x, p.y))
 }
 
 // Which way is left of the way a run of points goes at its j-th.
@@ -172,10 +163,10 @@ fn side(pts, j) {
 	vec2(-tan.y, tan.x)
 }
 
-// `points` moved `d` to the left of the way they run (to the right, d
+// `_points` moved `_d` to the left of the way they run (to the right, d
 // negative): a curve's edge, a band's.
-fn offset(points, d) {
-	times(points.len(), |j| points[j] + side(points, j) * d)
+fn offset(_points, _d) {
+	times(_points.len(), |j| _points[j] + side(_points, j) * _d)
 }
 
 // A limb, a lock, a fold: a smooth tube along the curve through `points`,
@@ -199,14 +190,12 @@ fn tube(points, widths) {
 	wound(left + reversed(right))
 }
 
-// A thin lens along the curve through `points`, `w` across at its
+// A thin lens along the curve through `points`, `_w` across at its
 // widest and pointed at both ends: a highlight, a rib, a fold, to cut out
 // of a mass of dark.
-fn sliver(points, w) {
-	let widths = [0.4];
-	for k in 1..points.len() - 1 { widths.push(w); }
-	widths.push(0.4);
-	shape(tube(points, widths))
+fn sliver(points, _w) {
+	let _last = points.len() - 1;
+	new_tube(points, (0..=_last).map(|k| if k == 0 || k == _last { 0.4 } else { _w }))
 }
 
 // ---- gothic tracery ----
@@ -264,25 +253,25 @@ fn lancet_points(foot, width, spring, sharp) {
 	[foot + vec2(-width / 2.0, 0)] + arch_points(left, right, sharp, 18) + [foot + vec2(width / 2.0, 0)]
 }
 
-// A foil: `lobes` circles round `centre`, their outline where they're
+// A foil: `_lobes` circles round `_centre`, their outline where they're
 // outermost, cusped between: a trefoil, a quatrefoil, a cinquefoil. `r`
 // is how far its lobes reach; `depth` how deep the cusps cut (0.35 is
-// usual); turned `turn`.
-fn foil_points(centre, r, lobes, depth, turn) {
-	let d = r * depth;
-	let rl = r - d;
-	let n = lobes * 24;
-	times(n, |k| {
-		let a = turn + 2.0 * PI() * k / n;
+// usual); turned `_turn`.
+fn foil_points(_centre, r, _lobes, depth, _turn) {
+	let _d = r * depth;
+	let _rl = r - _d;
+	let _n = _lobes * 24;
+	times(_n, |k| {
+		let a = _turn + 2.0 * PI() * k / _n;
 		let best = 0.0;
-		for l in 0..lobes {
-			let phi = turn - PI() / 2.0 + 2.0 * PI() * l / lobes;
-			let s = (a - phi).sin() * d;
-			if rl * rl >= s * s {
-				let t = (a - phi).cos() * d + (rl * rl - s * s).sqrt();
+		for l in 0.._lobes {
+			let phi = _turn - PI() / 2.0 + 2.0 * PI() * l / _lobes;
+			let s = (a - phi).sin() * _d;
+			if _rl * _rl >= s * s {
+				let t = (a - phi).cos() * _d + (_rl * _rl - s * s).sqrt();
 				if t > best { best = t; }
 			}
 		}
-		centre + vec2(a.cos(), a.sin()) * best
+		_centre + vec2(a.cos(), a.sin()) * best
 	})
 }

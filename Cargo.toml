@@ -13,14 +13,18 @@ members = [".", "webapp/wasm"]
 embedded-assets = []
 
 [dependencies]
-# Darkly from the fork's offline-batch-paint branch (off its
-# stroke-bounded-passes, off its offline-render-perf, off its dev, which follows
-# darkly-art/darkly's): strokes batch into one compute pass with runs of dabs
-# sharing a dispatch, each stroke's undo and commit cover only its dabs, and the
-# brush graph compiles once per change.
+# Darkly from the fork's brush-vector-nodes branch (off its offline-batch-paint,
+# off its stroke-bounded-passes, off its offline-render-perf, off its dev, which
+# follows darkly-art/darkly's): strokes batch into one compute pass with runs of
+# dabs sharing a dispatch, each stroke's undo and commit cover only its dabs, the
+# brush graph compiles once per change, and brushes have Split Vector and Offset
+# nodes (Rim Light's direction of travel, Scatter's dabs thrown across).
 # Pinned to a commit, so a `cargo update` can't change how journals render.
-darkly = { git = "https://github.com/daghack/darkly.git", rev = "1c43f6b4ee86e3aa7ccb8c41550aa1287506836b" }
+darkly = { git = "https://github.com/daghack/darkly.git", rev = "b437050c8bb093cc1887433e7e2a3327866e5158" }
 flate2 = "1.1"
+# Boolean operations and offsets of paths (path_ops.rs): pure Rust, so it
+# builds for the browser too.
+i_overlay = "9.2.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "rayon"] }
 noise = "0.9.0"
 parry2d = "0.26.1"
@@ -29,7 +33,8 @@ png = "0.17.16"
 rand = { version = "0.9.0", default-features = false, features = ["std", "std_rng"] }
 rayon = "1.11.0"
 resvg = { version = "0.45.1", default-features = false }
-rhai = { version = "1.25.1", features = ["metadata"] }
+# internals: the AST, to read what scripts call before they run (prep.rs).
+rhai = { version = "1.25.1", features = ["metadata", "internals"] }
 rustc-hash = "1.1.0"
 ryu = "1.0.23"
 serde = { version = "1.0.140", features = ["derive"] }
@@ -49,7 +54,7 @@ smol = "2.0.2"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # rhai's hashing seeds itself from getrandom, which in the browser needs
 # its JS backend.
-rhai = { version = "1.25.1", features = ["metadata", "wasm-bindgen"] }
+rhai = { version = "1.25.1", features = ["metadata", "internals", "wasm-bindgen"] }
 getrandom = { version = "0.3", features = ["wasm_js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

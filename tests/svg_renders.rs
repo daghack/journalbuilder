@@ -153,27 +153,29 @@ macro_rules! first_pages {
 
 first_pages!(
     becoming_us,
-    black_glass,
     black_priests,
     copper_letter_1,
     first_codex,
-    gothic_samples,
     journal_entries,
     lang_font,
     loche_rules,
     matter_of_pyrius,
-    moon_wake,
-    moonwater,
     night_almanac,
     nivelia_letters,
     raven_constellations,
-    undertide,
     welcome_home,
 );
 
+/// The journals Claude made, every page of each: their entries are books
+/// of many pages.
+#[test]
+fn claude_generated() {
+    check("journals", "claude_generated", Pages::All);
+}
+
 #[test]
 fn every_journal_is_checked() {
-    let checked = [CHECKED_JOURNALS, &["showcase"]].concat();
+    let checked = [CHECKED_JOURNALS, &["showcase", "claude_generated"]].concat();
     let missing: Vec<String> = ["journals", "webapp/journals"].iter()
         .flat_map(|dir| std::fs::read_dir(format!("{}/{}", ROOT, dir)).unwrap())
         .filter_map(|entry| {

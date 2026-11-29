@@ -1,0 +1,70 @@
+name: Prism
+description: A bright hairline in a glow of its own, its colour turning through the spectrum with the way the edge runs, as each facet of a crystal or black glass throws a different colour.
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.02
+      stabilize: 0.5
+  across:
+    type: circle
+    inputs:
+      aspect: 0.06
+      softness: 0.08
+  round:
+    type: circle
+    inputs:
+      softness: 1.0
+  bands:
+    type: curve
+    inputs:
+      curve: [[0.0, 0.0], [0.3, 0.12], [0.7, 0.3], [0.88, 0.45], [0.94, 1.0], [1.0, 1.0]]
+  full:
+    type: remap
+    inputs:
+      clamp: true
+  inked:
+    type: multiply
+  hue:
+    type: remap
+    name: Once round the spectrum a half turn
+    comment: unclamped, so the hue repeats every half turn and an edge has one colour whichever way it's drawn
+    inputs:
+      clamp: false
+      in_high: 3.1415927
+      out_low: -40.0
+      out_high: 320.0
+  spectrum:
+    type: hsv
+    inputs:
+      saturation: 1.0
+  width:
+    type: curve
+    inputs:
+      curve: [[0.0, 0.4], [1.0, 1.0]]
+  paint:
+    type: paint
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- pen_input.drawing_angle -> across.rotation_input
+- round.mask -> bands.input
+- bands.output -> full.input
+- across.mask -> inked.a
+- full.output -> inked.b
+- inked.result -> stamp.tip
+- pen_input.drawing_angle -> hue.input
+- paint_color.color -> spectrum.color
+- hue.output -> spectrum.hue
+- spectrum.output -> stamp.color
+- pen_input.pressure -> width.input
+- width.output -> paint.size
+- pen_input.position -> paint.position
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.opacity: {}

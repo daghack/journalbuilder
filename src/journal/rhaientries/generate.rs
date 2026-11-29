@@ -2,8 +2,10 @@
 //! them, and balanced-ternary digits.
 //!
 //! ```rhai
-//! let seeds = distribute_points("poisson_disk", 300, [[0, 1200], [0, 800]]);  // [vec2]
-//! let stars = distribute_points("halton", 50, [[0, 1], [0, 1], [0, 1]]);      // [vec3]
+//! let page = new_rectangle(vec2(600, 400), 1200, 800);
+//! let seeds = distribute_points("poisson_disk", 300, page);                   // [vec2]
+//! let stars = distribute_points("halton", 50, new_circle(vec2(0, 0), 1), #{ extra: [[0, 1]] });   // [vec3]
+//! let clear = distribute_points("poisson_disk", 300, page, #{ avoid: new_circle(vec2(600, 400), 100), clearance: 10 });
 //! for edge in seeds.spanning_tree(#{ algorithm: "shortest_path", metric: "euclidean", root: 0 }) {
 //!     let (parent, child) = (seeds[edge[0]], seeds[edge[1]]);
 //!     ...
@@ -18,30 +20,40 @@
 //! Distributions and random trees draw from the engine's generator, so
 //! `seed` fixes them.
 
-use rhai::{Array, Dynamic, Engine, Map, INT};
+use parry2d::math::Vec2 as PVec;
+use rand::{Rng, SeedableRng};
+use rand::rngs::StdRng;
+use rhai::{Array, Dynamic, Engine, FnPtr, Map, NativeCallContext, INT};
+
+use crate::journal::clip::Region;
+use crate::journal::hatch::FillRule;
+use crate::journal::path_ops::{offset, Cap, Join};
+use crate::journal::paths::StrokePath;
 
 use crate::journal::distribute::{distribute, Distribution};
 use crate::journal::spanning::{spanning_tree, Algorithm, Metric};
 
-use super::options::{check_keys, float};
+use super::options::{at_least_zero, check_keys, float};
 use super::random::SharedRng;
 use super::vec::{coordinates, from_coordinates};
-use super::{Path, RhaiResult, Vec2};
+use super::{check_finite, Path, RhaiResult, Vec2};
 
-/// A distribution's `[[low, high], ...]`, an axis each.
-fn bounds(caller: &str, dims: usize, bounds: &Array) -> RhaiResult<Vec<(f64, f64)>> {
-    let bad = || format!("{}: the bounds should be [[low, high], ...], {} pairs of numbers with low below high", caller, dims);
-    if bounds.len() != dims {
-        return Err(format!("{}, got {} pairs", bad(), bounds.len()).into());
+/// `extra`'s `[[low, high], ...]`, a range for each coordinate after x
+/// and y.
+fn extra_ranges(caller: &str, extra: &Dynamic) -> RhaiResult<Vec<(f64, f64)>> {
+    let bad = || format!("{}: 'extra' should be [[low, high], ...], one or two pairs of numbers with low below high (for vec3s or vec4s)", caller);
+    let pairs = extra.clone().into_array().map_err(|_| bad())?;
+    if !(1..=2).contains(&pairs.len()) {
+        return Err(format!("{}, got {} pairs", bad(), pairs.len()).into());
     }
-    bounds.iter().enumerate().map(|(axis, pair)| {
+    pairs.iter().enumerate().map(|(i, pair)| {
         let pair = pair.clone().into_array().map_err(|_| bad())?;
-        let what = format!("axis {}'s bound", axis);
+        let what = format!("'extra' range {}", i);
         match pair.as_slice() {
             [low, high] => {
                 let (low, high) = (float(caller, &what, low)?, float(caller, &what, high)?);
                 if !(low < high) {
-                    return Err(format!("{}: axis {}'s bounds are [{}, {}]; the low end must be below the high end", caller, axis, low, high).into());
+                    return Err(format!("{}: 'extra' range {} is [{}, {}]; the low end must be below the high end", caller, i, low, high).into());
                 }
                 Ok((low, high))
             }
@@ -50,20 +62,120 @@ fn bounds(caller: &str, dims: usize, bounds: &Array) -> RhaiResult<Vec<(f64, f64
     }).collect()
 }
 
-/// `distribute_points(kind, count, bounds)`: vec2s, vec3s or vec4s, as
-/// many coordinates as `bounds` has pairs.
-fn distribution(kind: &str, count: INT, ranges: &Array, rng: &SharedRng) -> RhaiResult<Array> {
+/// Whether `shape` is just its box, `lo` to `hi`: one subpath round its
+/// four corners, so every point scattered through the box is in it.
+fn fills_box(shape: &StrokePath, lo: PVec, hi: PVec) -> bool {
+    let lines = shape.flattened(0.01);
+    let [(points, _)] = lines.as_slice() else { return false };
+    let mut corners: Vec<PVec> = Vec::new();
+    for p in points {
+        if corners.last() != Some(p) {
+            corners.push(*p);
+        }
+    }
+    if corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    let near = |a: PVec, b: PVec| (a - b).abs().max_element() <= 1e-4 * (hi - lo).max_element().max(1.0);
+    let box_corners = [lo, PVec::new(hi.x, lo.y), hi, PVec::new(lo.x, hi.y)];
+    corners.len() == 4 && box_corners.iter().all(|c| corners.iter().any(|p| near(*p, *c)))
+}
+
+/// `distribute_points(kind, count, region[, #{ seed, fill_rule, avoid,
+/// clearance, density, extra }])`: points scattered through the region's
+/// box, those inside the region kept (every one, when it fills its box),
+/// vec2s, or with `extra`'s ranges for a third and fourth coordinate,
+/// vec3s or vec4s; with `avoid`, none in that shape or within `clearance`
+/// of it; with `density`, each kept by that chance (a number, or a
+/// function of the point).
+fn distribution(ctx: &NativeCallContext, kind: &str, count: INT, region: &Dynamic, options: &Map, rng: &SharedRng) -> RhaiResult<Array> {
     const CALLER: &str = "distribute_points";
+    if options.contains_key("inside") {
+        return Err(format!("{}: there's no 'inside' now: the region is the shape the points are scattered through", CALLER).into());
+    }
+    check_keys(CALLER, options, &["seed", "fill_rule", "avoid", "clearance", "density", "extra"])?;
     let kind = Distribution::from_name(kind)
         .ok_or_else(|| format!("{}: unknown distribution '{}'; distributions: {}", CALLER, kind, Distribution::NAMES.join(", ")))?;
     if !(0..=MAX_POINTS).contains(&count) {
         return Err(format!("{}: count should be from 0 to {}, got {}", CALLER, MAX_POINTS, count).into());
     }
-    if !(2..=4).contains(&ranges.len()) {
-        return Err(format!("{}: the bounds should be [[low, high], ...], 2, 3 or 4 pairs (for vec2s, vec3s or vec4s), got {}", CALLER, ranges.len()).into());
+    let shape = match region.clone().try_cast::<Path>() {
+        Some(path) => path.get(),
+        None if region.is_array() => return Err(format!(
+            "{}: the points are scattered through a region now, a path, not a box of [[low, high], ...]: [[x0, x1], [y0, y1]] is \
+             new_rectangle(vec2((x0 + x1) / 2.0, (y0 + y1) / 2.0), x1 - x0, y1 - y0), and a third and fourth pair go in #{{ extra: [[low, high], ...] }}",
+            CALLER).into()),
+        None => return Err(format!("{}: the region should be a path, got {}", CALLER, region.type_name()).into()),
+    };
+    check_finite(CALLER, &shape)?;
+    let rule = super::path::fill_rule(CALLER, options)?;
+    let inside = Region::new(&shape, rule);
+    // Its box is region.bounds(), as scripts measure it.
+    let (lo, hi) = shape.flattened(0.01).iter().flat_map(|(points, _)| points.iter())
+        .fold(None, |b: Option<(PVec, PVec)>, p| Some(b.map_or((*p, *p), |(lo, hi)| (lo.min(*p), hi.max(*p)))))
+        .filter(|(lo, hi)| inside.bounds().is_some() && lo.x < hi.x && lo.y < hi.y)
+        .ok_or_else(|| format!("{}: the region encloses nothing: it should be a closed shape", CALLER))?;
+    let mut bounds = vec![(lo.x as f64, hi.x as f64), (lo.y as f64, hi.y as f64)];
+    if let Some(extra) = options.get("extra") {
+        bounds.extend(extra_ranges(CALLER, extra)?);
     }
-    let bounds = bounds(CALLER, ranges.len(), ranges)?;
-    Ok(distribute(kind, count as usize, &bounds, &mut *rng.borrow_mut()).iter().map(|p| from_coordinates(p)).collect())
+    // A seed of its own leaves the journal's generator as it was.
+    let mut own = match options.get("seed") {
+        None => None,
+        Some(seed) => Some(StdRng::seed_from_u64(seed.as_int()
+            .map_err(|t| format!("{}: 'seed' should be a whole number, got {}", CALLER, t))? as u64)),
+    };
+    let mut points = match own.as_mut() {
+        Some(own) => distribute(kind, count as usize, &bounds, own),
+        None => distribute(kind, count as usize, &bounds, &mut *rng.borrow_mut()),
+    };
+    let at = |p: &Vec<f64>| PVec::new(p[0] as f32, p[1] as f32);
+    if !fills_box(&shape, lo, hi) {
+        points.retain(|p| inside.contains(at(p)));
+    }
+    match options.get("avoid") {
+        Some(avoid) => {
+            let avoid = avoid.clone().try_cast::<Path>()
+                .ok_or_else(|| format!("{}: 'avoid' should be a path, got {}", CALLER, avoid.type_name()))?.get();
+            check_finite(CALLER, &avoid)?;
+            let clearance = match options.get("clearance") {
+                None => 0.0,
+                Some(v) => at_least_zero(CALLER, "clearance", v)? as f32,
+            };
+            let kept_out = if clearance > 0.0 {
+                Region::new(&offset(&avoid, clearance, rule, Join::Round, Cap::Round), FillRule::NonZero)
+            } else {
+                Region::new(&avoid, rule)
+            };
+            points.retain(|p| !kept_out.contains(at(p)));
+        }
+        None if options.contains_key("clearance") => return Err(format!("{}: 'clearance' is for 'avoid', and there's none", CALLER).into()),
+        None => {}
+    }
+    if let Some(density) = options.get("density") {
+        // The chances first: the function may draw on the generator too.
+        let chances: Vec<f64> = match density.clone().try_cast::<FnPtr>() {
+            Some(f) => points.iter().map(|p| {
+                let v = f.call_within_context::<Dynamic>(ctx, (from_coordinates(p),))?;
+                float(CALLER, "the density function's value", &v)
+            }).collect::<RhaiResult<_>>()?,
+            None => vec![float(CALLER, "'density'", density)?; points.len()],
+        };
+        if let Some(bad) = chances.iter().find(|c| !(0.0..=1.0).contains(*c)) {
+            return Err(format!("{}: a density is a chance, from 0 to 1, got {}", CALLER, bad).into());
+        }
+        let keep = |c: f64, rng: &mut dyn rand::RngCore| c >= 1.0 || rng.random::<f64>() < c;
+        let kept: Vec<bool> = match own.as_mut() {
+            Some(own) => chances.iter().map(|&c| keep(c, own)).collect(),
+            None => {
+                let mut shared = rng.borrow_mut();
+                chances.iter().map(|&c| keep(c, &mut *shared)).collect()
+            }
+        };
+        let mut k = kept.into_iter();
+        points.retain(|_| k.next().unwrap_or(false));
+    }
+    Ok(points.iter().map(|p| from_coordinates(p)).collect())
 }
 
 /// More points than this is a mistake, not a picture.
@@ -246,7 +358,9 @@ fn edges(points: &Array, pairs: &Array) -> RhaiResult<Path> {
 
 pub(super) fn register(engine: &mut Engine, rng: SharedRng) {
     let r = rng.clone();
-    engine.register_fn("distribute_points", move |kind: &str, count: INT, ranges: Array| distribution(kind, count, &ranges, &r));
+    engine.register_fn("distribute_points", move |ctx: NativeCallContext, kind: &str, count: INT, region: Dynamic| distribution(&ctx, kind, count, &region, &Map::new(), &r));
+    let r = rng.clone();
+    engine.register_fn("distribute_points", move |ctx: NativeCallContext, kind: &str, count: INT, region: Dynamic, options: Map| distribution(&ctx, kind, count, &region, &options, &r));
 
     let r = rng.clone();
     engine.register_fn("spanning_tree", move |points: Array| tree(&points, &Map::new(), &r));
@@ -314,9 +428,23 @@ mod tests {
     fn distributions_and_trees_from_scripts() {
         let ok: bool = engine().engine.eval(r#"
             seed(4);
-            let a = distribute_points("poisson_disk", 50, [[0, 100], [0, 50.0]]);
-            let b = distribute_points("halton", 20, [[0, 1], [0, 1], [-1, 1]]);
-            let c = distribute_points("grid", 16, [[0, 1], [0, 1], [0, 1], [0, 1]]);
+            let disc = new_circle(vec2(50, 50), 30);
+            let square = new_rectangle(vec2(50, 50), 100, 100);
+            let inside = distribute_points("halton", 400, disc, #{ seed: 3 });
+            let again = distribute_points("halton", 400, disc, #{ seed: 3 });
+            let thin = distribute_points("grid", 400, square, #{ density: |p| if p.x < 50 { 1.0 } else { 0.0 } });
+            let ring = distribute_points("halton", 400, square, #{ seed: 3, avoid: disc, clearance: 5 });
+            let holed = distribute_points("halton", 400, new_path().append(square).append(disc), #{ seed: 3 });
+            if !(inside.all(|p| (p - vec2(50, 50)).length() < 30.1) && inside.len() > 280 && inside.len() < 345) { throw "inside"; }
+            if !(ring.all(|p| (p - vec2(50, 50)).length() > 34.9) && ring.len() > 200 && ring.len() < 290) { throw "avoid"; }
+            if !(holed.all(|p| (p - vec2(50, 50)).length() > 29.9) && holed.len() > 250) { throw "holes"; }
+            if `${inside}` != `${again}` { throw "seeded"; }
+            if !(thin.len() == 200 && thin.all(|p| p.x < 50)) { throw "density"; }
+            let a = distribute_points("poisson_disk", 50, new_rectangle(vec2(50, 25), 100, 50));
+            let unit = new_rectangle(vec2(0.5, 0.5), 1, 1);
+            let b = distribute_points("halton", 20, unit, #{ extra: [[-1, 1]] });
+            let c = distribute_points("grid", 16, unit, #{ extra: [[0, 1], [0, 1]] });
+            if !(b.all(|p| p.z >= -1 && p.z < 1) && c.len() == 16) { throw "extra"; }
             let tree = a.spanning_tree(#{ algorithm: "depth_first", metric: "manhattan", root: 7, neighbours: 3 });
             a.len() == 50 && type_of(a[0]) == "Vec2" && type_of(b[0]) == "Vec3" && type_of(c[0]) == "Vec4"
                 && tree.len() == 49 && tree[0][0] == 7 && spanning_tree(b, #{ metric: "chebyshev" }).len() == 19
@@ -324,7 +452,17 @@ mod tests {
                 && nearest(a, a[9]) == 9 && new_edges(a, tree).bounds().width > 0
         "#).unwrap();
         assert!(ok);
-        let again = |seed: i64| engine().engine.eval::<String>(&format!("seed({}); `${{distribute_points(\"uniform_random\", 3, [[0, 1], [0, 1]])}}`", seed)).unwrap();
+        let measured: bool = engine().engine.eval(r#"
+            let disc = new_circle(vec2(50, 50), 30);
+            let holed = new_path().append(new_rectangle(vec2(50, 50), 100, 100)).append(disc);
+            let line = new_line(vec2(0, 0), vec2(10, 0));
+            disc.contains(vec2(50, 50)) && !disc.contains(vec2(90, 50)) && !holed.contains(vec2(50, 50)) && holed.contains(vec2(5, 5))
+                && holed.contains(vec2(50, 50), #{ fill_rule: "nonzero" })
+                && (disc.distance_to(vec2(50, 50)) - 30.0).abs() < 0.5 && (disc.distance_to(vec2(100, 50)) - 20.0).abs() < 0.05
+                && line.distance_to(vec2(5, 3)) == 3.0 && line.distance_to(vec2(13, 4)) == 5.0
+        "#).unwrap();
+        assert!(measured);
+        let again = |seed: i64| engine().engine.eval::<String>(&format!("seed({}); `${{distribute_points(\"uniform_random\", 3, new_rectangle(vec2(0.5, 0.5), 1, 1))}}`", seed)).unwrap();
         assert_eq!(again(1), again(1));
         assert_ne!(again(1), again(2));
     }
@@ -333,10 +471,18 @@ mod tests {
     fn bad_arguments_are_errors() {
         let e = engine();
         for (script, want) in [
-            (r#"distribute_points("lumpy", 5, [[0, 1], [0, 1]])"#, "unknown distribution 'lumpy'; distributions: uniform_random"),
-            (r#"distribute_points("grid", 5, [[0, 1]])"#, "2, 3 or 4 pairs"),
-            (r#"distribute_points("grid", 5, [[0, 1], [1, 1], [0, 1]])"#, "axis 1's bounds are [1, 1]"),
-            (r#"distribute_points("grid", -1, [[0, 1], [0, 1]])"#, "count should be from 0"),
+            (r#"distribute_points("lumpy", 5, new_rectangle(vec2(0, 0), 1, 1))"#, "unknown distribution 'lumpy'; distributions: uniform_random"),
+            (r#"distribute_points("grid", 5, [[0, 1], [0, 1]])"#, "a region now, a path, not a box"),
+            (r#"distribute_points("grid", 5, 3)"#, "the region should be a path"),
+            (r#"distribute_points("grid", 5, new_path())"#, "the region encloses nothing"),
+            (r#"distribute_points("grid", 5, new_line(vec2(0, 0), vec2(1, 0)))"#, "the region encloses nothing"),
+            (r#"distribute_points("grid", 5, new_rectangle(vec2(0, 0), 1, 1), #{ extra: [[0, 1], [0, 1], [0, 1]] })"#, "one or two pairs"),
+            (r#"distribute_points("grid", 5, new_rectangle(vec2(0, 0), 1, 1), #{ extra: [[1, 1]] })"#, "'extra' range 0 is [1, 1]"),
+            (r#"distribute_points("grid", 5, new_rectangle(vec2(0, 0), 1, 1), #{ inside: new_circle(vec2(0, 0), 1) })"#, "there's no 'inside' now"),
+            (r#"distribute_points("grid", 5, new_rectangle(vec2(0, 0), 1, 1), #{ clearance: 2 })"#, "'clearance' is for 'avoid'"),
+            (r#"distribute_points("grid", -1, new_rectangle(vec2(0, 0), 1, 1))"#, "count should be from 0"),
+            (r#"new_circle(vec2(0, 0), 1).contains(vec2(0, 0), #{ rule: 1 })"#, "unknown option 'rule'"),
+            (r#"new_path().distance_to(vec2(0, 0))"#, "the path is empty"),
             (r#"[vec2(0, 0), vec2(1, 1)].spanning_tree(#{ algorithm: "tallest", metric: "euclidean" })"#, "unknown algorithm 'tallest'"),
             (r#"[vec2(0, 0), vec2(1, 1)].spanning_tree(#{ algorithm: "prim", metric: "hamiltonian" })"#, "unknown distance metric 'hamiltonian'"),
             (r#"[vec2(0, 0), vec3(1, 1, 1)].spanning_tree(#{ algorithm: "prim", metric: "euclidean" })"#, "the same kind of vec"),

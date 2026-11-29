@@ -6,6 +6,7 @@ mod canvas;
 mod content;
 mod edits;
 mod entry;
+mod functional;
 mod generate;
 mod glyphs;
 mod gradient;
@@ -17,8 +18,11 @@ mod symbol_sets;
 mod symbolic;
 mod manifest;
 mod markdown;
+mod morse;
 mod options;
 mod path;
+mod path_tools;
+pub mod prep;
 mod random;
 mod regions;
 mod resources;
@@ -246,9 +250,25 @@ impl JournalEngine {
         canvas::register(&mut engine, rng.clone());
         let editor = edits::SharedEditor::default();
         path::register(&mut engine, text);
+        path_tools::register(&mut engine);
+        functional::register(&mut engine);
         style::register(&mut engine);
         vec::register(&mut engine);
         entry::register(&mut engine);
+
+        // palette(name): the journal's colour of that name, from its
+        // journal.json.
+        let palette = resources.palette.clone();
+        engine.register_fn("palette", move |name: &str| -> RhaiResult<String> {
+            palette.get(name).cloned().ok_or_else(|| {
+                let names: Vec<&str> = palette.keys().map(String::as_str).collect();
+                if names.is_empty() {
+                    format!("palette: there's no colour '{}': journal.json has no palette", name).into()
+                } else {
+                    format!("palette: there's no colour '{}'; the palette has {}", name, names.join(", ")).into()
+                }
+            })
+        });
 
         // warn("...") reports a problem without stopping the script: it goes
         // to stderr, marked with the script line, like journalbuild's own
@@ -305,7 +325,7 @@ impl JournalEngine {
         let text_styles = Rc::new(TextStyleLibrary::new(resources.styles.clone(), symdict.clone()));
         text_styles::register(&mut engine, text_styles.clone());
         let symbol_sets = Rc::new(symbol_sets::SymbolSetLibrary::new(resources.symbol_set_data.clone(), resources.symbol_set_scripts.clone(), text_styles.clone(), symdict.clone()));
-        symbol_sets::register(&mut engine, symbol_sets.clone(), rng.clone());
+        symbol_sets::register(&mut engine, symbol_sets.clone());
         symbolic::register(&mut engine, symbol_sets.clone());
         let edit_warnings = warnings.clone();
         edits::register(&mut engine, editor.clone(), symbol_sets.clone(), move |warning| {
@@ -314,6 +334,7 @@ impl JournalEngine {
         });
         content::register(&mut engine, resources.clone());
         images::register(&mut engine, resources.clone());
+        prep::setup(&mut engine);
 
         JournalEngine {
             engine,
@@ -384,7 +405,8 @@ impl JournalEngine {
         self.editor.borrow_mut().committed.clear();
         let mut scope = Scope::new();
         scope.push("journal_entry", Entry::default());
-        self.engine.run_with_scope(&mut scope, script_str).map_err(|err| ScriptError::new(&err))?;
+        let ast = prep::compile(&self.engine, script_str).map_err(|err| ScriptError::new(&err))?;
+        self.engine.run_ast_with_scope(&mut scope, &ast).map_err(|err| ScriptError::new(&err))?;
         scope.remove("journal_entry")
             .ok_or_else(|| ScriptError { message: "the script replaced journal_entry with something that isn't an entry".to_string(), line: None, column: None })
     }
@@ -521,7 +543,8 @@ impl JournalEngine {
     }
     fn run_preview(&mut self, mut scope: Scope, script: &str) -> Result<Entry, String> {
         self.brushes.use_here();
-        self.engine.run_with_scope(&mut scope, script).map_err(|err| ScriptError::new(&err).message)?;
+        let ast = prep::compile(&self.engine, script).map_err(|err| ScriptError::new(&err).message)?;
+        self.engine.run_ast_with_scope(&mut scope, &ast).map_err(|err| ScriptError::new(&err).message)?;
         scope.remove("journal_entry").ok_or_else(|| "the preview lost its entry".to_string())
     }
     /// `inputs` with each `#{ "$source": #{ type, name, ... } }` (a chain

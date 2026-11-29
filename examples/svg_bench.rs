@@ -35,6 +35,7 @@ const WORKLOADS: &[(&str, &str, bool)] = &[
     ("journals", "nivelia_letters", false),
     ("journals", "raven_constellations", false),
     ("journals", "welcome_home", false),
+    ("journals", "claude_generated", true),
 ];
 
 const COLUMNS: [&str; 4] = ["engine", "eval", "page_svg", "render"];

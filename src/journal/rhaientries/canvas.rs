@@ -3,12 +3,13 @@
 
 use parry2d::bounding_volume::Aabb;
 use parry2d::math::Vec2 as PVec;
-use rand::RngCore;
+use rand::rngs::StdRng;
+use rand::{RngCore, SeedableRng};
 use rhai::{Dynamic, Engine, EvalAltResult, Map, NativeCallContext};
 use super::RhaiResult;
 
 use super::options::{apply_props, at_least_zero, check_keys, float};
-use super::random::SharedRng;
+use super::random::{split, SharedRng};
 use super::vec::scale_factors;
 use super::symbolic::{canvas_of, Held, Move};
 use super::{check_finite, check_name, Canvas, Page, Path, Style, Vec2};
@@ -19,10 +20,12 @@ use crate::journal::canvas::{ColoredStroke, InkRun};
 use super::edits::CommitMark;
 use std::sync::Arc;
 use crate::journal::canvas::Frame;
+use crate::journal::clip::{clip, Keep};
+use crate::journal::hatch::FillRule;
 use crate::journal::paths::StrokePath;
 use crate::journal::symbol::Symbol;
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct CanvasData {
     pub strokes: Vec<Stroke>,
     /// Its output files are named after this, or its index on the page.
@@ -36,25 +39,111 @@ pub struct CanvasData {
     /// to it, in the order of their strokes, each knowing which strokes are
     /// its own and how to draw them again as other symbols.
     pub(super) symbolics: Vec<Held>,
+    /// The shapes its strokes are kept out of (see `keep_bare`), those
+    /// added later too.
+    pub(super) bare: Vec<Bare>,
+    /// The random numbers what's drawn on it draws on: a stream of its own
+    /// (see random.rs), so it's drawn the same whatever's drawn elsewhere.
+    pub(super) stream: StdRng,
+}
+
+/// A shape strokes are kept out of, each by its own reach (how far its
+/// ink spreads), or by `reach` if given.
+#[derive(Debug, Clone)]
+pub(super) struct Bare {
+    shape: StrokePath,
+    rule: FillRule,
+    reach: Option<f32>,
+    /// The shape grown by each reach asked for so far.
+    grown: std::cell::RefCell<HashMap<u32, StrokePath>>,
+}
+
+impl Bare {
+    pub(super) fn new(shape: StrokePath, rule: FillRule, reach: Option<f32>) -> Self {
+        Bare { shape, rule, reach, grown: Default::default() }
+    }
+    /// `stroke` cut back out of the shape.
+    fn clear(&self, stroke: &mut Stroke) {
+        let reach = self.reach.unwrap_or_else(|| stroke.style.reach()).max(0.0);
+        let mut grown = self.grown.borrow_mut();
+        let shape = grown.entry(reach.to_bits()).or_insert_with(|| {
+            crate::journal::path_ops::offset(&self.shape, reach, self.rule, crate::journal::path_ops::Join::Round, crate::journal::path_ops::Cap::Round)
+        });
+        if !stroke.path.commands().is_empty() {
+            stroke.path = clip(&stroke.path, shape, FillRule::NonZero, Keep::Outside);
+        }
+    }
 }
 
 impl CanvasData {
+    /// An empty canvas, drawing on `stream`.
+    pub fn new(stream: StdRng) -> Self {
+        CanvasData { strokes: Vec::new(), name: None, frame: None, commits: Vec::new(), symbolics: Vec::new(), bare: Vec::new(), stream }
+    }
+    /// An empty canvas with the generator's next stream.
+    pub(super) fn made(rng: &SharedRng) -> Self {
+        CanvasData::new(rng.borrow_mut().stream())
+    }
+    /// An empty canvas for a call that makes it, and the call's own stream
+    /// to choose and draw from: the generator's next, the canvas keeping a
+    /// split of it for what's drawn on it later.
+    pub(super) fn for_call(rng: &SharedRng) -> (CanvasData, StdRng) {
+        let mut stream = rng.borrow_mut().stream();
+        (CanvasData::new(split(&mut stream)), stream)
+    }
+    /// `f` drawing on the canvas from its own stream.
+    pub(super) fn drawing<R>(&mut self, f: impl FnOnce(&mut CanvasData, &mut StdRng) -> R) -> R {
+        // A stand-in while it's out: nothing draws on it.
+        let mut stream = std::mem::replace(&mut self.stream, StdRng::from_seed([0; 32]));
+        let result = f(self, &mut stream);
+        self.stream = stream;
+        result
+    }
+    /// A copy, with a stream split off its own: what's drawn on each later
+    /// differs, as on two canvases.
+    pub(super) fn split(&mut self) -> CanvasData {
+        let stream = split(&mut self.stream);
+        CanvasData { stream, ..self.clone() }
+    }
     /// The canvas's name in output files, given its index on its page.
     pub fn label(&self, index: usize) -> String {
         self.name.clone().unwrap_or_else(|| index.to_string())
     }
     /// Add a path drawn in `style`, gone over as its handwriting says,
-    /// its jitter drawn from `rng`.
-    pub fn add_path(&mut self, path: StrokePath, style: &Style, rng: &mut dyn RngCore) {
+    /// its jitter drawn from `rng`: its own stream, or that of the call
+    /// making it.
+    pub fn add_path(&mut self, path: StrokePath, style: &Style, rng: &mut StdRng) {
         self.add_text_path(path, TextRun::default(), style, rng);
     }
     /// Add a path that writes `text`, as `add_path` does.
-    pub fn add_text_path(&mut self, path: StrokePath, text: TextRun, style: &Style, rng: &mut dyn RngCore) {
+    pub fn add_text_path(&mut self, path: StrokePath, text: TextRun, style: &Style, rng: &mut StdRng) {
         let path = style.retrace(path, rng);
         // Only a jittered colour draws its seed, so other strokes leave the
         // generator as it was.
         let color_seed = if style.color_jitter() > 0.0 { rng.next_u64() } else { 0 };
         self.strokes.push(Stroke { path, style: style.clone(), seed: None, color_seed, text, hidden: false, commits: None });
+        self.keep_clear(self.strokes.len() - 1);
+    }
+    /// The strokes from `first` on kept out of the bare shapes.
+    fn keep_clear(&mut self, first: usize) {
+        for bare in &self.bare {
+            for stroke in &mut self.strokes[first..] {
+                bare.clear(stroke);
+            }
+        }
+    }
+    /// Keep every stroke, now and from now on, out of `bare`.
+    pub(super) fn keep_bare(&mut self, bare: Bare) {
+        for stroke in &mut self.strokes {
+            bare.clear(stroke);
+        }
+        self.bare.push(bare);
+    }
+    /// Cut the strokes it has now out of `cover`, as if it lay over them.
+    pub(super) fn cover(&mut self, cover: &Bare) {
+        for stroke in &mut self.strokes {
+            cover.clear(stroke);
+        }
     }
     /// `f` applied to every stroke's path (and the committed canvases'
     /// marks), unknown to the symbolics it holds: for a canvas that holds
@@ -96,6 +185,7 @@ impl CanvasData {
         self.strokes.extend(other.strokes.iter().cloned());
         self.commits.extend(other.commits.iter().cloned());
         self.symbolics.extend(other.symbolics.iter().map(|held| held.after(base)));
+        self.keep_clear(base);
     }
     /// Whether the visual editor hid any of its strokes.
     pub(super) fn has_hidden(&self) -> bool {
@@ -107,11 +197,11 @@ impl CanvasData {
 /// change the canvas and return it, so they chain.
 pub(super) fn register(engine: &mut Engine, rng: SharedRng) {
     engine.register_fn("bounds", bounds);
-    let r = rng.clone();
+    let (r, r2) = (rng.clone(), rng.clone());
     engine.register_type_with_name::<Canvas>("Canvas")
-        .register_fn("new_canvas", || Canvas::new(CanvasData::default()))
-        .register_fn("new_canvas", |ctx: NativeCallContext, options: Map| apply_props(&ctx, "new_canvas", Canvas::new(CanvasData::default()), options, &["name"]))
-        .register_fn("copy", Canvas::copy)
+        .register_fn("new_canvas", move || Canvas::new(CanvasData::made(&r)))
+        .register_fn("new_canvas", move |ctx: NativeCallContext, options: Map| apply_props(&ctx, "new_canvas", Canvas::new(CanvasData::made(&r2)), options, &["name"]))
+        .register_fn("copy", copied)
         .register_get_set("name",
             |c: &mut Canvas| c.borrow().name.clone().map_or(Dynamic::UNIT, Dynamic::from),
             |c: &mut Canvas, name: Dynamic| -> Result<(), Box<EvalAltResult>> {
@@ -125,8 +215,27 @@ pub(super) fn register(engine: &mut Engine, rng: SharedRng) {
         .register_fn("add", move |c: &mut Canvas, path: Path, style: Style| -> RhaiResult<Canvas> {
             let path = path.get();
             check_finite("canvas.add", &path)?;
-            Ok(c.update(|data| data.add_path(path, &style, &mut *r.borrow_mut())))
+            Ok(c.update(|data| data.drawing(|data, rng| data.add_path(path, &style, rng))))
         })
+        // `c.add(path, style, #{ covers, fill_rule, reach })`: with covers
+        // (true, the path's own shape, or a path), what's on the canvas
+        // already is cut out of the shape, as if this lay over it.
+        .register_fn("add", |c: &mut Canvas, path: Path, style: Style, options: Map| -> RhaiResult<Canvas> {
+            const CALLER: &str = "canvas.add";
+            let path = path.get();
+            check_finite(CALLER, &path)?;
+            let bare = cover_option(CALLER, &options, Some(&path))?;
+            Ok(c.update(|data| {
+                if let Some(bare) = &bare {
+                    data.cover(bare);
+                }
+                data.drawing(|data, rng| data.add_path(path, &style, rng))
+            }))
+        })
+        // `c.keep_bare(shape[, #{ fill_rule, reach }])`: its strokes, and
+        // those added later, kept out of the shape by their own reach.
+        .register_fn("keep_bare", |c: &mut Canvas, shape: Path| -> RhaiResult<Canvas> { keep_bare(c, &shape, &Map::new()) })
+        .register_fn("keep_bare", |c: &mut Canvas, shape: Path, options: Map| -> RhaiResult<Canvas> { keep_bare(c, &shape, &options) })
         // A canvas added hands on the symbolics it holds with its strokes
         // (a symbolic is added as its canvas: see symbolic.rs).
         .register_fn("add", |c: &mut Canvas, other: Canvas| -> Canvas {
@@ -134,18 +243,30 @@ pub(super) fn register(engine: &mut Engine, rng: SharedRng) {
             let other = other.get();
             c.update(|data| data.append(&other))
         })
-        .register_fn("add", |c: &mut Canvas, canvases: rhai::Array| -> RhaiResult<Canvas> {
-            // An array of canvases, as fill_with_text gives.
-            let mut added = CanvasData::default();
-            for (i, item) in canvases.into_iter().enumerate() {
-                let type_name = item.type_name();
-                let other = canvas_of(&item)
-                    .ok_or_else(|| format!("canvas.add: item {} is a {}, not a canvas (glyphs need a style: canvas.add(glyphs, style))", i, type_name))?;
-                added.append(&other.borrow());
-            }
-            Ok(c.update(|data| data.append(&added)))
+        // `c.add(other, #{ covers, fill_rule, reach })`: with covers (a
+        // path), what's on the canvas already is cut out of the shape, as if
+        // the other canvas lay over it.
+        .register_fn("add", |c: &mut Canvas, other: Canvas, options: Map| -> RhaiResult<Canvas> {
+            let bare = cover_option("canvas.add", &options, None)?;
+            let other = other.get();
+            Ok(c.update(|data| {
+                if let Some(bare) = &bare {
+                    data.cover(bare);
+                }
+                data.append(&other)
+            }))
         })
-        .register_fn("add", move |c: &mut Canvas, parts: Map, styles: Map| -> RhaiResult<Canvas> { add_parts(c, parts, styles, &mut *rng.borrow_mut()) })
+        .register_fn("add", |c: &mut Canvas, canvases: rhai::Array| -> RhaiResult<Canvas> {
+            // An array of canvases, as fill_with_text gives: copies first,
+            // as `c.add([c])` shares one value.
+            let added = canvases.into_iter().enumerate().map(|(i, item)| {
+                let type_name = item.type_name();
+                canvas_of(&item).map(|other| other.get())
+                    .ok_or_else(|| format!("canvas.add: item {} is a {}, not a canvas (glyphs need a style: canvas.add(glyphs, style))", i, type_name).into())
+            }).collect::<RhaiResult<Vec<CanvasData>>>()?;
+            Ok(c.update(|data| for other in &added { data.append(other) }))
+        })
+        .register_fn("add", |c: &mut Canvas, parts: Map, styles: Map| -> RhaiResult<Canvas> { add_parts(c, parts, styles) })
         .register_fn("translate_by", |c: &mut Canvas, v: Vec2| -> Canvas {
             let v = v.into();
             c.update(|data| data.translate_by(v))
@@ -160,6 +281,45 @@ pub(super) fn register(engine: &mut Engine, rng: SharedRng) {
             let (point, rad) = (point.into(), float("rotate_around", "the angle", &rad)? as f32);
             Ok(c.update(|data| data.rotate_around(point, rad)))
         });
+}
+
+/// An add's `covers` option, with its `fill_rule` and `reach`: the shape
+/// what's on the canvas already is cut out of. `own` is the added path, the
+/// shape `covers: true` means; a canvas has none, so it takes a path.
+fn cover_option(caller: &str, options: &Map, own: Option<&StrokePath>) -> RhaiResult<Option<Bare>> {
+    check_keys(caller, options, &["covers", "fill_rule", "reach"])?;
+    let cover = match options.get("covers") {
+        None => None,
+        Some(v) if v.is_bool() && own.is_some() => v.as_bool().expect("a bool").then(|| own.expect("a path").clone()),
+        Some(v) if v.is_bool() && !v.as_bool().expect("a bool") => None,
+        Some(v) => Some(v.clone().try_cast::<Path>().ok_or_else(|| match own {
+            Some(_) => format!("{}: 'covers' should be true, false or a path, got {}", caller, v.type_name()),
+            None => format!("{}: a canvas's 'covers' is the shape it covers, a path (or false), got {}", caller, v.type_name()),
+        })?.get()),
+    };
+    match cover {
+        Some(shape) => {
+            check_finite(caller, &shape)?;
+            Ok(Some(Bare::new(shape, super::path::fill_rule(caller, options)?, reach_option(caller, options)?)))
+        }
+        None if options.keys().any(|k| k.as_str() != "covers") => Err(format!("{}: 'fill_rule' and 'reach' are for 'covers'", caller).into()),
+        None => Ok(None),
+    }
+}
+
+/// A `reach` option: how far strokes are kept from a shape, in place of
+/// their own reach.
+fn reach_option(caller: &str, options: &Map) -> RhaiResult<Option<f32>> {
+    options.get("reach").map(|v| at_least_zero(caller, "reach", v).map(|r| r as f32)).transpose()
+}
+
+fn keep_bare(c: &mut Canvas, shape: &Path, options: &Map) -> RhaiResult<Canvas> {
+    const CALLER: &str = "canvas.keep_bare";
+    check_keys(CALLER, options, &["fill_rule", "reach"])?;
+    let shape = shape.get();
+    check_finite(CALLER, &shape)?;
+    let bare = Bare::new(shape, super::path::fill_rule(CALLER, options)?, reach_option(CALLER, options)?);
+    Ok(c.update(|data| data.keep_bare(bare)))
 }
 
 /// How dry each stroke's pen is as it's drawn (see `Style::ink_run`): the
@@ -244,7 +404,7 @@ impl TextRun {
 /// `art::moon` give them) in the style `styles` has under its name, or
 /// not at all without one; every style must name a part. In the parts'
 /// order (rhai maps are sorted), so the drawing is the same every run.
-fn add_parts(canvas: &mut Canvas, parts: Map, styles: Map, rng: &mut dyn RngCore) -> RhaiResult<Canvas> {
+fn add_parts(canvas: &mut Canvas, parts: Map, styles: Map) -> RhaiResult<Canvas> {
     const CALLER: &str = "canvas.add";
     if let Some(name) = styles.keys().find(|k| !parts.contains_key(*k)) {
         let names: Vec<&str> = parts.keys().map(|k| k.as_str()).collect();
@@ -261,7 +421,13 @@ fn add_parts(canvas: &mut Canvas, parts: Map, styles: Map, rng: &mut dyn RngCore
         check_finite(CALLER, &path)?;
         added.push((path, style));
     }
-    Ok(canvas.update(|data| for (path, style) in added { data.add_path(path, &style, rng) }))
+    Ok(canvas.update(|data| data.drawing(|data, rng| for (path, style) in added { data.add_path(path, &style, rng) })))
+}
+
+/// `canvas.copy()`: an independent copy, drawing on a stream split off
+/// the canvas's own (see `CanvasData::split`).
+pub(super) fn copied(canvas: &mut Canvas) -> Canvas {
+    Canvas::new(canvas.borrow_mut().split())
 }
 
 /// What `canvas.size_to` takes.

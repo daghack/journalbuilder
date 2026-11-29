@@ -215,6 +215,11 @@ fn draw(o, symbol, glyph) {
       return '';
     case 'edits':
       return '{ "version": 1, "canvases": {} }\n';
+    case 'checks':
+      return `// ${name}: passes if it runs; assert() what should hold.
+
+assert(1 + 1 == 2, "sums");
+`;
     case 'lib':
       return `// ${name}: shared functions, for import "lib/${name}" as ${name};
 

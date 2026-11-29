@@ -42,8 +42,7 @@ fn outputs(o) {
 
 // A shuffle of 0 to count - 1 by seed.
 fn shuffled(count, seed, n) {
-	let out = [];
-	for k in 0..count { out.push(k); }
+	let out = (0..count).map(|k| k);
 	for k in 1..count {
 		let j = count - k;
 		let at = (chance::of(seed, j, n) * (j + 1)).to_int();
@@ -72,10 +71,7 @@ fn lock(o, i) {
 	for (t, n) in steiner::triples() {
 		real.push(sorted([relabel[t[0]], relabel[t[1]], relabel[t[2]]]));
 	}
-	let cards = [];
-	for n in 0..26 {
-		cards.push(real[n] + [text[places[n]], (places[n] + 14) % 27]);
-	}
+	let cards = (0..26).map(|n| real[n] + [text[places[n]], (places[n] + 14) % 27]);
 	// Forgeries, till the true cards are the only way round.
 	let tries = 0;
 	let heap = [];

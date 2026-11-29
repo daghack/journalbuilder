@@ -223,6 +223,25 @@ fn refine(segment: &Segment, shape: &Shape, t: f32, reach: f32) -> f32 {
     (low + high) / 2.0
 }
 
+/// A shape's inside, as `clip` and hatching take it, to ask whether points
+/// are in it.
+pub struct Region(Shape);
+
+impl Region {
+    /// `shape`'s inside under `rule`, its curves within a tenth of a unit.
+    pub fn new(shape: &StrokePath, rule: FillRule) -> Self {
+        Region(Shape::new(shape, 0.1, rule))
+    }
+    pub fn contains(&self, p: Vec2) -> bool {
+        self.0.contains(p)
+    }
+    /// The least and greatest corners of its outline's box, or `None` if it
+    /// has no outline.
+    pub fn bounds(&self) -> Option<(Vec2, Vec2)> {
+        (self.0.min.x <= self.0.max.x).then_some((self.0.min, self.0.max))
+    }
+}
+
 /// The parts of `path` on the `keep` side of `shape`'s outline, as a new
 /// path. Pieces that run on from one another stay one stroke, and a closed
 /// subpath wholly kept stays closed.

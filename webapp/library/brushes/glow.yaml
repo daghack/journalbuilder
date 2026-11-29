@@ -1,0 +1,40 @@
+name: Glow
+description: Light about a line, brightest along it and fading smoothly out to nothing, so one stroke round a moon gives it its halo.
+tags: ["svg:soft"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.04
+      stabilize: 0.5
+  round:
+    type: circle
+    inputs:
+      softness: 1.0
+  falloff:
+    type: curve
+    name: Fading out
+    comment: faint through most of its reach, rising steeply to its heart
+    inputs:
+      curve: [[0.0, 0.0], [0.4, 0.04], [0.7, 0.14], [0.9, 0.42], [1.0, 1.0]]
+  paint:
+    type: paint
+    inputs:
+      buildup: 0.0
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- round.mask -> falloff.input
+- falloff.output -> stamp.tip
+- paint_color.color -> stamp.color
+- pen_input.position -> paint.position
+- pen_input.pressure -> paint.wash_flow
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.wash_flow: {}
+  paint.opacity: {}

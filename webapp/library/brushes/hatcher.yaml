@@ -1,0 +1,72 @@
+name: Hatcher
+description: Hatching laid along the stroke, a fine line at a fixed slant every little way, reaching further across the harder it's pressed.
+tags: ["svg:hatched"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.12
+      stabilize: 0.5
+  needle:
+    type: circle
+    name: One hatch line
+    comment: a needle at a fixed slant on the page, whatever way the stroke runs
+    inputs:
+      aspect: 0.035
+      rotation: 0.7853982
+      softness: 0.2
+  round:
+    type: circle
+    name: How far out
+    comment: soft to its rim, so it measures how far from the middle a point is
+    inputs:
+      softness: 1.0
+  cut:
+    type: subtract
+    inputs:
+      a: 1.0
+  cut_top:
+    type: add
+    inputs:
+      b: 0.04
+  reach:
+    type: remap
+    name: The line's reach
+    inputs:
+      clamp: true
+      out_low: 0.0
+      out_high: 1.0
+  shown:
+    type: multiply
+  flow:
+    type: remap
+    inputs:
+      out_low: 0.5
+      out_high: 1.0
+  paint:
+    type: paint
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- pen_input.pressure -> cut.b
+- cut.result -> reach.in_low
+- cut.result -> cut_top.a
+- cut_top.result -> reach.in_high
+- round.mask -> reach.input
+- needle.mask -> shown.a
+- reach.output -> shown.b
+- shown.result -> stamp.tip
+- paint_color.color -> stamp.color
+- pen_input.position -> paint.position
+- pen_input.pressure -> flow.input
+- flow.output -> paint.build_flow
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  brush_settings.spacing: {}
+  needle.rotation: {}
+  paint.opacity: {}

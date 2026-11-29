@@ -1,0 +1,69 @@
+name: Stipple
+description: Stippling, dots of ink pinned to the page, which the stroke uncovers, more of them the harder it is pressed, so tone builds as an engraver dots it; strokes over the same place show the same dots. Starfield in a dark ink, its dots a little finer and denser.
+tags: ["svg:dotted"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 0.15
+      stabilize: 0.5
+  round:
+    type: circle
+    inputs:
+      softness: 0.25
+  points:
+    type: noise
+    inputs:
+      scale: 1.2
+      octaves: 2.0
+      warp: 0.2
+      seed: 11
+      space: 0
+  threshold:
+    type: remap
+    inputs:
+      out_low: 0.9
+      out_high: 0.78
+  threshold_top:
+    type: add
+    inputs:
+      b: 0.04
+  lit:
+    type: remap
+    inputs:
+      clamp: true
+  shown:
+    type: multiply
+  grain_size:
+    type: multiply
+    name: Grain follows the brush
+    comment: so the points keep their size at any render scale or supersampling
+    inputs:
+      b: 0.04
+  paint:
+    type: paint
+    inputs:
+      buildup: 0.0
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- brush_settings.size -> grain_size.a
+- grain_size.result -> points.scale
+- pen_input.pressure -> threshold.input
+- threshold.output -> lit.in_low
+- threshold.output -> threshold_top.a
+- threshold_top.result -> lit.in_high
+- points.value -> lit.input
+- lit.output -> shown.a
+- round.mask -> shown.b
+- shown.result -> stamp.tip
+- paint_color.color -> stamp.color
+- pen_input.position -> paint.position
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.opacity: {}

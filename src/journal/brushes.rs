@@ -9,12 +9,13 @@
 //! when a style names it, so a canvas renders without the files it came from.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use darkly::brush::portable::PortableBrush;
 use darkly::brush::wire::BrushWireType;
 use darkly::gpu::params::PortableValue;
-use darkly::nodegraph::{NodeId, PortDir};
+use darkly::brush::input_value::InputValue;
+use darkly::nodegraph::{Graph, NodeId, PortDir};
 
 /// The node every brush has, whose `size` and `stabilize` strokes set.
 pub const SETTINGS_NODE: &str = "brush_settings";
@@ -29,11 +30,64 @@ pub struct BrushGraph {
     /// The graph as JSON, for `DarklyEngine::set_brush_graph`. (Its nodes
     /// are in no particular order.)
     graph: String,
+    /// Its noise nodes whose feature size is a number rather than wired
+    /// from something (the brush's size, say), and that number: render
+    /// pixels at scale 1 without supersampling.
+    fixed_noise: Vec<(NodeId, f32)>,
+    /// The graph with those sizes scaled, by the render scales asked for.
+    scaled: Mutex<Vec<(u32, Arc<str>)>>,
+    /// The inputs a style set (`NODE.PORT`, as the file names its nodes,
+    /// to a number), applied to the file's.
+    inputs: Vec<(String, f64)>,
+    /// How SVG output draws it: its file's `svg:LOOK` tag.
+    look: SvgLook,
 }
 
 impl PartialEq for BrushGraph {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.source == other.source
+        self.name == other.name && self.source == other.source && self.inputs == other.inputs
+    }
+}
+
+/// How SVG output draws a brush, which it can't paint as Darkly does: by a
+/// tag in its file, `svg:LOOK` (`tags: [svg:hatched]`); solid without one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SvgLook {
+    /// A solid band as wide as the stroke.
+    Solid,
+    /// The band, faint: washes and glazes.
+    Faint,
+    /// The band, faint at its edges and stronger down its middle: glows.
+    Soft,
+    /// A thread down the band's middle, cut into dashes: stitching,
+    /// broken lines.
+    Dashed,
+    /// Dots scattered through the band: stipple, stars, sparks.
+    Dotted,
+    /// Short lines at a slant across the band, as a hatching brush lays.
+    Hatched,
+    /// Hatched both ways.
+    CrossHatched,
+    /// Fine lines down the band: a staff, a lock of strands.
+    Lines,
+}
+
+impl SvgLook {
+    pub const NAMES: [&'static str; 8] = ["solid", "faint", "soft", "dashed", "dotted", "hatched", "crosshatched", "lines"];
+    const LOOKS: [SvgLook; 8] = [SvgLook::Solid, SvgLook::Faint, SvgLook::Soft, SvgLook::Dashed, SvgLook::Dotted, SvgLook::Hatched, SvgLook::CrossHatched, SvgLook::Lines];
+
+    /// The look a brush file's tags give it, or what's wrong with them.
+    fn from_tags(tags: &[String]) -> Result<SvgLook, String> {
+        let mut looks = tags.iter().filter_map(|tag| tag.strip_prefix("svg:"));
+        let look = match looks.next() {
+            None => return Ok(SvgLook::Solid),
+            Some(name) => Self::NAMES.iter().position(|n| *n == name.trim()).map(|i| Self::LOOKS[i])
+                .ok_or_else(|| format!("its tag 'svg:{}' names no look SVG output has (it has {})", name, Self::NAMES.join(", ")))?,
+        };
+        if looks.next().is_some() {
+            return Err("it has more than one svg: tag".to_string());
+        }
+        Ok(look)
     }
 }
 
@@ -43,11 +97,37 @@ impl BrushGraph {
     /// format, its graph doesn't compile, or it has no brush settings for
     /// strokes to set its size with.
     pub fn parse(yaml: &str, name: &str) -> Result<BrushGraph, String> {
-        let portable: PortableBrush = serde_yaml_ng::from_str(yaml).map_err(|e| format!("it isn't a Darkly brush: {}", e))?;
+        Self::build(yaml, name, &[])
+    }
+
+    /// The same brush with `inputs` set on its nodes: each `NODE.PORT` (the
+    /// node as its file names it, an input of it that isn't wired from
+    /// another) to a number (a whole one for a choice, 0 or 1 for a
+    /// toggle); or which isn't there.
+    pub fn with_inputs(&self, inputs: &[(String, f64)]) -> Result<BrushGraph, String> {
+        Self::build(&self.source, &self.name, inputs)
+    }
+
+    /// The inputs a style set on it.
+    pub fn inputs(&self) -> &[(String, f64)] {
+        &self.inputs
+    }
+
+    /// How SVG output draws it.
+    pub fn svg_look(&self) -> SvgLook {
+        self.look
+    }
+
+    fn build(yaml: &str, name: &str, inputs: &[(String, f64)]) -> Result<BrushGraph, String> {
+        let mut portable: PortableBrush = serde_yaml_ng::from_str(yaml).map_err(|e| format!("it isn't a Darkly brush: {}", e))?;
         let name = match portable.name.trim() {
             "" => name.to_string(),
             given => given.to_string(),
         };
+        let look = SvgLook::from_tags(&portable.tags)?;
+        for (key, value) in inputs {
+            set_input(&mut portable, key, *value)?;
+        }
         let graph = portable.into_graph(darkly::brush::registry())?;
         // Darkly names a graph's first node of each type after its type.
         let settings = graph.nodes().get(&NodeId(SETTINGS_NODE.into()))
@@ -57,8 +137,16 @@ impl BrushGraph {
                 return Err(format!("its {} node has no '{}'", SETTINGS_NODE, port));
             }
         }
+        let fixed_noise = graph.nodes().iter()
+            .filter(|(_, node)| node.type_id == "noise")
+            .filter(|(id, _)| !graph.connections.iter().any(|c| c.to.node == **id && c.to.port == "scale"))
+            .filter_map(|(id, node)| match node.ports.iter().find(|p| p.name == "scale" && p.dir == PortDir::Input)?.value {
+                InputValue::Scalar(scale) => Some((id.clone(), scale)),
+                _ => None,
+            })
+            .collect();
         let graph = serde_json::to_string(&graph).map_err(|e| format!("its graph can't be written out: {}", e))?;
-        Ok(BrushGraph { name, source: yaml.to_string(), graph })
+        Ok(BrushGraph { name, source: yaml.to_string(), graph, fixed_noise, scaled: Mutex::new(Vec::new()), inputs: inputs.to_vec(), look })
     }
 
     /// What it's called.
@@ -70,6 +158,58 @@ impl BrushGraph {
     pub fn graph(&self) -> &str {
         &self.graph
     }
+
+    /// Its graph for a render at `scale` render pixels to a pixel at scale
+    /// 1 (the render's scale times its supersampling, as strokes' sizes
+    /// are scaled): its noise's feature sizes, where they're numbers,
+    /// scaled with it, so its grain looks the same at any scale and
+    /// supersampling, as it does at scale 1 without.
+    pub fn graph_at(&self, scale: f32) -> Arc<str> {
+        let mut scaled = self.scaled.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, graph)) = scaled.iter().find(|(s, _)| *s == scale.to_bits()) {
+            return graph.clone();
+        }
+        let graph: Arc<str> = if self.fixed_noise.is_empty() || scale == 1.0 {
+            self.graph.as_str().into()
+        } else {
+            let mut graph: Graph<BrushWireType> = serde_json::from_str(&self.graph).expect("a graph written out reads back");
+            for (id, size) in &self.fixed_noise {
+                graph.set_port_value(id, "scale", InputValue::Scalar(size * scale)).expect("the noise node read has a scale");
+            }
+            serde_json::to_string(&graph).expect("a graph read writes out").into()
+        };
+        scaled.push((scale.to_bits(), graph.clone()));
+        graph
+    }
+}
+
+/// Set input `key` (`NODE.PORT`) of a brush file's node to `value`, as its
+/// port takes it; or say what's wrong.
+fn set_input(portable: &mut PortableBrush, key: &str, value: f64) -> Result<(), String> {
+    let (id, port_name) = key.split_once('.').ok_or_else(|| format!("input '{}' isn't NODE.PORT", key))?;
+    let names = || portable.nodes.keys().cloned().collect::<Vec<_>>().join(", ");
+    let type_id = portable.nodes.get(id).map(|node| node.type_id.clone())
+        .ok_or_else(|| format!("input '{}': it has no node '{}' (it has {})", key, id, names()))?;
+    let reg = darkly::brush::registry().get(&type_id).ok_or_else(|| format!("node '{}' is of no type Darkly has, '{}'", id, type_id))?;
+    let port = reg.ports.iter().find(|p| p.name == port_name && p.dir == PortDir::Input).ok_or_else(|| {
+        let inputs: Vec<&str> = reg.ports.iter().filter(|p| p.dir == PortDir::Input).map(|p| p.name.as_str()).collect();
+        format!("input '{}': node '{}' ({}) has no input '{}' (it has {})", key, id, type_id, port_name, inputs.join(", "))
+    })?;
+    if let Some(wire) = portable.connections.iter().find(|c| c.to_node == id && c.to_port == port_name) {
+        return Err(format!("input '{}' is wired from {}.{}, so setting it would do nothing", key, wire.from_node, wire.from_port));
+    }
+    let value = match port.wire_type {
+        BrushWireType::Scalar => PortableValue::Float(value),
+        BrushWireType::Int | BrushWireType::Enum if value.fract() == 0.0 => PortableValue::Int(value as i64),
+        BrushWireType::Bool if value == 0.0 || value == 1.0 => PortableValue::Bool(value == 1.0),
+        BrushWireType::Int | BrushWireType::Enum => return Err(format!("input '{}' takes a whole number, got {}", key, value)),
+        BrushWireType::Bool => return Err(format!("input '{}' is a toggle, 0 or 1, got {}", key, value)),
+        _ => return Err(format!("input '{}' isn't a number, so a style can't set it", key)),
+    };
+    darkly::brush::input_value::InputValue::from_portable(port.wire_type, value.clone())
+        .map_err(|m| format!("input '{}': expected {}, got {}", key, m.expected, m.actual))?;
+    portable.nodes.get_mut(id).expect("found above").inputs.insert(port_name.to_string(), value);
+    Ok(())
 }
 
 /// The name a brush file gives its brush, if it gives one; None if it
@@ -189,6 +329,55 @@ mod tests {
         let types = node_types_json();
         let curve = types.as_array().unwrap().iter().find(|t| t["type_id"] == "curve").unwrap();
         assert_eq!(curve["ports"][1]["value"], serde_json::json!([[0.0, 0.0], [1.0, 1.0]]));
+    }
+
+    #[test]
+    fn fixed_noise_scales_with_the_render() {
+        let gilt = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/webapp/library/brushes/gilt.yaml")).unwrap();
+        let brush = BrushGraph::parse(&gilt, "gilt").unwrap();
+        assert_eq!(brush.fixed_noise.len(), 2);
+        let scale_of = |graph: &str, node: &NodeId| -> f32 {
+            let graph: Graph<BrushWireType> = serde_json::from_str(graph).unwrap();
+            match graph.nodes()[node].ports.iter().find(|p| p.name == "scale").unwrap().value {
+                InputValue::Scalar(s) => s,
+                _ => panic!("not a number"),
+            }
+        };
+        let (node, size) = brush.fixed_noise[0].clone();
+        assert_eq!(&*brush.graph_at(1.0), brush.graph());
+        assert!((scale_of(&brush.graph_at(3.0), &node) - size * 3.0).abs() < 1e-4);
+        // Asked again, the same graph.
+        assert!(Arc::ptr_eq(&brush.graph_at(3.0), &brush.graph_at(3.0)));
+        // Noise wired from the brush's size is left as it is.
+        let starfield = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/webapp/library/brushes/starfield.yaml")).unwrap();
+        assert!(BrushGraph::parse(&starfield, "starfield").unwrap().fixed_noise.is_empty());
+    }
+
+    #[test]
+    fn styles_set_a_brushs_inputs() {
+        let yaml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/webapp/library/brushes/hatcher.yaml")).unwrap();
+        let hatcher = BrushGraph::parse(&yaml, "hatcher").unwrap();
+        assert_eq!(hatcher.svg_look(), SvgLook::Hatched);
+        let turned = hatcher.with_inputs(&[("needle.rotation".to_string(), 0.4)]).unwrap();
+        assert_ne!(turned, hatcher);
+        assert_eq!(turned.inputs(), &[("needle.rotation".to_string(), 0.4)]);
+        assert!(turned.graph() != hatcher.graph() && turned.graph().contains("0.4"));
+        // Inputs replace what was set, rather than adding to it.
+        assert_eq!(turned.with_inputs(&[]).unwrap(), hatcher);
+        let error = |key: &str, value: f64| hatcher.with_inputs(&[(key.to_string(), value)]).unwrap_err();
+        assert!(error("needle", 1.0).contains("isn't NODE.PORT"));
+        assert!(error("nib.rotation", 1.0).contains("no node 'nib'") && error("nib.rotation", 1.0).contains("needle"));
+        assert!(error("needle.twist", 1.0).contains("no input 'twist'") && error("needle.twist", 1.0).contains("rotation"));
+        assert!(error("shown.a", 1.0).contains("wired from needle.mask"), "{}", error("shown.a", 1.0));
+    }
+
+    #[test]
+    fn tags_give_svg_looks() {
+        let tagged = |tags: &str| SvgLook::from_tags(&serde_yaml_ng::from_str::<Vec<String>>(tags).unwrap());
+        assert_eq!(tagged("[]").unwrap(), SvgLook::Solid);
+        assert_eq!(tagged("[ink, \"svg:dotted\"]").unwrap(), SvgLook::Dotted);
+        assert!(tagged("[\"svg:fuzzy\"]").unwrap_err().contains("crosshatched"));
+        assert!(tagged("[\"svg:faint\", \"svg:soft\"]").unwrap_err().contains("more than one"));
     }
 
     #[test]

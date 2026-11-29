@@ -72,12 +72,12 @@ else
 	grep -vE '^ok ' <<<"$lock_output" | sed 's/^/     /' || true
 	FAILURES=$((FAILURES + 1))
 fi
-# Journals' own lock and chain files.
+# Journals' own lock and chain files, and their checks.
 for journal in journals/*/ webapp/journals/*/; do
 	name=$(basename "$journal")
-	[[ -d "$journal/locks" || -d "$journal/chains" ]] || continue
+	[[ -d "$journal/locks" || -d "$journal/chains" || -d "$journal/checks" ]] || continue
 	if lock_output=$("$BIN" --check-locks "$name" 2>&1); then
-		echo "ok   $name's lock and chain files passed their examples"
+		echo "ok   $name's lock and chain files passed their examples, and its checks"
 	else
 		echo "FAIL $name's lock checks"
 		grep -vE '^ok ' <<<"$lock_output" | sed 's/^/     /' || true

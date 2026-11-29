@@ -554,6 +554,12 @@ pub fn register(engine: &mut Engine, text: super::path::TextSource) {
         snake_along(&ctx, &path, &max_width, &options)
     });
     let r = rng.clone();
+    module.set_native_fn("morse_along", |ctx: NativeCallContext, path: Path, marks: rhai::Array| -> RhaiResult<Map> {
+        super::morse::morse_along(&ctx, &path, &marks, &Map::new())
+    });
+    module.set_native_fn("morse_along", |ctx: NativeCallContext, path: Path, marks: rhai::Array, options: Map| -> RhaiResult<Map> {
+        super::morse::morse_along(&ctx, &path, &marks, &options)
+    });
     module.set_native_fn("eye", move |ctx: NativeCallContext, center: Vec2, length: Dynamic| -> RhaiResult<Map> {
         eye(&ctx, &r, center, &length, &Map::new())
     });

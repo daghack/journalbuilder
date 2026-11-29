@@ -3,6 +3,7 @@ use crate::journal::{avoid::AvoidanceTree, StrokePath};
 use crate::journal::paths::{push_cut_number, push_number, trim_decimals};
 use std::borrow::Cow;
 use std::sync::Arc;
+use crate::journal::brushes::SvgLook;
 use crate::journal::gradient::{Gradient, GradientKind};
 use crate::journal::image_paint::ImagePaint;
 use parry2d::math::{Vec2};
@@ -648,6 +649,108 @@ impl Mark {
     }
 }
 
+/// A stroke's subpath, its `sides` (a point either side of each sample),
+/// drawn in `look` rather than as a solid band: groups of outlines, each
+/// with how strongly it's inked (a fraction of the stroke's colour).
+fn look_outlines(look: SvgLook, sides: &[(Vec2, Vec2)], rng: &mut dyn RngCore) -> Vec<(Vec<Vec<Vec2>>, f32)> {
+    let band = |sides: &[(Vec2, Vec2)]| -> Vec<Vec2> {
+        sides.iter().map(|(l, _)| *l).chain(sides.iter().rev().map(|(_, r)| *r)).collect()
+    };
+    // Each sample's middle, half its width across, and how far along.
+    let mut along = 0.0;
+    let samples: Vec<(Vec2, Vec2, f32)> = sides.iter().enumerate().map(|(i, (l, r))| {
+        let mid = l.lerp(*r, 0.5);
+        if i > 0 {
+            let (pl, pr) = sides[i - 1];
+            along += pl.lerp(pr, 0.5).distance(mid);
+        }
+        (mid, (*l - *r) / 2.0, along)
+    }).collect();
+    let width = samples.iter().map(|(_, half, _)| half.length() * 2.0).fold(0.0f32, f32::max);
+    if width <= 0.0 {
+        return Vec::new();
+    }
+    // A thin quad from a to b, `w` across.
+    let bar = |a: Vec2, b: Vec2, w: f32| -> Vec<Vec2> {
+        let n = (b - a).normalize_or_zero().perp() * (w / 2.0);
+        vec![a + n, b + n, b - n, a - n]
+    };
+    // The sample at `at` along, by its index.
+    let at = |d: f32| samples.partition_point(|(_, _, a)| *a < d).min(samples.len() - 1);
+    let total = samples.last().map_or(0.0, |s| s.2);
+    let pen = (width * 0.07).max(0.35);
+    match look {
+        SvgLook::Solid => vec![(vec![band(sides)], 1.0)],
+        SvgLook::Faint => vec![(vec![band(sides)], 0.35)],
+        SvgLook::Soft => [1.0f32, 0.66, 0.33].iter().map(|f| {
+            let narrower: Vec<(Vec2, Vec2)> = samples.iter().map(|(m, h, _)| (*m + *h * *f, *m - *h * *f)).collect();
+            (vec![band(&narrower)], 0.16)
+        }).collect(),
+        SvgLook::Dashed => {
+            // A thread down the band's middle, a third as wide.
+            let sides: Vec<(Vec2, Vec2)> = samples.iter().map(|(m, h, _)| (*m + *h * 0.35, *m - *h * 0.35)).collect();
+            let sides = &sides[..];
+            let period = (width * 2.5).max(4.0);
+            let mut dashes = Vec::new();
+            let mut start = None;
+            for (i, (_, _, a)) in samples.iter().enumerate() {
+                let on = (a % period) < period * 0.55;
+                match (on, start) {
+                    (true, None) => start = Some(i),
+                    (false, Some(s)) => {
+                        if i > s + 1 { dashes.push(band(&sides[s..i])); }
+                        start = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(s) = start.filter(|s| sides.len() > s + 1) {
+                dashes.push(band(&sides[s..]));
+            }
+            vec![(dashes, 1.0)]
+        }
+        SvgLook::Dotted => {
+            let spacing = (width * 0.3).max(1.6);
+            let count = ((total.max(1.0) * width) / (spacing * spacing)).ceil().min(20000.0) as usize;
+            let r = (width * 0.04).max(0.35);
+            let dots = (0..count).map(|_| {
+                let (mid, half, _) = samples[at(total * (rng.next_u32() as f32 / u32::MAX as f32))];
+                let across = rng.next_u32() as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                let c = mid + half * across;
+                (0..6).map(|k| c + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 6.0) * r).collect()
+            }).collect();
+            vec![(dots, 1.0)]
+        }
+        SvgLook::Hatched | SvgLook::CrossHatched => {
+            let step = (width * 0.35).max(2.5);
+            let mut lines = Vec::new();
+            let mut d = 0.0;
+            while d <= total {
+                let (mid, half, _) = samples[at(d)];
+                let reach = half.length();
+                let slants: &[Vec2] = if look == SvgLook::CrossHatched { &[Vec2::new(1.0, -1.0), Vec2::new(1.0, 1.0)] } else { &[Vec2::new(1.0, -1.0)] };
+                for slant in slants {
+                    let way = slant.normalize() * reach;
+                    lines.push(bar(mid - way, mid + way, pen));
+                }
+                d += step;
+            }
+            vec![(lines, 1.0)]
+        }
+        SvgLook::Lines => {
+            let strands = [-0.8f32, -0.4, 0.0, 0.4, 0.8].iter().map(|off| {
+                let strand: Vec<(Vec2, Vec2)> = samples.iter().map(|(m, h, _)| {
+                    let hl = h.length().max(1e-6);
+                    let t = (pen / 2.0) / hl;
+                    (*m + *h * (off + t), *m + *h * (off - t))
+                }).collect();
+                band(&strand)
+            }).collect();
+            vec![(strands, 1.0)]
+        }
+    }
+}
+
 /// Bytes of SVG a point takes up, about.
 const SVG_POINT_BYTES: usize = 24;
 
@@ -1118,6 +1221,22 @@ impl Canvas {
             points.extend(sides.iter().rev().map(|(_, right)| *right));
             points
         };
+        // A brush SVG can't paint as Darkly does is drawn as its look says:
+        // each subpath's marks in its colour at its middle.
+        let look = brush.map_or(SvgLook::Solid, |b| b.graph.svg_look());
+        if look != SvgLook::Solid {
+            let mut marks = Vec::new();
+            for (k, _, sides, strengths) in &outlines {
+                for (shapes, strength) in look_outlines(look, sides, rng) {
+                    if shapes.is_empty() {
+                        continue;
+                    }
+                    let (defs, paint) = stroke.style.svg_paint(*k, &format!("{}_{}_{}", id, k, marks.len()), strengths[strengths.len() / 2] * strength);
+                    marks.push(Mark { defs, outlines: shapes, paint, width: Some(0.1) });
+                }
+            }
+            return marks;
+        }
         match &stroke.style.color {
             StrokeColor::Gradient(gradient) if gradient.per_stroke() => {
                 // Pieces a few samples long, overlapping by one so they

@@ -270,7 +270,7 @@ impl Sources {
         let source = self.read(name).map_err(|err| {
             EvalAltResult::ErrorSystem(format!("Cannot open script file '{}'", path.to_string_lossy()), err.into())
         })?;
-        let mut ast = engine.compile(source)?;
+        let mut ast = super::prep::compile(engine, &source)?;
         ast.set_source(path.to_string_lossy().as_ref());
         Ok(ast)
     }

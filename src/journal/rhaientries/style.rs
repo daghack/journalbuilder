@@ -148,10 +148,14 @@ impl Settings for BrushStyle {
     const NAME: &'static str = "brush_style";
     const KEYS: &'static [&'static str] = &[
         "color", "brush", "brush_size", "min_pressure", "max_pressure", "pressure_profile", "pressure_wander", "pressure_wander_length", "pool", "pool_depth", "color_jitter",
-        "ink_load", "redip_every", "redip_by",
+        "ink_load", "redip_every", "redip_by", "inputs",
     ];
     fn get(&self, key: &str) -> Dynamic {
         match key {
+            "inputs" => {
+                let inputs: rhai::Map = self.brush.inputs().iter().map(|(k, v)| (k.as_str().into(), Dynamic::from_float(*v))).collect();
+                inputs.into()
+            }
             "color" => match &self.color {
                 StrokeColor::Solid(color) => color.into(),
                 StrokeColor::Gradient(g) => Dynamic::from(g.clone()),
@@ -176,7 +180,25 @@ impl Settings for BrushStyle {
     fn set(&mut self, caller: &str, key: &str, value: &Dynamic) -> RhaiResult<()> {
         match key {
             "color" => self.color = gradient::colour_or_gradient(caller, value.clone())?,
-            "brush" => self.brush = brush_named(caller, value)?,
+            "brush" => {
+                let brush = brush_named(caller, value)?;
+                // The style's inputs carry over to its new brush.
+                self.brush = if self.brush.inputs().is_empty() { brush } else {
+                    Arc::new(brush.with_inputs(self.brush.inputs())
+                        .map_err(|e| format!("{}: brush '{}': {} (a style's inputs carry over to a new brush: set inputs to #{{}} first)", caller, brush.name(), e))?)
+                };
+            }
+            "inputs" => {
+                let map = value.read_lock::<rhai::Map>()
+                    .ok_or_else(|| format!("{}: 'inputs' should be a map of NODE.PORT to a number, e.g. #{{ \"needle.rotation\": 0.4 }}, got {}", caller, value.type_name()))?;
+                let mut inputs = Vec::with_capacity(map.len());
+                for (key, v) in map.iter() {
+                    let number = v.as_float().ok().or_else(|| v.as_int().ok().map(|i| i as f64)).or_else(|| v.as_bool().ok().map(|b| if b { 1.0 } else { 0.0 }))
+                        .ok_or_else(|| format!("{}: input '{}' should be a number, got {}", caller, key, v.type_name()))?;
+                    inputs.push((key.to_string(), number));
+                }
+                self.brush = Arc::new(self.brush.with_inputs(&inputs).map_err(|e| format!("{}: brush '{}': {}", caller, self.brush.name(), e))?);
+            }
             "brush_size" => self.brush_size = above_zero(caller, key, value)?,
             "min_pressure" | "max_pressure" => {
                 let pressure = setting_number(caller, key, value)?;
@@ -359,6 +381,11 @@ impl Style {
     pub(super) fn stroke_width(&self) -> f32 {
         (self.brush.brush_size * self.brush.max_pressure) as f32
     }
+    /// How far its ink spreads from its line, about: half the width
+    /// Darkly draws it at its most pressure (some 4.8 times its size).
+    pub(super) fn reach(&self) -> f32 {
+        2.4 * self.stroke_width()
+    }
     /// How wide its marks are, about, halfway between its least pressure
     /// and its most.
     pub(super) fn pen_width(&self) -> f32 {
@@ -462,7 +489,7 @@ impl Settings for Style {
     const NAME: &'static str = "style";
     const KEYS: &'static [&'static str] = &[
         "color", "brush", "brush_size", "min_pressure", "max_pressure", "pressure_profile", "pressure_wander", "pressure_wander_length", "pool", "pool_depth", "color_jitter",
-        "ink_load", "redip_every", "redip_by",
+        "ink_load", "redip_every", "redip_by", "inputs",
         "passes", "pass_end_jitter", "stroke_point_jitter", "stroke_warp", "stroke_warp_length", "glyph_position_jitter", "glyph_rotation_jitter", "glyph_scale_jitter", "baseline_wander",
     ];
     fn get(&self, key: &str) -> Dynamic {

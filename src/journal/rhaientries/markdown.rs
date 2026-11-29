@@ -530,7 +530,7 @@ impl Styled {
     /// does: at a new line, and where it turns (along a curve). Plain text
     /// draws exactly as its glyphs would on their own in `style`.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_row(&self, caller: &str, canvas: &mut CanvasData, row: &[Symbol], first: usize, style: &Style, avoid: Option<&AvoidanceTree>, clearance: f32, rng: &mut dyn rand::RngCore) -> RhaiResult<()> {
+    pub(super) fn draw_row(&self, caller: &str, canvas: &mut CanvasData, row: &[Symbol], first: usize, style: &Style, avoid: Option<&AvoidanceTree>, clearance: f32, rng: &mut rand::rngs::StdRng) -> RhaiResult<()> {
         if first + row.len() > self.glyphs.len() {
             return Err(format!("{}: {} glyphs from glyph {} run past the text's {}", caller, row.len(), first, self.glyphs.len()).into());
         }
@@ -557,7 +557,7 @@ impl Styled {
     /// `style`, then the lines under and through it, kept `clearance` clear
     /// of `avoid`, the hands' jitter drawn from `rng`.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw(&self, canvas: &mut CanvasData, setting: &Setting, start: usize, style: &Style, avoid: &AvoidanceTree, clearance: f32, rng: &mut dyn rand::RngCore) -> RhaiResult<()> {
+    pub(super) fn draw(&self, canvas: &mut CanvasData, setting: &Setting, start: usize, style: &Style, avoid: &AvoidanceTree, clearance: f32, rng: &mut rand::rngs::StdRng) -> RhaiResult<()> {
         const CALLER: &str = "typeset";
         // Joined up, but not where the look changes.
         let look_at = |k: usize| self.look_of[start + setting.places[k].index];
@@ -576,7 +576,7 @@ impl Styled {
 
     /// The lines under and through text set from glyph `start` on.
     #[allow(clippy::too_many_arguments)]
-    fn draw_rules(&self, caller: &str, canvas: &mut CanvasData, setting: &Setting, start: usize, style: &Style, avoid: Option<&AvoidanceTree>, clearance: f32, rng: &mut dyn rand::RngCore) -> RhaiResult<()> {
+    fn draw_rules(&self, caller: &str, canvas: &mut CanvasData, setting: &Setting, start: usize, style: &Style, avoid: Option<&AvoidanceTree>, clearance: f32, rng: &mut rand::rngs::StdRng) -> RhaiResult<()> {
         for rule in [Rule::Under, Rule::Through] {
             let mark = |k: usize| {
                 let look = self.look(start + k);

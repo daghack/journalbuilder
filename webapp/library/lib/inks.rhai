@@ -90,7 +90,6 @@ fn solid(shape, gap) {
 // An art::moon, inked, as a canvas: its dark side a solid mass, its
 // outline and terminator in contour `size` wide. o.gap is the dark's
 // hatching gap (size * 3).
-fn moon(m, ink, size) { moon(m, ink, size, #{}) }
 fn moon(m, ink, size, o) {
 	let gap = if "gap" in o { o.gap } else { size * 3.0 };
 	let c = new_canvas();

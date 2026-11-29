@@ -65,6 +65,12 @@ impl Entry {
             n => format!("page '{}' doesn't exist; pages are 0-{}: {}", page, n - 1, labels.join(", ")),
         })
     }
+    /// Render only the region from `min` to `max` of every page.
+    pub fn crop(&mut self, min: PVec, max: PVec) {
+        for page in &mut self.pages {
+            page.crop = Some(Aabb::new(min, max));
+        }
+    }
     /// Pages to publish with their original indices: all of them, or only
     /// those listed in `only`.
     pub fn selected_pages<'a>(&'a self, only: Option<&'a [usize]>) -> impl Iterator<Item = (usize, &'a Page)> + 'a {
@@ -113,6 +119,10 @@ pub struct Page {
     /// strokes.
     #[rhai_type(skip)]
     pub(super) size: Option<PVec>,
+    /// The part of the page to render, if not all of it (journalbuild's
+    /// `--crop`).
+    #[rhai_type(skip)]
+    pub(super) crop: Option<Aabb>,
 }
 
 impl Default for Page {
@@ -123,6 +133,7 @@ impl Default for Page {
             svg_style: Some(SvgStyle::DEFAULT),
             margin: None,
             size: None,
+            crop: None,
         }
     }
 }
@@ -168,6 +179,12 @@ impl Page {
                 Some(size) => rendered.set_frame(Some(Frame::whole(Aabb::new(PVec::ZERO, size)))),
                 None => rendered.pad(self.margin_for(canvas)),
             }
+        }
+        if let Some(crop) = self.crop {
+            if !rendered.has_strokes() {
+                return None;
+            }
+            rendered.set_frame(Some(Frame::whole(crop)));
         }
         Some(rendered)
     }
@@ -372,6 +389,7 @@ impl Page {
                     margin: self.margin,
                     // Each tile is framed to its part of the page.
                     size: None,
+                    crop: None,
                 };
                 for (i, canvas) in &seeded {
                     let mut part = canvas.clone();

@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, signal, untracked } from '@angular/core';
 import {
-  BLANK_ENTRY, MANIFEST_VERSION, VALID_NAME, blankJournal, checkEntries, checkManifest, editsPath, entryPath, journalHash, kindOf, snakeCase, splitPath,
+  BLANK_ENTRY, MANIFEST, MANIFEST_VERSION, VALID_NAME, blankJournal, checkEntries, checkManifest, editsPath, entryPath, journalHash, kindOf, manifestText, snakeCase, splitPath,
   type JournalData, type Manifest,
 } from '../journal/journal-files';
 import { withLinked } from '../journal/linked-content';
@@ -47,7 +47,10 @@ export class JournalStore {
   /** Its files besides the entries (and their edits, which go with each run), with its linked content in front of its own, which every script runs with: changes only when they do. */
   readonly resources = computed(() => {
     const files = this.files();
-    const own = Object.fromEntries(Object.entries(files).filter(([path]) => kindOf(path) !== 'entries' && kindOf(path) !== 'edits'));
+    const own = Object.fromEntries(Object.entries(files).filter(([path]) => kindOf(path) !== 'entries' && kindOf(path) !== 'edits' && kindOf(path) !== 'checks'));
+    // The manifest goes too when it has a palette, for scripts' palette(name).
+    const palette = this.manifest().palette;
+    if (palette && Object.keys(palette).length) own[MANIFEST] = manifestText(this.manifest());
     return withLinked(own, this.linked());
   }, { equal: sameFiles });
   /** Entry files the manifest doesn't list. */

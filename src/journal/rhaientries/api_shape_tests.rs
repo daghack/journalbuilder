@@ -108,7 +108,7 @@ fn text_calls_take_a_style_a_type_and_a_paragraph() {
 }
 
 #[test]
-fn color_jitter_draws_from_the_generator_only_when_on() {
+fn strokes_draw_on_their_canvas_stream() {
     let next = |jitter: f64| -> f64 {
         engine().engine.eval::<f64>(&format!(r#"
             seed(5);
@@ -118,9 +118,36 @@ fn color_jitter_draws_from_the_generator_only_when_on() {
         "#, jitter)).unwrap()
     };
     let plain = engine().engine.eval::<f64>("seed(5); random_range(0.0, 1.0)").unwrap();
-    assert_eq!(next(0.0), next(0.0));
-    assert_ne!(next(0.0), next(0.1), "a jittered colour draws its seed");
-    assert_ne!(next(0.0), plain, "passes draw from the generator as before");
+    // Passes and a jittered colour's seed draw on the canvas's own stream,
+    // and leave the journal's generator as it was.
+    assert_eq!(next(0.0), plain);
+    assert_eq!(next(0.1), plain);
+    // A canvas is drawn the same whatever's drawn on another; only making
+    // a canvas before it, or seed, moves it on.
+    let second = |strokes: usize, before: &str| -> String {
+        engine().engine.eval::<String>(&format!(r#"
+            seed(5);
+            let style = new_style(new_brush_style("navy", "Ink Pen", 1.2), new_handwriting_style(#{{ passes: 3, pass_end_jitter: 4.0 }}));
+            let first = new_canvas();
+            for i in 0..{} {{ first.add(new_line(vec2(0, i), vec2(50, i)), style); }}
+            {}
+            let second = new_canvas().add(new_line(vec2(0, 0), vec2(50, 0)), style);
+            `${{second.bounds()}}`
+        "#, strokes, before)).unwrap()
+    };
+    assert_eq!(second(0, ""), second(5, ""));
+    assert_eq!(second(0, ""), second(0, "random(); first.add(new_line(vec2(0, 0), vec2(9, 9)).hatch(2.0), style);"));
+    assert_ne!(second(0, ""), second(0, "new_canvas();"));
+    assert_eq!(second(0, ""), second(0, "seed(5); new_canvas();"));
+    // A copy draws differently from what it's copied from.
+    assert!(eval_bool(r#"
+        let style = new_style(new_brush_style("navy", "Ink Pen", 1.2), new_handwriting_style(#{ passes: 3, pass_end_jitter: 4.0 }));
+        let a = new_canvas();
+        let b = a.copy();
+        let c = a.translated(vec2(0, 0));
+        for x in [a, b, c] { x.add(new_line(vec2(0, 0), vec2(50, 0)), style); }
+        `${a.bounds()}` != `${b.bounds()}` && `${a.bounds()}` != `${c.bounds()}` && `${b.bounds()}` != `${c.bounds()}`
+    "#));
     assert!(engine().engine.eval::<f64>(r#"new_brush_style("navy", "Ink Pen", 1.2, #{ color_jitter: 0.05 }).color_jitter"#).unwrap() == 0.05);
     assert!(engine().engine.eval::<f64>(r#"let s = default_style(); s.color_jitter = 0.2; s.color_jitter"#).unwrap() == 0.2);
     assert!(engine().engine.eval::<rhai::Dynamic>(r#"new_brush_style("navy", "Ink Pen", 1.2, #{ color_jitter: 1.5 })"#).is_err());

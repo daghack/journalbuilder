@@ -39,14 +39,13 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use parry2d::math::Vec2 as PVec;
-use rand::rngs::StdRng;
 use rhai::{Array, Dynamic, Engine, Map, NativeCallContext};
 use serde::Serialize;
 
 use super::canvas::{CanvasData, Fit, Stroke};
 use super::edits::{Applied, SymbolicEdit};
 use super::markdown::FlowText;
-use super::random::SharedRng;
+use super::random::{Generator, SharedRng};
 use super::symbol_sets::{symbols_of, SymbolSet, SymbolSetLibrary, SymbolText};
 use super::{Canvas, RhaiResult};
 
@@ -68,8 +67,9 @@ pub struct Held {
     id: Rc<str>,
     text: SymbolText,
     recipe: Recipe,
-    /// The generator as it stood before it was first drawn.
-    start: StdRng,
+    /// The generator as it stood before it was first drawn, so drawn
+    /// again it gives the same stream.
+    start: Generator,
     rng: SharedRng,
     /// What's been done to its strokes since they were drawn, to do again
     /// after drawing again.
@@ -363,7 +363,7 @@ pub(super) fn register(engine: &mut Engine, library: Rc<SymbolSetLibrary>) {
             s.canvas.borrow_mut().name = Some(super::check_name("canvas.name", name)?);
             Ok(())
         });
-    engine.register_fn("copy", |s: &mut Symbolic| Symbolic { canvas: s.canvas.copy() });
+    engine.register_fn("copy", |s: &mut Symbolic| Symbolic { canvas: super::canvas::copied(&mut s.canvas) });
     // Every canvas function, on the symbolic's canvas.
     for name in ["add", "translate_by", "scale_by", "size_to", "rotate_around", "scatter_notes", "bounds", "commit_to_editor"] {
         engine.register_fn(name, move |ctx: NativeCallContext, s: &mut Symbolic| delegate(&ctx, name, s, vec![]));

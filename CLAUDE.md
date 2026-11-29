@@ -18,8 +18,22 @@ applied at the call; the web editor writes it and drops edits for
 names no longer committed. `journal.json`'s `linked_content` names content
 kept outside the journal (folders and files on disk), read when asked for
 and in front of the journal's own. Anything any journal might use goes in the library; what only one
-journal uses goes in that journal. `journalbuild NAME [--entry E]`
+journal uses goes in that journal. In the library's `lib/` files, a variable a
+closure captures starts with an underscore (`_seed`): rhai reads a
+captured variable named like a script function as the function, and a
+library closure runs beside whatever functions the journal defines. `journalbuild NAME [--entry E]`
 renders into `NAME_output/ENTRY/`.
+
+Journals Claude makes go in `journals/claude_generated`, an entry each,
+kept apart from the user's own journals. What its entries share goes in
+its own `lib/`, `chains/`, `content/` and so on. An entry of several parts
+gives each a section that starts from a `seed(n)` of its own, so the parts
+before it don't move its ink. Its constants and any functions that clash
+take the part's name as a prefix (`ROAD_INK`, `angel_limb`); files that
+clash take the entry's (`lib/moonwater_story.rhai`).
+`tests/svg_renders.rs` checks every page of it, not only page 0. Don't
+name a `lib/` function like a method scripts call (`text`): rhai can call
+it in place of the method in an entry that imports the file.
 
 ## Keep the showcase up to date
 

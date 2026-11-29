@@ -37,6 +37,10 @@ describe('a journal', () => {
     expect(checkManifest({ version: 1, title: 'T', entries: ['a'], linked_content: [] })).toEqual({ version: 1, title: 'T', entries: ['a'] });
     expect(() => checkManifest({ version: 1, title: 'T', entries: ['a'], linked_content: [''] })).toThrow('should list paths');
     expect(() => checkManifest({ version: 1, title: 'T', entries: ['a'], linked_content: ['x', 'x'] })).toThrow("lists 'x' twice");
+    expect(checkManifest({ version: 1, title: 'T', entries: ['a'], palette: { teal: '#2f6f6a' } }).palette).toEqual({ teal: '#2f6f6a' });
+    expect(manifestText({ version: 1, title: 'T', entries: ['a'], palette: { teal: '#2f6f6a' } })).toContain('"palette": {\n    "teal": "#2f6f6a"\n  }');
+    expect(() => checkManifest({ version: 1, title: 'T', entries: ['a'], palette: { 'a b': 'red' } })).toThrow("isn't a name");
+    expect(() => checkManifest({ version: 1, title: 'T', entries: ['a'], palette: { teal: 3 } })).toThrow('should be a colour');
   });
 
   it('writes its manifest as journalbuild reads it', () => {

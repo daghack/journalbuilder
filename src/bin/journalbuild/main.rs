@@ -42,7 +42,8 @@ const DEFAULT_SUPERSAMPLE: f32 = 3.0;
 
 const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[,N...]]
                     [--svg] [--scale S] [--supersample K] [--strict-glyphs]
-                    [--parchment] [--pdf] [--stitch N]
+                    [--parchment] [--pdf] [--stitch N] [--crop X,Y,W,H]
+                    [--sheet COLS] [--run FILE.rhai]
                     [--journals-dir DIR] [--library DIR] [--output-dir DIR]
        journalbuild --check-locks [<journal>] [--journals-dir DIR] [--library DIR]
        journalbuild --check-gpu
@@ -88,6 +89,16 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       it goes with, on parchment, or without, on nothing).
                       With --pdf, the PDF's pages are the stitches instead
                       (a page left alone at the end is a page of its own).
+  --crop X,Y,W,H      Render only that region of each page, in canvas units
+                      (x and y its top-left corner): to look closely at
+                      part of a page, quickly.
+  --sheet COLS        Render the pages as one contact sheet instead,
+                      sheet.png in each entry's directory, COLS pages
+                      across, in order (with --svg, from the SVG renders).
+  --run FILE.rhai     Run a script with the journal's resources instead of
+                      its entries, as an entry is run, and render the pages
+                      it adds, if any, into FILE's name in the output
+                      directory: for trying things out.
   --strict-glyphs     Fail an entry before rendering it if any of its characters
                       had no glyph (by default they're drawn as X and listed
                       as a warning).
@@ -112,7 +123,10 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       --page); other files are kept.
   --check-locks       Run every lock file's examples, and every chain
                       file's, through lock and unlock, instead of building
-                      a journal: the library's, or a journal's own.
+                      a journal: the library's, or a journal's own, and
+                      then the journal's checks (checks/NAME.rhai: scripts
+                      that test its puzzles, passing if they run without
+                      an error, so assert() what should hold).
   --check-gpu         Check that Darkly can render (there's a GPU wgpu can
                       use), instead of building a journal; fails if not.
                       Without one, --svg renders still work, and cargo
@@ -134,6 +148,9 @@ struct Args {
     parchment: bool,
     pdf: bool,
     stitch: Option<usize>,
+    crop: Option<[f32; 4]>,
+    sheet: Option<usize>,
+    run: Option<String>,
 }
 
 /// A comma-separated list, `what` naming it in errors.
@@ -164,6 +181,9 @@ fn parse_args() -> Result<Args, String> {
     let mut output_dir = None;
     let mut parchment = false;
     let mut stitch = None;
+    let mut crop = None;
+    let mut sheet = None;
+    let mut run = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -187,6 +207,23 @@ fn parse_args() -> Result<Args, String> {
                 let value = args.next().ok_or("--stitch needs how many pages to a stitch, e.g. --stitch 6")?;
                 stitch = Some(value.parse::<usize>().ok().filter(|n| *n >= 1)
                     .ok_or_else(|| format!("--stitch needs a whole number of at least 1, got '{}'", value))?);
+            }
+            "--crop" => {
+                let value = args.next().ok_or("--crop needs a region, e.g. --crop 100,200,400,300")?;
+                let numbers: Vec<f32> = value.split(',').map(|n| n.trim().parse::<f32>()).collect::<Result<_, _>>()
+                    .map_err(|_| format!("--crop needs X,Y,W,H, four numbers, got '{}'", value))?;
+                match numbers[..] {
+                    [x, y, w, h] if w > 0.0 && h > 0.0 && [x, y, w, h].iter().all(|n| n.is_finite()) => crop = Some([x, y, w, h]),
+                    _ => return Err(format!("--crop needs X,Y,W,H, four numbers, the width and height above 0, got '{}'", value)),
+                }
+            }
+            "--sheet" => {
+                let value = args.next().ok_or("--sheet needs how many pages across, e.g. --sheet 4")?;
+                sheet = Some(value.parse::<usize>().ok().filter(|n| *n >= 1)
+                    .ok_or_else(|| format!("--sheet needs a whole number of at least 1, got '{}'", value))?);
+            }
+            "--run" => {
+                run = Some(args.next().ok_or("--run needs a script, e.g. --run try.rhai")?);
             }
             "--journals-dir" => {
                 journals_dirs = vec![args.next().ok_or("--journals-dir needs a directory")?];
@@ -219,11 +256,20 @@ fn parse_args() -> Result<Args, String> {
     if check_locks && (entries.is_some() || pages.is_some()) {
         return Err("--check-locks checks lock and chain files, so it takes no --entry or --page".to_string());
     }
+    if check_locks && (run.is_some() || crop.is_some() || sheet.is_some()) {
+        return Err("--check-locks checks lock and chain files, so it takes no --run, --crop or --sheet".to_string());
+    }
+    if run.is_some() && entries.is_some() {
+        return Err("--run runs a script instead of the journal's entries, so it takes no --entry".to_string());
+    }
+    if sheet.is_some() && (pdf || stitch.is_some()) {
+        return Err("--sheet makes one image of the pages, so it takes no --pdf or --stitch".to_string());
+    }
     if svg && (parchment || pdf || stitch.is_some() || supersample.is_some()) {
         return Err("--svg renders without Darkly, so it takes no --parchment, --pdf, --stitch or --supersample".to_string());
     }
     let supersample = supersample.unwrap_or(DEFAULT_SUPERSAMPLE);
-    Ok(Args { strict_glyphs, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, output_dir, parchment, pdf, stitch })
+    Ok(Args { strict_glyphs, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, output_dir, parchment, pdf, stitch, crop, sheet, run })
 }
 
 fn main() {
@@ -277,6 +323,10 @@ fn run(args: &Args) -> Result<(), String> {
         eprintln!("note: {}'s {} stands in for the library's", journal_name, path);
     }
     let entries = match &args.entries {
+        _ if args.run.is_some() => {
+            let path = std::path::Path::new(args.run.as_deref().unwrap_or_default());
+            vec![path.file_stem().map(|s| s.to_string_lossy().into_owned()).ok_or_else(|| format!("--run {}: not a script's path", path.display()))?]
+        }
         None => journal.manifest.entries.clone(),
         Some(entries) => {
             for entry in entries {
@@ -349,7 +399,10 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
     // not code.
     let mut engine = journal.engine(library.clone())?;
     let symd = engine.glyphsets().clone();
-    let entry_path = journal.entry_path(entry_name).display().to_string();
+    let entry_path = match &args.run {
+        Some(script) => script.clone(),
+        None => journal.entry_path(entry_name).display().to_string(),
+    };
     // A spinner while the script runs, which can take a while.
     let running = Rc::new(RefCell::new(Progress::new(&format!("Running {}", entry_name), 0)));
     let spinner = running.clone();
@@ -358,11 +411,27 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
             spinner.borrow_mut().tick("");
         }
     });
-    let entry = journal.build_entry(&mut engine, entry_name);
+    let entry = match &args.run {
+        Some(script) => {
+            let source = std::fs::read_to_string(script).map_err(|e| format!("couldn't read {}: {}", script, e))?;
+            engine.build_entry(&source).map_err(|err| match err.line {
+                Some(line) => format!("{}:{}: {}", script, line, err.message),
+                None => format!("{}: {}", script, err.message),
+            })
+        }
+        None => journal.build_entry(&mut engine, entry_name),
+    };
     running.borrow_mut().finish();
-    let entry = entry?;
+    let mut entry = entry?;
+    if let Some([x, y, w, h]) = args.crop {
+        entry.crop(parry2d::math::Vec2::new(x, y), parry2d::math::Vec2::new(x + w, y + h));
+    }
     check_missing_glyphs(&symd, args.strict_glyphs)?;
     if entry.page_count() == 0 {
+        if args.run.is_some() {
+            println!("ok   {} ran, and added no pages", entry_path);
+            return Ok(0);
+        }
         return Err(format!("{} produced no pages; add them with journal_entry.add(page)", entry_path));
     }
     let empty = entry.empty_canvases();
@@ -388,6 +457,20 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
         prepare_output_dir(output_dir)?;
     }
     let only = pages.as_deref();
+    if let Some(columns) = args.sheet {
+        let images: Vec<image::RgbaImage> = entry.selected_pages(only).filter_map(|(i, page)| match renderer {
+            Renderer::Svg => publish::page_svg_image(page, i, args.scale),
+            Renderer::Darkly(engine) => {
+                let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment };
+                publish::page_image(page, &page.label(i), engine, &render)
+            }
+        }).collect();
+        let gap = (24.0 * args.scale).round() as u32;
+        let path = format!("{}/sheet.png", output_dir);
+        std::fs::write(&path, publish::png_bytes(&publish::sheet(&images, columns, gap))?).map_err(|e| format!("couldn't write {}: {}", path, e))?;
+        println!("Wrote {}", path);
+        return Ok(images.len());
+    }
     match renderer {
         Renderer::Svg => publish::svgs(&entry, output_dir, args.scale, only)?,
         Renderer::Darkly(engine) => {
@@ -451,8 +534,23 @@ fn check_locks(args: &Args) -> Result<(), String> {
             }
         }
     }
+    // The journal's checks, each in an engine of its own.
+    let mut checks = 0;
+    if let Some(name) = &args.journal {
+        let journal = open_journal(name, &args.journals_dirs)?;
+        for check in journal.checks()? {
+            checks += 1;
+            match journal.run_check(Resources::dir(&args.library_dir), &check) {
+                Ok(()) => println!("ok   {:<24} check", check),
+                Err(err) => {
+                    failures += 1;
+                    println!("FAIL {:<24} {}", check, err);
+                }
+            }
+        }
+    }
     if failures > 0 {
-        return Err(format!("{} of {} lock type(s) and chain(s) failed their examples", failures, results.len() + chains.len()));
+        return Err(format!("{} of {} lock type(s), chain(s) and check(s) failed", failures, results.len() + chains.len() + checks));
     }
     Ok(())
 }

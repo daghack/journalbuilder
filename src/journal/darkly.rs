@@ -436,7 +436,7 @@ impl Pen<'_> {
         let brush = style.brush.as_ref()
             .expect("Darkly strokes need a brush (rhai stroke styles always have one)");
         if self.loaded.as_ref().is_none_or(|loaded| !Arc::ptr_eq(loaded, &brush.graph) && **loaded != *brush.graph) {
-            self.engine.set_brush_graph(brush.graph.graph())
+            self.engine.set_brush_graph(&brush.graph.graph_at(self.brush_scale))
                 .unwrap_or_else(|e| panic!("Failed to load brush '{}': {}", brush.name(), e));
             self.loaded = Some(brush.graph.clone());
             self.loaded_size = None;

@@ -82,7 +82,23 @@
 //             lib/engraving, lib/gothic and lib/leaves; a leaf aged,
 //             folded and walled, ribbons of writing, rings, offset
 //             curves and construction lines; paths joined from a list
-//             and shapes shaded on their shadow side
+//             and shapes shaded on their shadow side; the library's
+//             engraver's brushes (Hatcher, Cross-Hatcher, Stipple,
+//             Rastrum, Stitch, Bubbles) and its night ones, on two pages
+//             (Glow, Ripples, Moon Road; Starfield, Prism, Sparks); the
+//             sky and water kit, lib/sky, and chance::between; path
+//             tools (booleans, offsets, facing, length and point_at,
+//             points, warp, moved copies, append of a list); curves
+//             and tubes, hatching and scattering by a function;
+//             canvases drawn over (covers) and kept bare, bent and
+//             copied; Morse along a path; and the small helpers (map,
+//             filter and reduce on ranges, to_int, replaced, letters,
+//             changed, vec * vec, palette, brush inputs); and the
+//             brushes that know which way a stroke runs and throw
+//             marks across it (Rim Light, Scatter); and regions: a
+//             canvas laid over others by the shape it covers, contains
+//             and distance_to, points scattered through a region and
+//             kept out of a shape, and the streams canvases draw on
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -214,7 +230,9 @@ fn bind(section, canvas) {
 const LIBRARY_BRUSHES = ["Iron Gall Quill", "Crowquill", "Dry Reed", "Feathered Ink", "Faded Ink", "Sepia Wash", "Gilt", "Scorch", "Guilloche", "Star Trail", "Thornline", "Enchanted Ink", "Twisted Cord",
 	"Driving Rain", "Levin", "Baleful Star", "Witch Oil", "Sanguine", "Veinwork", "Knell", "Keybone", "Harrow", "Glossolalia",
 	"Flying White", "Rend", "Strands", "Horrid",
-	"Mezzotint", "Fraktur", "Shroud", "Cinder", "Drypoint", "Balefire"];
+	"Mezzotint", "Fraktur", "Shroud", "Cinder", "Drypoint", "Balefire",
+	"Hatcher", "Cross-Hatcher", "Rastrum", "Stitch", "Bubbles", "Stipple", "Glow", "Ripples", "Moon Road", "Starfield", "Prism", "Sparks",
+	"Rim Light", "Scatter"];
 //
 // A style is what strokes are drawn in: a brush style (the ink: a colour,
 // a Darkly brush, how wide its marks are and how it presses) and a
@@ -939,9 +957,9 @@ art.add(caption("art::bramble_along a maze", TOP));
 // Scaled to fit half the page, from its bounds.
 let maze_lines = new_maze(4, 3, #{ seed: 5 }).path();
 maze_lines.scale_by(vec2(780, 780) / maze_lines.bounds().width);
-art.add(art::bramble_along(maze_lines.copy().translate_by(vec2(LEFT + 110, TOP + 90)), 50, #{ seed: 2 }), BRAMBLE);
+art.add(art::bramble_along(maze_lines.translated(vec2(LEFT + 110, TOP + 90)), 50, #{ seed: 2 }), BRAMBLE);
 art.add(caption("art::snake_along the same maze", 860));
-art.add(art::snake_along(maze_lines.copy().translate_by(vec2(LEFT + 110, 940)), 40, #{ seed: 2 }), LINE);
+art.add(art::snake_along(maze_lines.translated(vec2(LEFT + 110, 940)), 40, #{ seed: 2 }), LINE);
 book.bind("art", art);
 
 // Eyes as sketched in a journal: art::eye(center, length, #{ gaze_angle,
@@ -1144,17 +1162,17 @@ book.bind("art", art);
 
 // ---- generators: scattered points, trees, digits ----
 
-// distribute_points_2/3/4(kind, count, [[low, high], ...]) scatters count
-// points through a box, giving vec2s, vec3s or vec4s; the random kinds
-// draw from seed(). Each panel is the same box and count.
+// distribute_points(kind, count, region) scatters count points through a
+// region, a closed path, giving vec2s, or with #{ extra } vec3s or vec4s;
+// the random kinds draw from seed(). Each panel is the same box and count.
 let gen = sheet("generators");
-gen.add(caption("distribute_points(kind, 120, [[low, high], [low, high]])", TOP));
+gen.add(caption("distribute_points(kind, 120, region), a box here", TOP));
 seed(8);
 for (kind, i) in ["uniform_random", "poisson_disk", "jittered_grid", "grid", "halton", "golden"] {
 	let x0 = LEFT + (i % 3) * 345;
 	let y0 = TOP + 60 + (i / 3) * 320;
 	gen.add(new_rectangle(vec2(x0 + 150, y0 + 115), 310, 240), new_style(new_brush_style(RED, "Ink Pen", 1, #{ min_pressure: 0.2, max_pressure: 0.4 }), new_handwriting_style()));
-	for p in distribute_points(kind, 120, [[x0 + 5, x0 + 295], [y0 + 5, y0 + 225]]) {
+	for p in distribute_points(kind, 120, new_rectangle(vec2(x0 + 150, y0 + 115), 290, 220)) {
 		gen.add(new_circle(p, 3), LINE);
 	}
 	gen.add(write(kind, x0, y0 + 265, 22));
@@ -1165,13 +1183,13 @@ for (kind, i) in ["uniform_random", "poisson_disk", "jittered_grid", "grid", "ha
 // smaller and fainter the deeper they are, and a vec4's colour.
 let y = TOP + 720;
 gen.add(caption("vec3(x, y, z), vec4(x, y, z, w), vec3(v2, z), vec4(v3, w); .z, .w, xy(), xyz(), cross", y));
-for p in distribute_points("poisson_disk", 140, [[LEFT, LEFT + 460], [y + 50, y + 330], [0, 1]]) {
+for p in distribute_points("poisson_disk", 140, new_rectangle(vec2(LEFT + 230, y + 190), 460, 280), #{ extra: [[0, 1]] }) {
 	gen.add(new_circle(p.xy(), 2 + 6 * (1 - p.z)), if p.z < 0.5 { LINE } else { pen(BLUE) });
 }
 let up = vec3(1, 0, 0).cross(vec3(0, 1, 0));
 let lifted = vec4(vec3(vec2(0.1, 0.2), up.z), 0.5);
 assert(up == vec3(0, 0, 1) && lifted.xyz().z == 1.0 && lifted.w == 0.5 && vec4(1, 2, 3, 4).length() == 30.0.sqrt(), "vec3 and vec4 should measure");
-for c in distribute_points("halton", 40, [[LEFT + 560, RIGHT - 20], [y + 50, y + 330], [0, 255], [0.3, 1]]) {
+for c in distribute_points("halton", 40, new_rectangle(vec2((LEFT + 540 + RIGHT) / 2.0, y + 190), RIGHT - LEFT - 580, 280), #{ extra: [[0, 255], [0.3, 1]] }) {
 	let colour = `rgba(${(c.z).to_int()}, 40, ${(255 - c.z).to_int()}, ${c.w})`;
 	gen.add(new_circle(c.xy(), 12), pen(colour));
 }
@@ -1185,7 +1203,7 @@ book.bind("generators", gen);
 let gen = sheet("generators");
 gen.add(caption("points.spanning_tree(#{ algorithm, root: nearest(points, the middle) }), drawn as new_edges(points, pairs)", TOP));
 seed(3);
-let points = distribute_points("poisson_disk", 110, [[0, 290], [0, 220]]);
+let points = distribute_points("poisson_disk", 110, new_rectangle(vec2(145, 110), 290, 220));
 let middle = nearest(points, vec2(145, 110));
 for (algorithm, i) in ["prim", "kruskal", "maximum", "shortest_path", "breadth_first", "depth_first", "random"] {
 	let at = vec2(LEFT + (i % 3) * 345, TOP + 60 + (i / 3) * 300);
@@ -1306,7 +1324,7 @@ text.add(drawing.copy());
 text.add(lines_box.fill(PLAIN.glyphs(LOREM + LOREM)).placed, TEXT);
 let hull_tree = new_avoidance_tree().add_hull(drawing, #{ margin: 8 });
 assert(!hull_tree.is_empty && hull_tree.blocks(b.center), "the hull should cover the drawing's middle");
-let shifted = drawing.copy().translate_by(vec2(520, 0));
+let shifted = drawing.translated(vec2(520, 0));
 text.add(shifted);
 let hull_box = new_textbox(#{ center: b.center + vec2(520, 0), width: 460, height: b.height + 40, type: #{ glyph_scale: 16 }, paragraph: words, avoid: new_avoidance_tree().add_hull(shifted, #{ margin: 8 }) });
 text.add(hull_box.fill(PLAIN.glyphs(LOREM + LOREM)).placed, TEXT);
@@ -1845,7 +1863,7 @@ fn draw_sketch(sketch, styles, corner, w, h) {
 	let place = |p| (p - lo + vec2(sketch.label_size, sketch.label_size)) * f + corner;
 	let c = new_canvas();
 	for name in styles.keys() {
-		c.add(sketch[name].copy().translate_by(vec2(sketch.label_size, sketch.label_size) - lo).scale_by(vec2(f, f)).translate_by(corner), styles[name]);
+		c.add(sketch[name].translated(vec2(sketch.label_size, sketch.label_size) - lo).scale_by(vec2(f, f)).translate_by(corner), styles[name]);
 	}
 	let size = sketch.label_size * f;
 	for label in sketch.labels {
@@ -3061,13 +3079,13 @@ discs.add(subhead("inks and plates", TOP + 820));
 let tools = new_canvas();
 // lib/plates: a ruler, a line ruled twice.
 tools.add(plates::ruler(vec2(LEFT, TOP + 960), vec2(LEFT + 280, TOP + 960), 10, 8.0, 5, 16.0), inks::contour(INK, 1.3));
-plates::double_rule(tools, vec2(LEFT, TOP + 1010), vec2(LEFT + 280, TOP + 1010), 7.0, INK, 1.6);
+tools.add(plates::double_rule(vec2(LEFT, TOP + 1010), vec2(LEFT + 280, TOP + 1010), 7.0, INK, 1.6));
 tools.add(write_in("plates::ruler,", LEFT, TOP + 1108, 22, CAPTION, PLAIN));
 tools.add(write_in("plates::double_rule", LEFT, TOP + 1136, 22, CAPTION, PLAIN));
 // A ring ruled twice, points round it, and words round inside it at a
 // hand's size.
 let ring_at = vec2(LEFT + 490, TOP + 970);
-plates::double_ring(tools, ring_at, 96.0, 7.0, INK, 1.6);
+tools.add(plates::double_ring(ring_at, 96.0, 7.0, INK, 1.6));
 for p in plates::around(ring_at, 108.0, 13) { tools.add(new_circle(p, 3.0), inks::detail(RED, 1.0)); }
 let round = new_circle(ring_at, 74.0).rotate_around(ring_at, -PI() / 2.0);
 let hand = #{ style: TEXT, type: new_type_style(PLAIN, 18) };
@@ -3667,15 +3685,15 @@ drawn.add(subhead("shapes", TOP));
 drawn.add(caption("import \"lib/shapes\" as shapes: arrays from a function (steps, times), curves, arcs, ellipses and whorls", TOP + 50));
 drawn.add(caption("as points, closed shapes wound one way (closed), tubes and slivers, and the arches, lancets and foils of tracery", TOP + 78));
 let y = TOP + 250;
-let limb = shapes::closed(shapes::tube([vec2(LEFT + 10, y + 60), vec2(LEFT + 70, y - 30), vec2(LEFT + 160, y - 70)], [34.0, 22.0, 6.0]));
-engraving::mass(drawn, limb, shapes::sliver([vec2(LEFT + 34, y + 28), vec2(LEFT + 72, y - 20), vec2(LEFT + 124, y - 46)], 5.0), INK, 1.2);
+let limb = new_tube([vec2(LEFT + 10, y + 60), vec2(LEFT + 70, y - 30), vec2(LEFT + 160, y - 70)], [34.0, 22.0, 6.0]);
+drawn.add(engraving::mass(limb, shapes::sliver([vec2(LEFT + 34, y + 28), vec2(LEFT + 72, y - 20), vec2(LEFT + 124, y - 46)], 5.0), INK, 1.2));
 drawn.add(shapes::shape(shapes::foil_points(vec2(LEFT + 320, y), 80.0, 4, 0.35, 0.0)), LINE);
 drawn.add(shapes::shape(shapes::foil_points(vec2(LEFT + 320, y), 40.0, 3, 0.35, 0.0)), CAPTION);
 let foot = vec2(LEFT + 520, y + 80);
 drawn.add(shapes::shape(shapes::lancet_points(foot, 110.0, 100.0, 1.0)), LINE);
 drawn.add(new_polyline(shapes::arch_order(foot + vec2(-55, -100), foot + vec2(55, -100), 1.0, 14.0, 18)), CAPTION);
 drawn.add(new_polyline(shapes::whorl_points(vec2(LEFT + 720, y), 6.0, 80.0, 3.0, 1.0, 0.0)), LINE);
-drawn.add(new_polyline(shapes::steps(40, |j| vec2(LEFT + 850 + j * 4.0, y + 40.0 * (j * 0.3).sin()))), LINE);
+drawn.add(new_polyline((0..=40).map(|j| vec2(LEFT + 850 + j * 4.0, y + 40.0 * (j * 0.3).sin()))), LINE);
 for label in [["tube, sliver", 0], ["foil_points", 250], ["lancet_points,", 450], ["whorl_points", 650], ["steps", 850]] {
 	drawn.add(write_in(label[0], LEFT + label[1], y + 140, 22, CAPTION, PLAIN));
 }
@@ -3686,24 +3704,24 @@ drawn.add(caption("import \"lib/engraving\" as engraving: shapes massed in an in
 drawn.add(caption("black water: level lines laid so close they close up, the moon's road (moon_road) left bare in it", TOP + 548));
 let y = TOP + 720;
 let pool = shapes::closed(shapes::ellipse_points(vec2(LEFT + 190, y), 190.0, 80.0, 80));
-engraving::black_water(drawn, pool, engraving::moon_road(LEFT + 190.0, y - 70.0, y + 70.0, 36.0, 5), INK);
+drawn.add(engraving::black_water(pool, engraving::moon_road(LEFT + 190.0, y - 70.0, y + 70.0, 36.0, 5), INK));
 let rock = shapes::closed(shapes::loop_curve([vec2(LEFT + 430, y + 70), vec2(LEFT + 460, y - 40), vec2(LEFT + 540, y - 80), vec2(LEFT + 620, y - 20), vec2(LEFT + 640, y + 70)], 8));
 let cracks = new_path().append(shapes::sliver([vec2(LEFT + 470, y + 40), vec2(LEFT + 500, y - 10), vec2(LEFT + 550, y - 50)], 6.0))
 	.append(shapes::sliver([vec2(LEFT + 560, y + 50), vec2(LEFT + 590, y), vec2(LEFT + 610, y - 20)], 4.0));
-engraving::mass(drawn, rock, cracks, INK, 1.4);
-engraving::velvet(drawn, shapes::closed(shapes::lancet_points(vec2(LEFT + 780, y + 80), 100.0, 90.0, 1.0)), INK, 3.0);
-engraving::dark(drawn, shapes::closed(shapes::ellipse_points(vec2(LEFT + 940, y), 50.0, 50.0, 40)), RED, 3.0);
+drawn.add(engraving::mass(rock, cracks, INK, 1.4));
+drawn.add(engraving::velvet(shapes::closed(shapes::lancet_points(vec2(LEFT + 780, y + 80), 100.0, 90.0, 1.0)), INK, 3.0));
+drawn.add(engraving::dark(shapes::closed(shapes::ellipse_points(vec2(LEFT + 940, y), 50.0, 50.0, 40)), RED, 3.0));
 for label in [["black_water,", 80], ["mass", 480], ["velvet", 740], ["dark", 910]] {
 	drawn.add(write_in(label[0], LEFT + label[1], y + 140, 22, CAPTION, PLAIN));
 }
 drawn.add(write_in("moon_road", LEFT + 80, y + 168, 22, CAPTION, PLAIN));
 
 drawn.add(subhead("functional helpers", TOP + 960));
-drawn.add(caption("shapes::steps(n, f): f(0) to f(n); shapes::times(n, f): f(0) to f(n - 1), points along a span or round a loop;", TOP + 1010));
+drawn.add(caption("(0..=n).map(f): f(0) to f(n); (0..n).map(f): f(0) to f(n - 1), points along a span or round a loop;", TOP + 1010));
 drawn.add(caption("shapes::polar(a), the unit vec at angle a; shapes::reversed(points), a copy backwards; shapes::behind(path,", TOP + 1038));
 drawn.add(caption("solid), what of a path shows behind a solid; shapes::cell_centre(n, cols, centre, cell), the middle of a grid's cell n", TOP + 1066));
 let y = TOP + 1170;
-let ring = shapes::times(12, |k| vec2(LEFT + 150, y) + shapes::polar(2.0 * PI() * k / 12.0) * 60.0);
+let ring = (0..12).map(|k| vec2(LEFT + 150, y) + shapes::polar(2.0 * PI() * k / 12.0) * 60.0);
 for p in ring { drawn.add(new_circle(p, 6.0), LINE); }
 let solid = shapes::closed(shapes::ellipse_points(vec2(LEFT + 480, y), 50.0, 50.0, 40));
 let rays = new_path();
@@ -3725,13 +3743,13 @@ for (kind, k) in ["round", "gothic", "shoulder", "cross"] {
 	figures.add(shapes::shape(gothic::headstone(foot, 80.0, 150.0, kind, (k - 1.5) * 0.04)), LINE);
 	figures.add(write_in(kind, foot.x - 36, y + 100, 20, CAPTION, PLAIN));
 }
-engraving::mass(figures, gothic::rook(vec2(LEFT + 560, y - 70), 140.0, 0.5, 0.1), new_path(), INK, 1.2);
-engraving::mass(figures, gothic::perched_rook(vec2(LEFT + 560, y + 60), 90.0, 1.0), new_path(), INK, 1.2);
+figures.add(engraving::mass(gothic::rook(vec2(LEFT + 560, y - 70), 140.0, 0.5, 0.1), new_path(), INK, 1.2));
+figures.add(engraving::mass(gothic::perched_rook(vec2(LEFT + 560, y + 60), 90.0, 1.0), new_path(), INK, 1.2));
 figures.add(new_line(vec2(LEFT + 500, y + 60), vec2(LEFT + 640, y + 60)), LINE);
 figures.add(gothic::watcher(vec2(LEFT + 760, y - 20), 26.0, 4, INK));
 let glass = gothic::looking_glass(vec2(LEFT + 930, y - 10), 50.0, 70.0, INK, #{ width: 26.0, crest: false, drop: false });
 figures.add(glass.canvas);
-gothic::glints(figures, glass.glass, vec2(LEFT + 930, y - 10), 45.0, RED);
+figures.add(gothic::glints(glass.glass, vec2(LEFT + 930, y - 10), 45.0, RED));
 for label in [["headstone", 140], ["rook, perched_rook", 480], ["watcher", 720], ["looking_glass, glints", 820]] {
 	figures.add(write_in(label[0], LEFT + label[1], y + 134, 22, CAPTION, PLAIN));
 }
@@ -3739,9 +3757,9 @@ let y = TOP + 660;
 let tree = gothic::bare_tree(vec2(LEFT + 130, y + 100), -PI() / 2.0, 110.0, 16.0, 3, 7);
 let limbs = new_path();
 for l in tree.limbs { limbs.append(shapes::shape(l)); }
-engraving::mass(figures, limbs, new_path(), INK, 1.2);
-for t in tree.twigs { figures.add(new_polyline(shapes::curve(t[0], 4)), LINE); }
-engraving::mass(figures, gothic::reeds(y + 100, LEFT + 300, LEFT + 520, 130.0, 16, 3), new_path(), INK, 1.0);
+figures.add(engraving::mass(limbs, new_path(), INK, 1.2));
+for t in tree.twigs { figures.add(new_curve(t[0]), LINE); }
+figures.add(engraving::mass(gothic::reeds(y + 100, LEFT + 300, LEFT + 520, 130.0, 16, 3), new_path(), INK, 1.0));
 let steel = gothic::sword(vec2(LEFT + 640, y + 20), vec2(RIGHT - 20, y - 60), 22.0, INK);
 let black = gothic::sword(vec2(LEFT + 640, y + 90), vec2(RIGHT - 20, y + 10), 22.0, INK, #{ black: true });
 figures.add(steel.canvas).add(black.canvas);
@@ -3787,10 +3805,10 @@ aged.add(band.canvas);
 let spine = shapes::curve([vec2(LEFT + 540, TOP + 520), vec2(LEFT + 610, TOP + 450), vec2(LEFT + 680, TOP + 540), vec2(LEFT + 750, TOP + 470)], 10);
 aged.add(new_polyline(spine), LINE);
 for d in [-24.0, -12.0, 12.0, 24.0] { aged.add(new_polyline(shapes::offset(spine, d)), CAPTION); }
-engraving::dark(aged, shapes::ring(vec2(LEFT + 820, TOP + 490), 34.0, 50.0), RED, 3.0);
-engraving::dark(aged, shapes::ring(vec2(LEFT + 820, TOP + 490), 0.0, 14.0), INK, 3.0);
+aged.add(engraving::dark(shapes::ring(vec2(LEFT + 820, TOP + 490), 34.0, 50.0), RED, 3.0));
+aged.add(engraving::dark(shapes::ring(vec2(LEFT + 820, TOP + 490), 0.0, 14.0), INK, 3.0));
 let heart = vec2(LEFT + 955, TOP + 490);
-plates::construction(aged, heart, 70, 56, INK, #{ weight: 3.0 });
+aged.add(plates::construction(heart, 70, 56, INK, #{ weight: 3.0 }));
 aged.add(new_circle(heart, 36.0), LINE);
 for label in [["leaf, place, jot, wall", LEFT + 100, TOP + 790], ["ribbon", LEFT + 720, TOP + 330], ["offset", LEFT + 600, TOP + 650], ["ring", LEFT + 800, TOP + 650], ["construction", LEFT + 890, TOP + 650]] {
 	aged.add(write_in(label[0], label[1], label[2], 22, CAPTION, PLAIN));
@@ -3801,7 +3819,7 @@ aged.add(caption("shapes::join(items): one path of a list of paths, as times, st
 aged.add(caption("gap, o): a shape hatched as path.hatch hatches it, its lit side (lit, a vec toward the light) left bare", TOP + 958));
 let y = TOP + 1110;
 let hub = vec2(LEFT + 150, y);
-aged.add(shapes::join(shapes::times(16, |k| new_line(hub + shapes::polar(k * PI() / 8.0) * 30, hub + shapes::polar(k * PI() / 8.0) * (64 + 10 * (k % 2))))), LINE);
+aged.add(shapes::join((0..16).map(|k| new_line(hub + shapes::polar(k * PI() / 8.0) * 30, hub + shapes::polar(k * PI() / 8.0) * (64 + 10 * (k % 2))))), LINE);
 let orb = shapes::closed(shapes::ellipse_points(vec2(LEFT + 450, y), 70.0, 70.0, 60));
 aged.add(orb, LINE).add(engraving::shade(orb, 3.0, #{ angle: [0.8], lit: vec2(-26, -20) }), CAPTION);
 let door = shapes::closed(shapes::lancet_points(vec2(LEFT + 750, y + 80), 110.0, 90.0, 1.0));
@@ -3810,6 +3828,483 @@ for label in [["join, times, polar", LEFT + 60], ["shade, lit from the top left"
 	aged.add(write_in(label[0], label[1], y + 120, 22, CAPTION, PLAIN));
 }
 book.bind("appendix", aged);
+
+// The engraver's brushes: hatching, stipple, staves, stitching and
+// bubbles, laid down by the stroke itself.
+let graver = sheet("pens");
+graver.add(subhead("the engraver's brushes", TOP));
+let pressed = |name, colour, size, lo, hi, profile| new_style(new_brush_style(colour, name, size, #{ min_pressure: lo, max_pressure: hi, pressure_profile: profile }), new_handwriting_style());
+// A brush at 0.2, 0.5 and 1.0, then ramped from 0.05 to 1, labelled.
+let pressures = |c, name, colour, size, y| {
+	let at = [["0.2", 0.2, 0.2, "constant"], ["0.5", 0.5, 0.5, "constant"], ["1.0", 1.0, 1.0, "constant"], ["0.05 to 1", 0.05, 1.0, "ramp"]];
+	for (p, j) in at {
+		let x = LEFT + 20 + 150 * j;
+		c.add(new_line(vec2(x, y), vec2(x + 120, y)), pressed.call(name, colour, size, p[1], p[2], p[3]));
+		c.add(write_in(p[0], x, y + 52, 18, CAPTION, PLAIN));
+	}
+};
+let arc_points = |centre, r, a0, a1| (0..=40).map(|k| centre + shapes::polar(a0 + (a1 - a0) * k / 40.0) * r);
+let y = TOP + 50;
+graver.add(caption("Hatcher: hatching at a fixed slant laid along the stroke, its lines reaching further across the harder it's", y));
+graver.add(caption("pressed; Cross-Hatcher crosses it with a second set where it's pressed hardest: arcs about a ball, tapered", y + 34));
+for (name, i) in ["Hatcher", "Cross-Hatcher"] {
+	pressures.call(graver, name, INK, 10.0, y + 110 + 120 * i);
+	let ball = vec2(RIGHT - 300 + 200 * i, y + 170);
+	graver.add(new_circle(ball, 70.0), LINE);
+	graver.add(new_polyline(arc_points.call(ball, 56.0, 0.2, 2.6)), pressed.call(name, INK, 10.0, 0.25, 1.0, "taper"));
+	graver.add(new_polyline(arc_points.call(ball, 32.0, 0.6, 2.2)), pressed.call(name, INK, 10.0, 0.15, 0.7, "taper"));
+}
+y += 330;
+graver.add(caption("Stipple: dots pinned to the page, which the stroke uncovers, more of them the harder it's pressed, so tone", y));
+graver.add(caption("builds where strokes go over one another: a ball shaded in arcs, darkest on its shadow side", y + 34));
+pressures.call(graver, "Stipple", INK, 9.0, y + 110);
+let ball = vec2(RIGHT - 200, y + 150);
+graver.add(new_circle(ball, 70.0), LINE);
+for (r, i) in [60.0, 46.0, 32.0, 18.0] {
+	graver.add(new_polyline(arc_points.call(ball, r, 0.1 + 0.15 * i, 2.4 - 0.25 * i)), pressed.call("Stipple", INK, 9.0, 0.3, 1.0 - 0.15 * i, "taper"));
+}
+y += 250;
+graver.add(caption("Rastrum: five even lines down the stroke, a music staff's pen, heavier when pressed: staves round a jar", y));
+pressures.call(graver, "Rastrum", INK, 6.0, y + 80);
+let jar = vec2(RIGHT - 200, y + 60);
+for k in 0..4 {
+	let ring = (0..=30).map(|n| jar + vec2(-110 + 220 * n / 30.0, 50 * k + 16 * (PI() * n / 30.0).sin()));
+	graver.add(new_polyline(ring), pressed.call("Rastrum", INK, 6.0, 0.2, 0.9, "constant"));
+}
+y += 250;
+graver.add(caption("Stitch: dots pressed lightly and dashes pressed hard, a seam's thread: a patch sewn on", y));
+pressures.call(graver, "Stitch", RED, 3.0, y + 80);
+graver.add(new_rectangle(vec2(RIGHT - 200, y + 110), 300, 120).offset(-14), pressed.call("Stitch", RED, 3.0, 0.65, 0.65, "constant"));
+graver.add(new_rectangle(vec2(RIGHT - 200, y + 110), 300, 120), CAPTION);
+y += 230;
+graver.add(caption("Bubbles: rings of every size, some broken, along the stroke: three strokes ramped as they rise", y));
+pressures.call(graver, "Bubbles", INK, 6.0, y + 80);
+for k in 0..3 {
+	let rise = (0..=20).map(|n| vec2(RIGHT - 260 + 60 * k + 12 * (n * 0.6 + k).sin(), y + 160 - 5.5 * n));
+	graver.add(new_polyline(rise), pressed.call("Bubbles", INK, 8.0, 0.3, 1.0, "ramp"));
+}
+book.bind("appendix", graver);
+
+// The night brushes: light, water and stars, on a dark ground.
+let LIGHT = "#d9b25a";
+let LABEL = new_style(new_brush_style(LIGHT, "Ink Pen", 1.2), new_handwriting_style());
+let label = |c, text, x, y| c.add(write_in(text, x, y, 22, LABEL, PLAIN));
+// A sheet with a near-black ground below its heading.
+let dark_sheet = |title, about| {
+	let c = sheet("pens");
+	c.add(subhead(title, TOP));
+	c.add(caption(about, TOP + 50));
+	let top = TOP + 150;
+	let bottom = BOTTOM - 30;
+	c.add(engraving::dark(new_rectangle(vec2(W / 2, (top + bottom) / 2), RIGHT - LEFT, bottom - top), "#15110e", 3.0));
+	c
+};
+let lit_pressures = |c, name, size, y| {
+	let at = [["0.2", 0.2, 0.2, "constant"], ["0.5", 0.5, 0.5, "constant"], ["1.0", 1.0, 1.0, "constant"], ["0.05 to 1", 0.05, 1.0, "ramp"]];
+	for (p, j) in at {
+		let x = LEFT + 40 + 120 * j;
+		c.add(new_line(vec2(x, y), vec2(x + 96, y)), pressed.call(name, LIGHT, size, p[1], p[2], p[3]));
+		c.add(write_in(p[0], x, y + 44, 16, LABEL, PLAIN));
+	}
+};
+let night = dark_sheet.call("the night brushes", "lights for dark grounds, in gold on near-black: at 0.2, 0.5, 1.0 and ramped, then put to use");
+let y = TOP + 220;
+label.call(night, "Glow: soft light that doesn't build up; one stroke round a moon is its halo", LEFT + 30, y);
+lit_pressures.call(night, "Glow", 10.0, y + 70);
+let moon = vec2(RIGHT - 170, y + 130);
+night.add(new_circle(moon, 55.0), pressed.call("Glow", LIGHT, 34.0, 0.85, 0.85, "constant"));
+night.add(new_circle(moon, 55.0), new_style(new_brush_style(LIGHT, "Ink Pen", 1.0), new_handwriting_style()));
+y += 300;
+label.call(night, "Ripples: level glints, so level strokes make rows of broken water lines, nearer as they go", LEFT + 30, y);
+label.call(night, "down; Moon Road: glints laid close and long down the stroke, the moon's road across them", LEFT + 30, y + 30);
+lit_pressures.call(night, "Ripples", 14.0, y + 100);
+lit_pressures.call(night, "Moon Road", 14.0, y + 200);
+let water = vec2(RIGHT - 190, y + 130);
+night.add(new_circle(water, 34.0), pressed.call("Glow", LIGHT, 14.0, 0.6, 0.6, "constant"));
+for k in 0..10 {
+	let row = water.y + 60 + 6 * k + 2.6 * k * k;
+	night.add(new_line(vec2(water.x - 160, row), vec2(water.x + 160, row)), pressed.call("Ripples", LIGHT, 12.0, 0.2 + 0.06 * k, 0.2 + 0.06 * k, "constant"));
+}
+night.add(new_polyline((0..=40).map(|k| vec2(water.x + 5 * (k * 0.35).sin(), water.y + 60 + 7.5 * k))), pressed.call("Moon Road", LIGHT, 26.0, 0.08, 1.0, "ramp"));
+book.bind("appendix", night);
+
+let stars = dark_sheet.call("night brushes, continued", "stars, crystal and sparks, in gold on near-black, at 0.2, 0.5, 1.0 and ramped");
+let y = TOP + 220;
+label.call(stars, "Starfield: stars pinned to the page, which the stroke uncovers, more and brighter the harder", LEFT + 30, y);
+label.call(stars, "it's pressed: a sky laid in three strokes, and the Milky Way across it pressed hard", LEFT + 30, y + 30);
+lit_pressures.call(stars, "Starfield", 12.0, y + 100);
+for row in [y + 80, y + 140, y + 200] {
+	stars.add(new_line(vec2(RIGHT - 400, row), vec2(RIGHT - 80, row + 6)), pressed.call("Starfield", LIGHT, 16.0, 0.45, 0.45, "constant"));
+}
+stars.add(new_line(vec2(RIGHT - 380, y + 220), vec2(RIGHT - 100, y + 70)), pressed.call("Starfield", LIGHT, 20.0, 1.0, 1.0, "constant"));
+y += 330;
+label.call(stars, "Prism: a lit hairline whose colour turns with the way the edge runs: a crystal's facets", LEFT + 30, y);
+lit_pressures.call(stars, "Prism", 7.0, y + 70);
+let shard = [vec2(RIGHT - 220, y + 260), vec2(RIGHT - 270, y + 110), vec2(RIGHT - 190, y + 50), vec2(RIGHT - 100, y + 90), vec2(RIGHT - 80, y + 250)];
+stars.add(shapes::closed(shard), pressed.call("Prism", LIGHT, 9.0, 0.85, 0.85, "constant"));
+stars.add(new_line(shard[2], vec2(RIGHT - 160, y + 255)), pressed.call("Prism", LIGHT, 9.0, 0.5, 0.5, "constant"));
+stars.add(new_line(shard[1], shard[3]), pressed.call("Prism", LIGHT, 9.0, 0.5, 0.5, "constant"));
+y += 330;
+label.call(stars, "Sparks: new specks every dab, across the stroke's width: sparks thrown up from a fire", LEFT + 30, y);
+lit_pressures.call(stars, "Sparks", 12.0, y + 70);
+let fire = vec2(RIGHT - 190, y + 250);
+for (end, i) in [vec2(RIGHT - 260, y + 60), vec2(RIGHT - 190, y + 40), vec2(RIGHT - 110, y + 70)] {
+	let path = (0..=24).map(|k| fire + (end - fire) * (k / 24.0) + vec2(18 * (k * 0.2 + i).sin() * k / 24.0, 0));
+	stars.add(new_polyline(path), pressed.call("Sparks", LIGHT, 14.0, 0.3, 1.0, "taper"));
+}
+book.bind("appendix", stars);
+
+// The sky and water kit, lib/sky: one night, every call of it.
+import "lib/sky" as sky;
+import "lib/chance" as chance;
+let nocturne = sheet("files");
+nocturne.add(subhead("sky and water", TOP));
+nocturne.add(caption("lib/sky gives what it draws: sky::wash and sky::velvet (darks), sky::halo and sky::glow (light), sky::stars", TOP + 50));
+nocturne.add(caption("(sky::star each, thinned by a density function), sky::ripples, sky::reflection, sky::moon_road", TOP + 84));
+let x0 = LEFT;
+let x1 = RIGHT;
+let top = TOP + 140;
+let horizon = top + 470;
+let bottom = top + 860;
+let scene = new_rectangle(vec2(W / 2, (top + bottom) / 2), x1 - x0, bottom - top);
+nocturne.add(engraving::dark(scene, "#15110e", 3.0));
+let moon = vec2(LEFT + 330, top + 170);
+let disc = new_circle(moon, 56.0);
+// The wash spills about twice its width past its region.
+let air = new_rectangle(vec2(W / 2, (top + horizon) / 2), x1 - x0 - 230, horizon - top - 150);
+nocturne.add(sky::wash(air, "#14264a", #{ holes: new_circle(moon, 120.0) }));
+nocturne.add(sky::halo(moon, 70.0, 160.0, LIGHT, #{ strength: 0.35 }));
+nocturne.add(sky::glow(disc, LIGHT, 30.0));
+nocturne.add(disc, new_style(new_brush_style(LIGHT, "Ink Pen", 1.4), new_handwriting_style()));
+let heavens = new_rectangle(vec2(W / 2, (top + horizon) / 2), x1 - x0 - 40, horizon - top - 40).subtract(new_circle(moon, 150.0));
+nocturne.add(sky::stars(heavens, 110, #{ seed: 5, ink: LIGHT, density: |p| 1.0 - 0.85 * (p.y - top) / (horizon - top) }));
+let tower = shapes::closed([vec2(RIGHT - 300, horizon), vec2(RIGHT - 300, horizon - 240), vec2(RIGHT - 260, horizon - 330), vec2(RIGHT - 220, horizon - 240), vec2(RIGHT - 220, horizon)]);
+nocturne.add(sky::velvet(tower, "#05070a"));
+let water = new_rectangle(vec2(W / 2, (horizon + bottom) / 2), x1 - x0 - 40, bottom - horizon - 20);
+let road = sky::moon_road(moon.x, horizon + 8, bottom - 20, 46.0, #{ seed: 2 });
+let mirrored = sky::reflection(tower, horizon, #{ cut: 0 });
+nocturne.add(sky::ripples(water, horizon, #{ ink: LIGHT, seed: 3, holes: road.copy().append(mirrored) }));
+nocturne.add(road, new_style(new_brush_style(LIGHT, "Ink Pen", 1.0), new_handwriting_style()));
+nocturne.add(sky::reflection(tower, horizon, #{ gap: 9 }), new_style(new_brush_style("#35698a", "Ink Pen", 1.2), new_handwriting_style()));
+nocturne.add(new_line(vec2(x0 + 20, horizon), vec2(x1 - 20, horizon)), new_style(new_brush_style(LIGHT, "Ink Pen", 0.8), new_handwriting_style()));
+for l in [["wash, stars", LEFT + 620, top + 60], ["halo, glow", LEFT + 250, top + 300], ["velvet", RIGHT - 300, horizon - 360], ["ripples, moon_road", LEFT + 40, bottom - 30], ["reflection", RIGHT - 320, horizon + 300]] {
+	label.call(nocturne, l[0], l[1], l[2]);
+}
+
+let y = bottom + 60;
+nocturne.add(caption("chance::between(seed, k, n, lo, hi): a number from lo up to hi, picked by the seed: the same every time", y));
+for k in 0..40 {
+	let tall = chance::between(9, k, 1, 10.0, 90.0);
+	let x = LEFT + 20 + 24 * k;
+	nocturne.add(new_line(vec2(x, y + 150), vec2(x, y + 150 - tall)), LINE);
+}
+book.bind("appendix", nocturne);
+
+// Paths as shapes: booleans and offsets of what they enclose, measuring
+// along them, the parts facing a way, bending them, and moved copies.
+let tag = |c, text, x, y| c.add(write_in(text, x, y, 20, CAPTION, PLAIN));
+let heavy = new_style(new_brush_style(RED, "Ink Pen", 5.0), new_handwriting_style());
+let shapes_page = sheet("appendix");
+shapes_page.add(subhead("path tools", TOP));
+shapes_page.add(caption("a.union(b), a.intersect(b), a.subtract(b): the shapes they enclose,", TOP + 50));
+shapes_page.add(caption("joined, overlapped and cut, in place (#{ fill_rule })", TOP + 84));
+let y = TOP + 200;
+for (op, i) in ["union", "intersect", "subtract"] {
+	let x = LEFT + 150 + i * 330;
+	let a = new_circle(vec2(x - 45, y), 75);
+	let b = new_circle(vec2(x + 45, y), 75);
+	shapes_page.add(a.copy().append(b), CAPTION);
+	let made = if op == "union" { a.union(b) } else if op == "intersect" { a.intersect(b) } else { a.subtract(b) };
+	shapes_page.add(made, LINE).add(made.hatch(6.0, #{ angle: 0.7 }), LINE);
+	tag.call(shapes_page, op, x - 40, y + 110);
+}
+y = TOP + 350;
+shapes_page.add(caption("path.offset(d, #{ join, caps }): grown out, or shrunk in below 0; open, a band", y));
+y += 140;
+for (join, i) in ["round", "miter", "bevel"] {
+	let x = LEFT + 100 + i * 230;
+	let star = new_star(vec2(x, y), 70, 30, 5);
+	shapes_page.add(star, CAPTION).add(star.copy().offset(16.0, #{ join: join }), LINE).add(star.copy().offset(-8.0), LINE);
+	tag.call(shapes_page, `join: ${join}`, x - 60, y + 110);
+}
+for (caps, i) in ["round", "flat"] {
+	let band = new_wave(vec2(LEFT + 720, y - 60 + i * 110), vec2(RIGHT - 30, y - 60 + i * 110), #{ amplitude: 14.0 });
+	shapes_page.add(band.copy(), CAPTION).add(band.offset(12.0, #{ caps: caps }), LINE);
+	tag.call(shapes_page, `caps: ${caps}`, LEFT + 760, y - 15 + i * 110);
+}
+y = TOP + 640;
+shapes_page.add(caption("path.facing(way, #{ spread }): the outline facing that way; path.length(),", y));
+shapes_page.add(caption("path.point_at(d) (#{ position, angle }) and path.points, where its lines end", y + 34));
+y += 180;
+let rock = new_curve([vec2(LEFT + 20, y + 90), vec2(LEFT + 60, y - 30), vec2(LEFT + 170, y - 80), vec2(LEFT + 290, y - 20), vec2(LEFT + 300, y + 90)], #{ closed: true });
+shapes_page.add(rock, LINE).add(rock.facing(vec2(-1, -1), #{ spread: 0.9 }), heavy);
+tag.call(shapes_page, "facing(vec2(-1, -1))", LEFT + 60, y + 115);
+let road = new_curve([vec2(LEFT + 380, y + 80), vec2(LEFT + 460, y - 60), vec2(LEFT + 560, y + 40), vec2(LEFT + 660, y - 70)]);
+shapes_page.add(road, LINE);
+let long = road.length();
+for k in 0..=10 {
+	let at = road.point_at(long * k / 10.0);
+	shapes_page.add(new_line(at.position, at.position + vec2(0, 18).rotated(at.angle)), CAPTION);
+}
+tag.call(shapes_page, `length ${long.to_int()}, a tick every tenth`, LEFT + 380, y + 115);
+let zig = new_polyline((0..8).map(|k| vec2(LEFT + 740 + k * 34, y + if k % 2 == 0 { 60 } else { -40 })));
+shapes_page.add(zig, LINE);
+for p in zig.points { shapes_page.add(new_circle(p, 6), CAPTION); }
+tag.call(shapes_page, "points", LEFT + 820, y + 115);
+y = TOP + 1000;
+shapes_page.add(caption("path.warp(f, #{ step }); path.translated(v), .rotated(p, a), .scaled(v):", y));
+shapes_page.add(caption("copies, the path left as it was; path.append([a, b, c])", y + 34));
+y += 70;
+let grid = new_path();
+for i in 0..=6 {
+	grid.append(new_line(vec2(LEFT + 10, y + i * 30), vec2(LEFT + 290, y + i * 30)));
+	grid.append(new_line(vec2(LEFT + 10 + i * 46, y), vec2(LEFT + 10 + i * 46, y + 180)));
+}
+shapes_page.add(grid.warp(|p| vec2(p.x + 14.0 * (p.y * 0.04).sin(), p.y + 12.0 * (p.x * 0.03).sin())), LINE);
+let leaf = new_star(vec2(LEFT + 420, y + 90), 50, 18, 4);
+shapes_page.add(leaf, LINE);
+for k in 1..4 {
+	shapes_page.add(leaf.translated(vec2(k * 80, 0)).rotated(vec2(LEFT + 420 + k * 80, y + 90), k * 0.3), LINE);
+}
+shapes_page.add(leaf.scaled(vec2(0.5, 0.5)).translated(vec2(LEFT + 740, y + 90) - vec2(LEFT + 420, y + 90) * 0.5), CAPTION);
+let rings = new_path().append([new_circle(vec2(RIGHT - 130, y + 90), 90), new_circle(vec2(RIGHT - 130, y + 90), 60), new_circle(vec2(RIGHT - 130, y + 90), 30)]);
+shapes_page.add(rings, LINE).add(rings.hatch(5.0, #{ angle: 0.5 }), CAPTION);
+book.bind("appendix", shapes_page);
+
+// Curves and tubes, and hatching and scattering by a function of where
+// they are.
+let curves = sheet("appendix");
+curves.add(subhead("curves and tubes", TOP));
+curves.add(caption("new_curve(points, #{ closed }): a smooth curve through the points", TOP + 50));
+y = TOP + 190;
+let through = [vec2(LEFT + 20, y + 60), vec2(LEFT + 120, y - 70), vec2(LEFT + 240, y + 30), vec2(LEFT + 360, y - 50), vec2(LEFT + 480, y + 70)];
+curves.add(new_curve(through), LINE);
+for p in through { curves.add(new_circle(p, 6), CAPTION); }
+let round_pts = (0..6).map(|k| vec2(RIGHT - 230, y) + vec2(80 + 25 * (k % 2), 0).rotated(k * PI() / 3.0));
+curves.add(new_curve(round_pts, #{ closed: true }), LINE);
+for p in round_pts { curves.add(new_circle(p, 6), CAPTION); }
+tag.call(curves, "closed: true", RIGHT - 290, y + 130);
+y = TOP + 330;
+curves.add(caption("new_tube(spine, widths, #{ caps }): a band as wide as a number, an array", y));
+curves.add(caption("(a width at each point) or a function of t, how far along, from 0 to 1", y + 34));
+y += 180;
+let spine = |x| [vec2(x, y + 60), vec2(x + 90, y - 60), vec2(x + 180, y + 30), vec2(x + 290, y - 40)];
+let tubes = [new_tube(spine.call(LEFT + 10), 16), new_tube(spine.call(LEFT + 360), [4, 34, 10, 24]), new_tube(spine.call(LEFT + 700), |t| 3.0 + 30.0 * (t * PI()).sin(), #{ caps: "round" })];
+for (tube, i) in tubes {
+	curves.add(tube, LINE).add(tube.hatch(5.0, #{ angle: 0.8 }), CAPTION);
+}
+tag.call(curves, "16", LEFT + 120, y + 100);
+tag.call(curves, "[4, 34, 10, 24]", LEFT + 420, y + 100);
+tag.call(curves, "fn(t) 3 + 30 sin(t PI), caps: round", LEFT + 700, y + 100);
+y = TOP + 650;
+curves.add(caption("path.hatch(spacing, #{ angle }), either a function of p: lines that follow the", y));
+curves.add(caption("field, starting in the gaps where the spacing shrinks and ending as they crowd", y + 34));
+y += 170;
+let disc = new_circle(vec2(LEFT + 140, y), 100);
+curves.add(disc, LINE).add(disc.hatch(7.0, #{ angle: |p| (p - vec2(LEFT + 140, y)).angle() + PI() / 2.0 }), LINE);
+tag.call(curves, "angle: round its centre", LEFT + 30, y + 130);
+let field = new_rectangle(vec2(LEFT + 500, y), 300, 200);
+curves.add(field, LINE).add(field.hatch(|p| 3.0 + (p.x - LEFT - 350.0) * 0.05, #{ angle: |p| 0.4 * (p.y * 0.04).sin() }), LINE);
+tag.call(curves, "spacing wider to the right", LEFT + 380, y + 130);
+let shield = new_curve([vec2(RIGHT - 280, y - 100), vec2(RIGHT - 20, y - 100), vec2(RIGHT - 40, y + 20), vec2(RIGHT - 150, y + 105), vec2(RIGHT - 260, y + 20)], #{ closed: true });
+curves.add(shield, LINE).add(shield.hatch(8.0, #{ angle: [0.6, |p| 2.2 + (p.x - RIGHT) * 0.004] }), CAPTION);
+tag.call(curves, "angle: [0.6, fn(p)]", RIGHT - 270, y + 130);
+y = TOP + 985;
+curves.add(caption("distribute_points(kind, count, region, #{ seed, fill_rule, density }):", y));
+curves.add(caption("through a shape, thinned by a chance, a number or a function of p", y + 34));
+y += 145;
+let crescent = new_circle(vec2(LEFT + 140, y), 80).subtract(new_circle(vec2(LEFT + 180, y - 16), 64));
+curves.add(crescent, LINE);
+for p in distribute_points("poisson_disk", 500, crescent, #{ seed: 4 }) { curves.add(new_circle(p, 2), CAPTION); }
+let ring_shape = new_ellipse(vec2(LEFT + 500, y), 80, 80).append(new_ellipse(vec2(LEFT + 500, y), 40, 40));
+curves.add(ring_shape, LINE);
+for p in distribute_points("halton", 600, ring_shape, #{ seed: 5, fill_rule: "evenodd", density: |p| (p.y - y + 80.0) / 160.0 }) { curves.add(new_circle(p, 2), CAPTION); }
+let box = new_rectangle(vec2(RIGHT - 150, y), 260, 160);
+curves.add(box, LINE);
+for p in distribute_points("jittered_grid", 300, box, #{ seed: 6, density: 0.3 }) { curves.add(new_circle(p, 2), CAPTION); }
+tag.call(curves, "a crescent", LEFT + 80, y + 105);
+tag.call(curves, "evenodd, density fn(p)", LEFT + 410, y + 105);
+tag.call(curves, "density: 0.3", RIGHT - 210, y + 105);
+book.bind("appendix", curves);
+
+// Canvases: drawing over what's there, keeping a shape bare, bending and
+// moving whole canvases; Morse along a path; and the small helpers.
+let held = sheet("appendix");
+held.add(subhead("canvases and helpers", TOP));
+held.add(caption("canvas.add(path, style, #{ covers, reach }): over what's there, which stops at", TOP + 50));
+held.add(caption("its edge; canvas.keep_bare(shape, #{ reach }): strokes kept out of it, later ones too", TOP + 84));
+y = TOP + 230;
+let ground = new_canvas();
+ground.add(new_rectangle(vec2(LEFT + 200, y), 400, 180).hatch(6.0, #{ angle: 0.6 }), LINE);
+ground.add(new_star(vec2(LEFT + 200, y), 80, 34, 5), new_style(new_brush_style(RED, "Ink Pen", 3.0), new_handwriting_style()), #{ covers: true });
+held.add(ground);
+tag.call(held, "covers: true", LEFT + 140, y + 125);
+let bare = new_canvas().keep_bare(new_circle(vec2(RIGHT - 280, y), 50)).keep_bare(new_circle(vec2(RIGHT - 120, y), 50), #{ reach: 16 });
+bare.add(new_rectangle(vec2(RIGHT - 200, y), 400, 180).hatch(6.0, #{ angle: 2.3 }), LINE);
+held.add(bare);
+tag.call(held, "keep_bare: its own reach, and reach: 16", RIGHT - 400, y + 125);
+y = TOP + 430;
+held.add(caption("canvas.warp(f, #{ step }): every stroke bent; canvas.translated(v),", y));
+held.add(caption(".rotated(p, a) and .scaled(v): copies, the canvas left as it was", y + 34));
+y += 140;
+let word = write_in("wavering", LEFT + 10, y, 60, HEADING, LOCHE);
+held.add(word.copy().warp(|p| vec2(p.x, p.y + 12.0 * (p.x * 0.03).sin())));
+let mark = new_canvas().add(new_circle(vec2(LEFT + 600, y), 30), LINE).add(new_line(vec2(LEFT + 570, y), vec2(LEFT + 630, y)), CAPTION).add(new_line(vec2(LEFT + 600, y - 30), vec2(LEFT + 600, y + 30)), CAPTION);
+held.add(mark);
+for k in 1..4 {
+	held.add(mark.translated(vec2(k * 110, 0)).rotated(vec2(LEFT + 600 + k * 110, y), k * PI() / 12.0).scaled(vec2(1, 1)));
+}
+tag.call(held, "translated, rotated", LEFT + 640, y + 70);
+y = TOP + 700;
+held.add(caption("art::morse_along(path, marks, #{ dot, dash, gaps, align, draw }): Morse laid", y));
+held.add(caption("along a path, as #{ dots, dashes }: pieces of it, or what draw gives each mark", y + 34));
+y += 120;
+let sos = [1, 1, 1, 0, 2, 2, 2, 0, 1, 1, 1, 0, 0, 2, 1, 2, 0, 1, 2, 1];
+let sung = art::morse_along(new_wave(vec2(LEFT + 10, y), vec2(RIGHT - 10, y), #{ amplitude: 16.0 }), sos, #{ align: "fit" });
+held.add(sung.dots, heavy).add(sung.dashes, LINE);
+tag.call(held, "align: fit", LEFT + 10, y + 50);
+y += 110;
+let beads = art::morse_along(new_line(vec2(LEFT + 10, y), vec2(RIGHT - 10, y)), sos, #{ dot: 14, draw: |m| if m.kind == "dot" { new_circle(m.position, 6) } else { new_rectangle(m.position, m.length, 12) } });
+held.add(beads.dots, CAPTION).add(beads.dashes, LINE);
+tag.call(held, "dot: 14, draw: a bead or a bar", LEFT + 10, y + 40);
+y = TOP + 960;
+held.add(caption("(a..b).map(f), .filter(f), .reduce(f, initial); bool.to_int(); text.replaced(a, b);", y));
+held.add(caption("letters(text); style.changed(settings); vec * vec; palette(name); brush inputs", y + 34));
+y += 90;
+let squares = (1..=12).map(|k| k * k);
+let odd = (1..=12).filter(|k| k % 2 == 1);
+let total = (1..=12).reduce(|sum, k| sum + k * k, 0);
+for (n, i) in squares {
+	let odd_one = (i % 2 == 0).to_int();
+	held.add(new_line(vec2(LEFT + 20 + i * 26, y + 160), vec2(LEFT + 20 + i * 26, y + 160 - n)), if odd_one == 1 { heavy } else { LINE });
+}
+tag.call(held, `squares, the ${odd.len()} odd in red, summed ${total}`, LEFT + 10, y + 195);
+held.add(write("the moon wakes".replaced("moon", "sea"), LEFT + 420, y + 20, 26));
+held.add(write(letters("She sang, for none!"), LEFT + 420, y + 70, 26));
+let fine = new_brush_style(INK, "Ink Pen", 0.8);
+for k in 0..5 {
+	held.add(new_line(vec2(LEFT + 430 + k * 24, y + 100), vec2(LEFT + 430 + k * 24, y + 180)), new_style(fine.changed(#{ brush_size: 0.8 + k * 0.8 }), new_handwriting_style()));
+}
+let stretched = new_polyline(new_star(vec2(0, 0), 40, 16, 5).points.map(|p| vec2(LEFT + 640, y + 140) + p * vec2(1.6, 0.7)));
+held.add(stretched, LINE);
+for (name, i) in ["ink", "red"] {
+	let swatch = new_rectangle(vec2(RIGHT - 300 + i * 60, y + 40), 44, 44);
+	held.add(swatch.hatch(3.0), new_style(new_brush_style(palette(name), "Ink Pen", 1.2), new_handwriting_style()));
+}
+tag.call(held, "palette(\"ink\"), (\"red\")", RIGHT - 330, y + 95);
+for (turn, i) in [0.0, 0.785, 1.57] {
+	held.add(new_line(vec2(RIGHT - 320, y + 130 + i * 25), vec2(RIGHT - 30, y + 130 + i * 25)), new_style(new_brush_style(INK, "Hatcher", 6.0, #{ inputs: #{ "needle.rotation": turn }, pressure_profile: "constant" }), new_handwriting_style()));
+}
+tag.call(held, "Hatcher, inputs: needle.rotation", RIGHT - 330, y + 215);
+book.bind("appendix", held);
+
+// Brushes that know which way the stroke runs, and throw marks across it.
+let rims = dark_sheet.call("lit edges and scatter", "in gold on near-black, at 0.2, 0.5, 1.0 and ramped, then put to use");
+let y = TOP + 220;
+label.call(rims, "Rim Light: lit on the edges facing the light, by the way the stroke runs: drawn round a", LEFT + 30, y);
+label.call(rims, "shape clockwise, its top and left shine and the rest falls dark, a moon's rim, a lit tower", LEFT + 30, y + 30);
+lit_pressures.call(rims, "Rim Light", 10.0, y + 100);
+let moon = vec2(RIGHT - 190, y + 150);
+let round = (0..=96).map(|k| moon + vec2((k * PI() / 48.0).cos(), (k * PI() / 48.0).sin()) * 80.0);
+rims.add(new_polyline(round), pressed.call("Rim Light", LIGHT, 22.0, 0.95, 0.95, "constant"));
+let tower = [vec2(LEFT + 80, y + 330), vec2(LEFT + 80, y + 230), vec2(LEFT + 110, y + 180), vec2(LEFT + 140, y + 230), vec2(LEFT + 140, y + 330)];
+rims.add(new_polyline(tower), pressed.call("Rim Light", LIGHT, 10.0, 0.9, 0.9, "constant"));
+let hub = vec2(LEFT + 400, y + 260);
+for k in 0..16 {
+	let way = vec2((k * PI() / 8.0).cos(), (k * PI() / 8.0).sin());
+	rims.add(new_line(hub + way * 20, hub + way * 80), pressed.call("Rim Light", LIGHT, 7.0, 0.9, 0.9, "constant"));
+}
+label.call(rims, "a tower run up and down; spokes run outward, each way", LEFT + 30, y + 370);
+y += 460;
+label.call(rims, "Scatter: round marks thrown across the stroke's width, somewhere new each dab, the", LEFT + 30, y);
+label.call(rims, "middle ones largest, spreading wider the harder it's pressed: snow, motes, stars in a band", LEFT + 30, y + 30);
+lit_pressures.call(rims, "Scatter", 6.0, y + 100);
+for k in 0..4 {
+	let x = RIGHT - 360 + k * 90;
+	rims.add(new_curve([vec2(x, y + 60), vec2(x + 20, y + 200), vec2(x - 10, y + 340)]), pressed.call("Scatter", LIGHT, 6.0, 0.5, 0.5, "constant"));
+}
+rims.add(new_curve([vec2(LEFT + 40, y + 360), vec2(LEFT + 300, y + 240), vec2(LEFT + 560, y + 200)]), pressed.call("Scatter", LIGHT, 8.0, 0.2, 1.0, "ramp"));
+label.call(rims, "snow falling; a band of stars, pressed harder as it goes", LEFT + 30, y + 400);
+book.bind("appendix", rims);
+
+// Shapes as regions: a canvas laid over others, cutting them back out of
+// the shape it covers; whether a point is inside a path and how far it is
+// from it; points scattered through a region, kept out of a shape; and the
+// streams canvases draw on, counted from the seed.
+let regions = sheet("appendix");
+regions.add(subhead("regions", TOP));
+regions.add(caption("canvas.add(canvas, #{ covers, fill_rule, reach }): a canvas laid over what's there,", TOP + 50));
+regions.add(caption("which is cut back out of the shape it covers: a figure drawn on a canvas of its own", TOP + 84));
+let y = TOP + 200;
+let ground = |at| new_canvas().add(new_rectangle(at, 400, 160).hatch(6.0, #{ angle: 0.6 }), LINE);
+let disc = new_circle(vec2(LEFT + 200, y), 66);
+let figure = new_canvas().add(disc, heavy).add(disc.hatch(8.0, #{ angle: -0.6 }), CAPTION);
+regions.add(ground.call(vec2(LEFT + 200, y)).add(figure, #{ covers: disc }));
+tag.call(regions, "covers: the disc", LEFT + 10, y + 110);
+let ring = new_circle(vec2(RIGHT - 200, y), 70).append(new_circle(vec2(RIGHT - 200, y), 32));
+let band = new_canvas().add(ring, heavy).add(ring.hatch(8.0, #{ angle: -0.6 }), CAPTION);
+regions.add(ground.call(vec2(RIGHT - 200, y)).add(band, #{ covers: ring, reach: 12 }));
+tag.call(regions, "covers: a ring, its hole a hole; reach: 12", RIGHT - 400, y + 110);
+y = TOP + 350;
+regions.add(caption("path.contains(p, #{ fill_rule }): whether a point is inside the path's shape;", y));
+regions.add(caption("path.distance_to(p): how far it is from the path's line, inside or out", y + 34));
+y += 170;
+let moon = new_circle(vec2(LEFT + 190, y), 105).subtract(new_circle(vec2(LEFT + 250, y - 40), 88));
+regions.add(moon, LINE);
+for p in distribute_points("grid", 900, new_rectangle(vec2(LEFT + 190, y), 300, 250)) {
+	let far = moon.distance_to(p);
+	if moon.contains(p) {
+		regions.add(new_circle(p, 2.4), CAPTION);
+	} else if far < 40.0 {
+		regions.add(new_circle(p, 2.2 - far / 20.0), LINE);
+	}
+}
+tag.call(regions, "inside in red; outside, smaller the farther", LEFT + 10, y + 140);
+let pentagram = |at| new_polyline((0..=5).map(|k| at + vec2((k * 4 * PI() / 5.0 - PI() / 2.0).cos(), (k * 4 * PI() / 5.0 - PI() / 2.0).sin()) * 105.0));
+for (rule, i) in ["holes", "evenodd"] {
+	let at = vec2(RIGHT - 370 + i * 250, y + 10);
+	let star = pentagram.call(at);
+	regions.add(star, LINE);
+	for p in distribute_points("grid", 625, new_rectangle(at, 220, 220)) {
+		if star.contains(p, #{ fill_rule: rule }) {
+			regions.add(new_circle(p, 2.0), CAPTION);
+		}
+	}
+	tag.call(regions, `fill_rule: ${rule}`, at.x - 80, y + 140);
+}
+y = TOP + 700;
+regions.add(caption("distribute_points(kind, count, region, #{ avoid, clearance, extra }): points scattered", y));
+regions.add(caption("through a region, a path, kept out of a shape and a clearance round it", y + 34));
+y += 165;
+let pool = new_circle(vec2(LEFT + 190, y), 100);
+let stone = new_star(vec2(LEFT + 190, y), 50, 20, 5);
+regions.add(pool, LINE).add(stone, heavy);
+for p in distribute_points("poisson_disk", 360, pool, #{ seed: 5, avoid: stone, clearance: 10 }) {
+	regions.add(new_circle(p, 1.6), LINE);
+}
+tag.call(regions, "a circle, avoid: a star, clearance: 10", LEFT + 10, y + 130);
+let field = new_ellipse(vec2(RIGHT - 250, y), 230, 95);
+regions.add(field, LINE);
+for p in distribute_points("poisson_disk", 140, field, #{ seed: 8, extra: [[1.0, 6.0]] }) {
+	regions.add(new_circle(p.xy(), p.z), if p.z > 4.0 { CAPTION } else { LINE });
+}
+tag.call(regions, "an ellipse, extra: [[1, 6]], a size for each", RIGHT - 480, y + 130);
+y = TOP + 1040;
+regions.add(caption("seed(n): canvases draw on streams of their own, counted from the seed, so the first", y));
+regions.add(caption("made after seed(n) draws the same wherever it is, and a canvas added earlier moves only those after it", y + 34));
+y += 100;
+let rough = new_style(new_brush_style(INK, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style(#{ passes: 4, pass_end_jitter: 9 }));
+let loop_at = |x| new_wave(vec2(x, y), vec2(x + 260, y), #{ amplitude: 18.0 });
+seed(31);
+let first = new_canvas().add(loop_at.call(LEFT + 10), rough);
+seed(31);
+let again = new_canvas().add(loop_at.call(LEFT + 370), rough);
+let next = new_canvas().add(loop_at.call(LEFT + 730), rough);
+regions.add(first).add(again).add(next);
+tag.call(regions, "seed(31), a canvas", LEFT + 10, y + 55);
+tag.call(regions, "seed(31) again: the same", LEFT + 370, y + 55);
+tag.call(regions, "the next canvas: its own", LEFT + 730, y + 55);
+book.bind("appendix", regions);
 
 // ---- the title page and the contents, which go first ----
 

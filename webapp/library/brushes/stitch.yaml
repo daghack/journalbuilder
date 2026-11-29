@@ -1,0 +1,58 @@
+name: Stitch
+description: A line of stitches, dashes along the stroke with even gaps, dots where it's pressed lightly and long dashes where it's pressed hard.
+tags: ["svg:dashed"]
+nodes:
+  brush_settings:
+    type: brush_settings
+    inputs:
+      spacing: 1.0
+      stabilize: 0.5
+  dash:
+    type: circle
+    inputs:
+      aspect: 0.16
+      rotation: 1.5707964
+      softness: 0.15
+  round:
+    type: circle
+    inputs:
+      softness: 1.0
+  cut:
+    type: remap
+    inputs:
+      out_low: 0.844
+      out_high: 0.104
+  cut_top:
+    type: add
+    inputs:
+      b: 0.05
+  reach:
+    type: remap
+    inputs:
+      clamp: true
+  shown:
+    type: multiply
+  paint:
+    type: paint
+  paint_color:
+    type: paint_color
+  pen_input:
+    type: pen_input
+  stamp:
+    type: stamp
+connections:
+- pen_input.drawing_angle -> dash.rotation_input
+- pen_input.pressure -> cut.input
+- cut.output -> reach.in_low
+- cut.output -> cut_top.a
+- cut_top.result -> reach.in_high
+- round.mask -> reach.input
+- dash.mask -> shown.a
+- reach.output -> shown.b
+- shown.result -> stamp.tip
+- paint_color.color -> stamp.color
+- pen_input.position -> paint.position
+- stamp.dab -> paint.rgba
+exposed_ports:
+  brush_settings.size: {}
+  paint.opacity: {}
