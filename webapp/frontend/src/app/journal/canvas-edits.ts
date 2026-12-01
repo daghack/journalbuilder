@@ -66,6 +66,12 @@ function convertEdit(edit: OlderEdit): CanvasEdit {
 export interface EditsFile {
   version: number;
   canvases: Record<string, CanvasEdit>;
+  /**
+   * The objects the desktop editor (journaledit) placed on each page, by
+   * its label (src/journal/rhaientries/layers.rs): this editor keeps them
+   * as they are.
+   */
+  pages?: Record<string, unknown>;
 }
 
 /** The edits in an edits file's `text` (older ones as they're written now); none for no file, or one that doesn't parse. */
@@ -75,7 +81,9 @@ export function parseEdits(text: string | null): EditsFile {
     const file = JSON.parse(text) as Partial<EditsFile>;
     if (file && typeof file === 'object' && file.version === EDITS_VERSION) {
       const canvases = file.canvases && typeof file.canvases === 'object' ? file.canvases : {};
-      return { version: EDITS_VERSION, canvases: Object.fromEntries(Object.entries(canvases).map(([name, edit]) => [name, convertEdit(edit)])) };
+      const parsed: EditsFile = { version: EDITS_VERSION, canvases: Object.fromEntries(Object.entries(canvases).map(([name, edit]) => [name, convertEdit(edit)])) };
+      if (file.pages && typeof file.pages === 'object' && Object.keys(file.pages).length) parsed.pages = file.pages;
+      return parsed;
     }
   } catch {
     // Not JSON: the run says why; the editor starts from none.
@@ -135,18 +143,25 @@ export function cleanEdit(edit: CanvasEdit): CanvasEdit | null {
   return Object.keys(out).length ? out : null;
 }
 
-/** The text of an edits file holding `file`'s edits, cleaned; null if none's left (the file goes). */
+/** The text of an edits file holding `file`'s edits, cleaned, and its pages' objects as they are; null if none's left (the file goes). */
 export function serializeEdits(file: EditsFile): string | null {
   const canvases: Record<string, CanvasEdit> = {};
   for (const name of Object.keys(file.canvases).sort()) {
     const edit = cleanEdit(file.canvases[name]);
     if (edit) canvases[name] = edit;
   }
-  if (!Object.keys(canvases).length) return null;
+  const pages = file.pages && Object.keys(file.pages).length ? file.pages : undefined;
+  if (!Object.keys(canvases).length && !pages) return null;
   // Points on a line of their own: [12, -4], and a warp's [[0, 0], [6, -3], ...].
-  const text = JSON.stringify({ version: EDITS_VERSION, canvases }, null, 2)
-    .replace(/\[\s+(-?[\d.e+-]+),\s+(-?[\d.e+-]+)\s+\]/g, '[$1, $2]')
-    .replace(/\[\s+(\[[^\[\]\n]*\](?:,\s+\[[^\[\]\n]*\])*)\s+\]/g, (_, inner: string) => `[${inner.split(/,\s+(?=\[)/).join(', ')}]`);
+  // Only lists laid out a line an item, so text in strings is never touched.
+  let text = JSON.stringify(pages ? { version: EDITS_VERSION, canvases, pages } : { version: EDITS_VERSION, canvases }, null, 2)
+    .replace(/\[\n\s*(-?[\d.e+-]+),\n\s*(-?[\d.e+-]+)\n\s*\]/g, '[$1, $2]')
+    .replace(/\[\n\s*(\[[^\[\]\n]*\](?:,\n\s*\[[^\[\]\n]*\])*)\n\s*\]/g, (_, inner: string) => `[${inner.split(/,\n\s*(?=\[)/).join(', ')}]`);
+  // A page object's numbers too, journaledit writing them so: "box": [40, 60, 300, 200].
+  const at = text.indexOf('\n  "pages": ');
+  if (at >= 0) {
+    text = text.slice(0, at) + text.slice(at).replace(/\[\n\s*(-?[\d.e+-]+(?:,\n\s*-?[\d.e+-]+)*)\n\s*\]/g, (_, inner: string) => `[${inner.split(/,\n\s*/).join(', ')}]`);
+  }
   return `${text}\n`;
 }
 
@@ -154,8 +169,9 @@ export function serializeEdits(file: EditsFile): string | null {
  * The edits file `text` with only the edits for the canvases a run
  * `committed`, and for the symbolics each holds, older edits (a canvas's
  * own symbols, and symbolics by their place) written as they are now, by
- * id; null if none's left. A file the editor can't read is left
- * as it is, as is one with nothing to drop or convert.
+ * id; null if none's left. The pages' objects stay as they are. A file
+ * the editor can't read is left as it is, as is one with nothing to drop
+ * or convert.
  */
 export function pruneEdits(text: string | null, committed: { name: string; symbolics?: { id: string }[] }[]): string | null {
   if (text === null || !editsReadable(text)) return text;

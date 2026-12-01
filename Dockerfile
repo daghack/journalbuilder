@@ -22,6 +22,8 @@ COPY Cargo.toml Cargo.lock build.rs ./
 COPY src src
 COPY webapp/library webapp/library
 COPY webapp/wasm webapp/wasm
+# A workspace member, so the workspace loads; not built here.
+COPY editor editor
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \

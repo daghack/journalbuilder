@@ -60,5 +60,228 @@
     "warp": {
       "warp": [[0, 0], [30, -25], [-20, 15], [0, 0]]
     }
+  },
+  "pages": {
+    "127_appendix": {
+      "layers": [
+        {
+          "id": "frames",
+          "name": "Frames",
+          "objects": [
+            {
+              "kind": "text",
+              "id": "boxed",
+              "frame": {
+                "box": [100, 360, 440, 240]
+              },
+              "turn": -4,
+              "text": {
+                "body": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
+                "size": 24
+              }
+            },
+            {
+              "kind": "text",
+              "id": "free",
+              "frame": {
+                "region": {
+                  "at": [640, 380],
+                  "margin": 14
+                }
+              },
+              "text": {
+                "body": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.",
+                "size": 22
+              }
+            },
+            {
+              "kind": "path",
+              "id": "blob",
+              "d": "M 300 740 C 440 700 520 800 500 880 C 480 960 380 1010 280 990 C 160 970 110 900 130 820 C 150 760 220 750 300 740 Z",
+              "pen": {
+                "color": "#9b2318",
+                "brush_size": 2
+              }
+            },
+            {
+              "kind": "text",
+              "id": "inside",
+              "frame": {
+                "path": "blob"
+              },
+              "text": {
+                "body": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
+                "size": 20,
+                "align": "center"
+              }
+            }
+          ]
+        },
+        {
+          "id": "paths",
+          "name": "Paths",
+          "objects": [
+            {
+              "kind": "path",
+              "id": "along",
+              "d": "M 600 740 C 720 680 840 800 960 740 C 1020 710 1060 720 1100 740",
+              "pen": {
+                "color": "#9b2318",
+                "brush_size": 1.2
+              },
+              "text": {
+                "body": "lorem ipsum dolor sit amet, consectetur",
+                "size": 24
+              }
+            },
+            {
+              "kind": "path",
+              "id": "fitted",
+              "d": "M 600 870 L 1100 850",
+              "drawn": false,
+              "text": {
+                "body": "lorem ipsum dolor",
+                "mode": "fit"
+              }
+            },
+            {
+              "kind": "path",
+              "id": "repeated",
+              "d": "M 600 1000 Q 850 940 1100 1000",
+              "pen": {
+                "color": "#9b2318",
+                "brush_size": 1.2
+              },
+              "text": {
+                "body": "lorem ipsum",
+                "size": 20,
+                "mode": "repeat"
+              }
+            }
+          ]
+        },
+        {
+          "id": "glyphs",
+          "name": "Glyphs",
+          "objects": [
+            {
+              "kind": "glyph",
+              "id": "glyph_plain",
+              "glyphset": "loche_upper",
+              "glyph": "A",
+              "at": [240, 1240],
+              "size": 220,
+              "pen": {
+                "brush_size": 3
+              }
+            },
+            {
+              "kind": "glyph",
+              "id": "glyph_styled",
+              "glyphset": "loche_upper",
+              "glyph": "A",
+              "at": [600, 1240],
+              "size": 220,
+              "scale": [1.2, 0.85],
+              "turn": 15,
+              "pen": {
+                "color": "#9b2318",
+                "brush_size": 4
+              }
+            },
+            {
+              "kind": "glyph",
+              "id": "glyph_reshaped",
+              "glyphset": "loche_upper",
+              "glyph": "A",
+              "at": [940, 1240],
+              "size": 220,
+              "pen": {
+                "brush_size": 3
+              },
+              "reshape": {
+                "d": "M 0.006 -0.744 Q -0.129 0.207 -0.474 0.728 M -0.42 0.25 L 0.6 0.2 M 0.014 -0.736 Q 0.3 0.005 0.544 0.627 Q 0.7 0.9 0.95 0.75",
+                "from": "5cac457e0d3ed100"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "128_appendix": {
+      "layers": [
+        {
+          "id": "thread",
+          "name": "Thread",
+          "objects": [
+            {
+              "kind": "text",
+              "id": "first",
+              "frame": {
+                "region": {
+                  "at": [130, 400],
+                  "margin": 14
+                }
+              },
+              "text": {
+                "content": "layered",
+                "size": 22
+              }
+            },
+            {
+              "kind": "text",
+              "id": "second",
+              "frame": {
+                "region": {
+                  "at": [670, 400],
+                  "margin": 14
+                }
+              },
+              "text": {
+                "content": "layered",
+                "size": 22
+              }
+            }
+          ]
+        },
+        {
+          "id": "drawings",
+          "name": "Drawings",
+          "objects": [
+            {
+              "kind": "illustration",
+              "id": "note",
+              "name": "styled_text",
+              "options": {
+                "width": 420
+              },
+              "inputs": {
+                "text": "nota bene: lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore.",
+                "style": {
+                  "$source": {
+                    "type": "style",
+                    "name": "margin_note"
+                  }
+                }
+              },
+              "at": [330, 1160],
+              "turn": -3
+            },
+            {
+              "kind": "illustration",
+              "id": "ring",
+              "name": "symbol_ring",
+              "options": {
+                "base": 7,
+                "step": 3,
+                "size": 300
+              },
+              "at": [870, 1170],
+              "scale": [0.8, 0.8]
+            }
+          ]
+        }
+      ]
+    }
   }
 }

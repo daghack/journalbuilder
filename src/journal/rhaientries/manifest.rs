@@ -164,6 +164,36 @@ impl Journal {
         })
     }
 
+    /// The journal `name`: a directory in the first of `journals_dirs`
+    /// that has it, or, with a `/`, a path.
+    pub fn find(name: &str, journals_dirs: &[impl AsRef<Path>]) -> Result<Journal, String> {
+        if name.contains('/') {
+            let dir = PathBuf::from(name);
+            if !dir.is_dir() {
+                return Err(format!("no journal {}: {} isn't a directory", name, dir.display()));
+            }
+            return Journal::open(dir);
+        }
+        let dirs: Vec<PathBuf> = journals_dirs.iter().map(|dir| dir.as_ref().join(name)).collect();
+        match dirs.iter().find(|dir| dir.is_dir()) {
+            Some(dir) => Journal::open(dir),
+            None => Err(format!("no journal {}: none of {} is a directory", name, dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join(", "))),
+        }
+    }
+
+    /// The journals in `journals_dirs`, by name, sorted: each directory in
+    /// them with a manifest, the first of a name standing for it.
+    pub fn names_in(journals_dirs: &[impl AsRef<Path>]) -> Vec<String> {
+        let mut names: Vec<String> = journals_dirs.iter()
+            .flat_map(|dir| std::fs::read_dir(dir.as_ref()).into_iter().flatten().flatten())
+            .filter(|entry| entry.path().join(MANIFEST).is_file())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// The journal's name: its directory's.
     pub fn name(&self) -> String {
         self.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()

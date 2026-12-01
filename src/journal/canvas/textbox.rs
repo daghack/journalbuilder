@@ -45,7 +45,8 @@ pub struct TextBoxOptions<'a> {
     /// keeps them inside: past that, they go on the next line.
     pub overhang: f32,
     /// How far each line strays up and down from straight, as a hand's
-    /// wanders, in a box that keeps glyphs inside.
+    /// wanders, in a box that keeps glyphs inside: as far as the shape
+    /// has room for (see `TextBox::strays`).
     pub wander: f32,
     /// How far each line's gap from the last may be off, either way.
     pub line_gap_jitter: f32,
@@ -277,6 +278,19 @@ impl Region {
             p.distance(a + ab * t) <= reach
         })
     }
+}
+
+/// A wandering line as it's set: its wander, where along the line that
+/// starts, the line's place across, and the shape's edges near enough to
+/// keep it from straying (see `TextBox::strays`).
+struct WanderLine {
+    wander: Wander,
+    origin: f32,
+    y: f32,
+    /// How far from the line edges are looked for: as far as it can stray
+    /// and its glyphs still reach.
+    reach: f32,
+    edges: Vec<(Vec2, Vec2)>,
 }
 
 pub struct TextBox<'a> {
@@ -532,7 +546,7 @@ impl<'a> TextBox<'a> {
         let wander = match (spans.first(), spans.last()) {
             (Some(first), Some(last)) if self.wander > 0.0 => {
                 let origin = first.0 - past;
-                Some((Wander::new(self.wander, self.symbol_scale, last.1 + past - origin, rng), origin))
+                Some(self.wander_line(Wander::new(self.wander, self.symbol_scale, last.1 + past - origin, rng), origin, y_pos))
             }
             _ => None,
         };
@@ -555,13 +569,13 @@ impl<'a> TextBox<'a> {
                     let (start, end) = (self.place(from, y_pos), self.place(to, y_pos));
                     StrokePath::new().move_to(start.x, start.y).line_to(end.x, end.y)
                 }
-                Some((w, origin)) => {
+                Some(line) => {
                     // Finely enough that glyphs follow its curve.
                     let pieces = ((to - from) / (self.symbol_scale * WANDER_PIECE)).ceil().max(1.0) as usize;
                     let mut stroke = StrokePath::new();
                     for k in 0..=pieces {
                         let x = from + (to - from) * k as f32 / pieces as f32;
-                        let p = self.place(x, y_pos + w.offset(x - origin));
+                        let p = self.place(x, y_pos + self.strays(line, x));
                         stroke = if k == 0 { stroke.move_to(p.x, p.y) } else { stroke.line_to(p.x, p.y) };
                     }
                     stroke
@@ -619,7 +633,7 @@ impl<'a> TextBox<'a> {
     /// it can (justify; not the text's last line). In words, justified
     /// lines spread at the blanks. On a wandering line (the wander, and
     /// where it starts along the line), they keep to its curve.
-    fn align_run(&self, run: &mut [Symbol], last: bool, wander: Option<&(Wander, f32)>) {
+    fn align_run(&self, run: &mut [Symbol], last: bool, wander: Option<&WanderLine>) {
         let Some(shares) = self.align_shares(run, last) else { return };
         let d = self.furthest(run, &shares, 3.0 * self.symbol_scale, wander);
         let d = if self.align == Align::Center { d / 2.0 } else { d };
@@ -654,24 +668,75 @@ impl<'a> TextBox<'a> {
 
     /// A line's glyphs each moved along it `d` times its share, keeping to
     /// a wandering line's curve.
-    fn shifted(&self, run: &[Symbol], shares: &[f32], d: f32, wander: Option<&(Wander, f32)>) -> Vec<Symbol> {
+    fn shifted(&self, run: &[Symbol], shares: &[f32], d: f32, wander: Option<&WanderLine>) -> Vec<Symbol> {
         run.iter().zip(shares).map(|(g, share)| {
             let mut g = g.clone();
             let step = d * share;
             let x = g.position().dot(self.along);
             g.set_position(g.position() + self.along * step);
-            if let Some((w, origin)) = wander {
-                let x = x - origin;
-                g.translate_by(self.across * (w.offset(x + step) - w.offset(x)));
-                g.rotate_rad_by(w.angle(x + step) - w.angle(x));
+            if let Some(line) = wander {
+                g.translate_by(self.across * (self.strays(line, x + step) - self.strays(line, x)));
+                g.rotate_rad_by(self.strays_angle(line, x + step) - self.strays_angle(line, x));
             }
             g
         }).collect()
     }
 
+    /// The line at `y` wandering as `wander` says from `origin` along it,
+    /// with the shape's edges near enough to stop it.
+    fn wander_line(&self, wander: Wander, origin: f32, y: f32) -> WanderLine {
+        let reach = self.wander + self.symbol_scale + self.overhang;
+        let edges = self.shape.iter()
+            .flat_map(|ring| ring.iter().enumerate().map(move |(i, &a)| (a, ring[(i + 1) % ring.len()])))
+            .filter(|(a, b)| a.y.min(b.y) <= y + reach && a.y.max(b.y) >= y - reach)
+            .collect();
+        WanderLine { wander, origin, y, reach, edges }
+    }
+
+    /// How far a wandering line is from straight `x` along it: as its
+    /// wander says, as far as the shape has room for it, so the band its
+    /// glyphs take up (a quarter of the symbol scale above the line to
+    /// three below, and as far past the edge as they may reach) crosses
+    /// none of its edges; not at all where a straight line's band would.
+    /// So the wander never takes glyphs out of the shape, nor brings them
+    /// in where a straight line's couldn't be: a line by the top or bottom
+    /// keeps to it, rather than having words pushed along past where it
+    /// strays out.
+    fn strays(&self, line: &WanderLine, x: f32) -> f32 {
+        let offset = line.wander.offset(x - line.origin);
+        let s = self.symbol_scale;
+        let (above, below) = ((0.5 - BASELINE_SHIFT) * s, (0.5 + BASELINE_SHIFT) * s);
+        // Under a glyph's middle and its sides, the nearest edge above and
+        // below.
+        let (mut up, mut down) = (line.reach, line.reach);
+        for at in [x - s / 2.0, x, x + s / 2.0] {
+            for &(a, b) in &line.edges {
+                if (a.x > at) != (b.x > at) {
+                    let cross = a.y + (at - a.x) * (b.y - a.y) / (b.x - a.x);
+                    if cross <= line.y { up = up.min(line.y - cross) } else { down = down.min(cross - line.y) }
+                }
+            }
+        }
+        let (rise, fall) = (up + self.overhang - above, down + self.overhang - below);
+        if rise < 0.0 || fall < 0.0 {
+            return 0.0;
+        }
+        offset.clamp(-rise, fall)
+    }
+
+    /// The way a wandering line runs `x` along it, in radians: its
+    /// wander's, or where the shape stops it, the way it keeps to.
+    fn strays_angle(&self, line: &WanderLine, x: f32) -> f32 {
+        if self.strays(line, x) == line.wander.offset(x - line.origin) {
+            return line.wander.angle(x - line.origin);
+        }
+        let h = 0.05 * self.symbol_scale;
+        ((self.strays(line, x + h) - self.strays(line, x - h)) / (2.0 * h)).atan()
+    }
+
     /// The furthest, up to `most`, a line's glyphs go and still fit,
     /// closed in on by halving.
-    fn furthest(&self, run: &[Symbol], shares: &[f32], most: f32, wander: Option<&(Wander, f32)>) -> f32 {
+    fn furthest(&self, run: &[Symbol], shares: &[f32], most: f32, wander: Option<&WanderLine>) -> f32 {
         if self.fits(&self.shifted(run, shares, most, wander)) {
             return most;
         }

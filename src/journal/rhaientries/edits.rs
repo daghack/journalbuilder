@@ -40,6 +40,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::canvas::{stroke_bounds, CanvasData, Stroke};
+use super::layers::PageLayers;
 use super::entry::check_name;
 use super::symbol_sets::SymbolSetLibrary;
 use super::symbolic::{self, Move, SymbolicReport};
@@ -58,6 +59,10 @@ pub struct Edits {
     pub version: u32,
     #[serde(default)]
     pub canvases: BTreeMap<String, CanvasEdit>,
+    /// The objects the desktop editor placed on each page, by its label
+    /// (see layers.rs).
+    #[serde(default)]
+    pub pages: BTreeMap<String, PageLayers>,
 }
 
 /// What the editor did to one canvas; every part may be left out.
@@ -128,6 +133,7 @@ impl Edits {
             check_name("edits", Dynamic::from(name.clone())).map_err(|e| e.to_string())?;
             edit.check().map_err(|e| format!("'{}': {}", name, e))?;
         }
+        super::layers::check_pages(&edits.pages)?;
         Ok(edits)
     }
 }
@@ -172,11 +178,7 @@ impl CanvasEdit {
 
     /// The move, turn, scale and skew, about `centre`.
     pub fn affine(&self, centre: PVec) -> Affine {
-        Affine::scale(self.scale[0], self.scale[1])
-            .then(&Affine::skew(self.skew))
-            .then(&Affine::rotate(self.turn))
-            .about(centre)
-            .then(&Affine::translate(PVec::new(self.offset[0], self.offset[1])))
+        placing(self.offset, self.turn, self.scale, self.skew, centre)
     }
 
     /// The corners pinned: a point of the box from `min` to `max` moved as
@@ -192,6 +194,26 @@ impl CanvasEdit {
 
     fn warps(&self) -> bool {
         self.warp.is_some_and(|w| w.iter().flatten().any(|v| *v != 0.0))
+    }
+}
+
+/// A move, turn, scale and skew about `centre`, as an edit makes them:
+/// each point `p` to `centre + offset + R(turn) K(skew) S(scale) (p - centre)`,
+/// turns clockwise in degrees, skews sideways in degrees.
+pub fn placing(offset: [f32; 2], turn: f32, scale: [f32; 2], skew: f32, centre: PVec) -> Affine {
+    Affine::scale(scale[0], scale[1])
+        .then(&Affine::skew(skew))
+        .then(&Affine::rotate(turn))
+        .about(centre)
+        .then(&Affine::translate(PVec::new(offset[0], offset[1])))
+}
+
+/// `strokes` moved by `affine`, and the paints laid across them (gradients
+/// from a point, pictures) with them.
+pub(super) fn transform_strokes(strokes: &mut [Stroke], affine: &Affine) {
+    for stroke in strokes {
+        stroke.path.map_points(|p| affine.apply(p));
+        stroke.style.move_paint(affine);
     }
 }
 
@@ -328,10 +350,7 @@ impl Applied {
             }
             let affine = edit.affine(bounds.center());
             if !affine.is_identity() {
-                for stroke in strokes.iter_mut() {
-                    stroke.path.map_points(|p| affine.apply(p));
-                    stroke.style.move_paint(&affine);
-                }
+                transform_strokes(strokes, &affine);
             }
         }
         if let Some(ink) = &edit.ink {

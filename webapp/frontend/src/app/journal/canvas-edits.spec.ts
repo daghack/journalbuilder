@@ -63,6 +63,29 @@ describe('canvas edits', () => {
     expect(pruneEdits('{ broken', [])).toBe('{ broken');
   });
 
+  it('keeps the pages the desktop editor places objects on', () => {
+    const pages = { page_0: { layers: [{ id: 'notes', objects: [{ kind: 'path', id: 'p', d: 'M 0 0 L 10 10' }] }] } };
+    const text = JSON.stringify({ version: 1, canvases: { a: { turn: 5 } }, pages });
+    expect(parseEdits(text).pages).toEqual(pages);
+    // Dropping every canvas edit keeps the file, for its pages.
+    const pruned = pruneEdits(text, []);
+    expect(pruned).not.toBeNull();
+    expect(JSON.parse(pruned!)).toEqual({ version: 1, canvases: {}, pages });
+    // Editing a canvas keeps them too.
+    const file = parseEdits(text);
+    const written = serializeEdits({ ...file, canvases: { a: { turn: 7 } } });
+    expect(JSON.parse(written!).pages).toEqual(pages);
+    expect(serializeEdits({ version: 1, canvases: {}, pages: {} })).toBeNull();
+  });
+
+  it('write a page object\'s numbers on one line, as journaledit does, and leave text alone', () => {
+    const pages = { page_0: { layers: [{ id: 'l', objects: [{ kind: 'text', id: 't', frame: { box: [40, 60, 300, 200] }, text: { body: 'see [ 1, 2 ] and [\n3]' } }] }] } };
+    const text = serializeEdits({ version: 1, canvases: { a: { move: [3, 4] } }, pages })!;
+    expect(text).toContain('"box": [40, 60, 300, 200]');
+    expect(text).toContain('"move": [3, 4]');
+    expect(JSON.parse(text).pages).toEqual(pages);
+  });
+
   it('map as the engine maps: scale, skew, turn about the centre, then move', () => {
     const edit: CanvasEdit = { move: [5, 0], turn: 90, scale: [2, 1] };
     // (11, 0) is 1 right of the centre (10, 0): doubled, turned clockwise to below it, moved 5.

@@ -599,6 +599,13 @@ impl FontBook {
     pub fn used(&self) -> BTreeSet<String> {
         self.used.borrow().clone()
     }
+    /// Forget the glyphsets looked up and the characters missing so far,
+    /// so a book used again (the desktop editor runs an entry over and over
+    /// with one) reports only what the next run looks up.
+    pub fn forget_lookups(&self) {
+        self.used.borrow_mut().clear();
+        self.missing.borrow_mut().clear();
+    }
     /// The fallback glyph for a character no glyph was found for (`X`, or a
     /// built-in cross if the file has none), so a missing glyph never stops
     /// a render. Records the substitution for `missing_glyphs`, along with

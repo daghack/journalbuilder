@@ -1348,7 +1348,7 @@ How much each placed glyph's size changes, at most, either way.
 
 ### `handwriting_style.baseline_wander = number`
 
-How far the lines write_line, write_block, text boxes and write_inside_path write along wander up and down from straight: smoothly, at random, starting where they're put and bending every few glyph scales. Glyphs follow them; in a text box, a glyph a line's wander takes past the shape's edge (further than the paragraph's overhang) goes on the next line.
+How far the lines write_line, write_block, text boxes and write_inside_path write along wander up and down from straight: smoothly, at random, starting where they're put and bending every few glyph scales. Glyphs follow them. In a text box a line strays only as far as its glyphs stay inside the shape (or within the paragraph's overhang past its edge), and not at all where a straight line's would reach the edge: a line by the shape's top or bottom keeps to it there, so no words are pushed along past it.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -3603,7 +3603,7 @@ A value kind's default drawing as a parts map for canvas.add(parts, styles): eac
 
 ## Journals and Their Files
 
-A journal is a directory: its manifest, journal.json; its entries, entries/NAME.rhai, each a script building a journal_entry of pages; and files of its own, each kind in a directory of its own: locks/, helpers/, layouts/, illustrations/, chains/ and lib/ (rhai files), styles/ and glyphsets/ (NAME.json), brushes/ (NAME.yaml, Darkly brushes: see Brush files), symbolsets/ (NAME.json or NAME.rhai: see Symbol set files), content/ (NAME.txt, a String; NAME.md, Markdown; NAME.json, Symbols: { base, text }, with strict: true or not, or { base, symbols }; or NAME.graph, a Graph), images/ (NAME.png or NAME.jpg, pictures for image(name)), and checks/ (NAME.rhai, scripts that test the journal's puzzles: see journalbuild --check-locks). They stand in front of the built-in library's, webapp/library/, which has the same directories: a journal's file stands in for the library's of the same name. Beside them, edits/ENTRY.json holds the visual editor's edits to the canvases entry ENTRY commits to it (canvas.commit_to_editor); the library has none. Each entry runs on its own, sharing the journal's files but not code with the other entries.
+A journal is a directory: its manifest, journal.json; its entries, entries/NAME.rhai, each a script building a journal_entry of pages; and files of its own, each kind in a directory of its own: locks/, helpers/, layouts/, illustrations/, chains/ and lib/ (rhai files), styles/ and glyphsets/ (NAME.json), brushes/ (NAME.yaml, Darkly brushes: see Brush files), symbolsets/ (NAME.json or NAME.rhai: see Symbol set files), content/ (NAME.txt, a String; NAME.md, Markdown; NAME.json, Symbols: { base, text }, with strict: true or not, or { base, symbols }; or NAME.graph, a Graph), images/ (NAME.png or NAME.jpg, pictures for image(name)), and checks/ (NAME.rhai, scripts that test the journal's puzzles: see journalbuild --check-locks). They stand in front of the built-in library's, webapp/library/, which has the same directories: a journal's file stands in for the library's of the same name. Beside them, edits/ENTRY.json holds the visual editor's edits to the canvases entry ENTRY commits to it (canvas.commit_to_editor), and what the desktop editor, journaledit, places on its pages; the library has none. Each entry runs on its own, sharing the journal's files but not code with the other entries.
 
 Content can also be linked: kept outside the journal, in files and folders journal.json's linked_content names, and read when content(name) asks for it, so each build (or, in the web editor, each run) sees it as it is then. A linked folder gives the content files directly inside it (NAME.txt, NAME.md, NAME.json and NAME.graph, as content/ does); a linked file gives itself, named for its name without its extension. Linked content stands in front of the journal's own content, earlier links in front of later ones, so content the journal keeps of the same name is used where a link isn't there. A link that isn't there gives nothing, and journalbuild warns of it. The web editor reads links through the file or folder the user picks for each (in browsers that can read the user's files: Chrome and Edge), again whenever they change; it never saves or exports their files. It can also import a content file, copying it into the journal.
 
@@ -3629,12 +3629,13 @@ The colour of that name in the journal's palette (journal.json's palette), as a 
 
 checks/NAME.rhai: a script that tests the journal's puzzles, run by journalbuild --check-locks NAME as an entry is run, with the journal's files: it passes if it runs without an error, so it asserts what should hold (that a chain's secrets spell what the pages say, that a ladder's words change a letter at a time). The pages it adds aren't drawn. The web editor keeps a journal's checks and doesn't list them.
 
-edits/ENTRY.json: the visual editor's edits to entry ENTRY's committed canvases, a JSON object, written by the web editor. An edit is applied when its canvas is committed: its corners pinned, then moved, turned, scaled and skewed about the centre C of the box its strokes cover, to C + move + R(turn)·K(skew)·S(scale)·(p − C), then re-inked. An edit for a name the entry doesn't commit is warned of; the web editor drops it.
+edits/ENTRY.json: the visual editor's edits to entry ENTRY's committed canvases, a JSON object, written by the web editor, and the objects journaledit places on its pages (see Page layers, below). An edit is applied when its canvas is committed: its corners pinned, then moved, turned, scaled and skewed about the centre C of the box its strokes cover, to C + move + R(turn)·K(skew)·S(scale)·(p − C), then re-inked. An edit for a name the entry doesn't commit is warned of; the web editor drops it, and keeps the pages' objects as they are.
 
 | key | default | what it does | takes |
 |---|---|---|---|
 | `version` | required | Which edits format. | 1. |
 | `canvases` | none | Each committed canvas's edit, by its name. | an object of edits, each an object of the keys below. |
+| `pages` | none | The objects placed on each page, in layers, by the page's label: its name, or page_N for a page without one, N its place in the entry from 0. | an object of labels to { layers } (see Page layers). |
 | `canvases.NAME.move` | [0, 0] | How far it's moved, across and down. | [x, y], finite numbers. |
 | `canvases.NAME.turn` | 0 | How far it's turned, clockwise. | a number of degrees. |
 | `canvases.NAME.scale` | [1, 1] | How many times bigger, across and down; negative flips. Brush sizes stay as they are. | [x, y], numbers not 0. |
@@ -3647,6 +3648,75 @@ edits/ENTRY.json: the visual editor's edits to entry ENTRY's committed canvases,
 | `canvases.NAME.symbolics.ID.symbol_set` | none | The symbol set its symbols are of, in place of the script's. | a symbol set's name. |
 | `canvases.NAME.symbols`, `canvases.NAME.symbol_set` | none | As older files have a symbolic canvas's own: read as its first symbolic's; the web editor writes them under symbolics. | as above. |
 | `canvases.NAME.ink` | none | Its strokes re-inked: color, one colour for all of them in place of their own; opacity, their alpha times this; weight, their brush sizes times this. | an object of color (a colour), opacity (0 to 1) and weight (a positive number), each optional. |
+
+Page layers: what journaledit places on a page, edits/ENTRY.json's pages.LABEL.layers, drawn over the page once the script has run, so scripts don't change. Each layer is a canvas, layer-ID, added on top of the page, the bottom layer first, its objects drawn onto it in order; each object is drawn from a seed of its own (its id's), so none moves another's ink, and the script's ink is as it would be without them. A region is the free region of the page as it is beneath the frame, hidden objects and layers included, so hiding one never moves anything. Frames linked to one content item take up its text where the frame before them left off, in drawing order (page, then layer, then object); a frame with flow: false starts it over. What didn't fit is set as plain text, so marked-up text loses its marks after its first frame. A glyph is its glyphset's glyph as the glyphset has it now, so it changes when that does; its reshaping holds only while the glyph is the one it was made from, and is dropped, with a warning, once that changes. What can't be drawn (layers for a page that isn't there, a region whose point isn't free any more, a frame's path that isn't there or encloses nothing, an illustration or text that fails) is warned of and left out. Every number is finite; ids are letters, digits, _ and -, each layer's and object's its own in the file.
+
+| key | default | what it does | takes |
+|---|---|---|---|
+| `id` | required | The layer's id: its canvas is layer-ID. | letters, digits, _ and -. |
+| `name` | none | Its name in journaledit. | a string. |
+| `hidden` | false | Its objects are there, beneath what's above them, but not drawn. | true or false. |
+| `locked` | false | Keeps journaledit from picking its objects on the page. Changes nothing drawn. | true or false. |
+| `objects` | none | Its objects, in drawing order, each with a kind (below), an id, and hidden and locked as a layer has them. | an array of objects. |
+
+A text object, kind "text", is text written in a frame, as write_inside_path writes it.
+
+| key | default | what it does | takes |
+|---|---|---|---|
+| `frame` | required | Where the text goes: a box; inside a path object of the page, as it is now, closed back to its start; or the free region of the page beneath it that holds a point, at, margin from what's on the page and in from its edges (free_regions_in_page with that clearance and a margin of -margin), parted where narrower than min_width. | { box: [x, y, width, height] }, the width and height above 0; { path: ID }; or { region: { at: [x, y], margin, min_width } }, margin (10) and min_width (0) at least 0. |
+| `turn` | 0 | How far the frame and its text are turned together, clockwise, about the frame's centre. Moving or resizing a frame changes the frame, and the text is set again in it, at its size. | degrees. |
+| `skew` | 0 | How far they're skewed together: further down goes further right. | degrees, under 89 either way. |
+| `text` | required | The text, and how it's set. | a text body (below). |
+
+A text body: a frame's or a path's text.
+
+| key | default | what it does | takes |
+|---|---|---|---|
+| `body` | none | The text itself. | a string. |
+| `markdown` | false | Whether the body is marked up, as markdown(text) reads it. | true or false. |
+| `content` | none | A content item, in place of a body: content/NAME.txt, or NAME.md, set marked up. | a content name. |
+| `flow` | true | A frame linked to a content item takes up its text where the frame before it linked to the item left off; false starts it over. | true or false; frames only. |
+| `style` | plain_hand | Its text style, as text_style(name, #{ size, color }) gives it. | a text style's name. |
+| `size`, `color` | the style's | Its glyph scale and its ink. | a positive number; a colour. |
+| `align` | the style's | How a frame's lines are aligned. | left, center, right or justify; frames only. |
+| `fit` | false | Sets a frame's glyphs as big as they can be, up to its size, and still all fit (the paragraph's fit). | true or false; frames only. |
+| `layout` | the style's, or words | How it wraps: words kept whole, wrapping at spaces, or glyph by glyph (the paragraph's layout). A style that sets a layout keeps it unless this says otherwise. | words or flat. |
+| `mode` | along | How a path's text is set: along it from its start, at its size (path.fill_with_text's first copy); fit, sized to span the whole path (path.fit_text); or repeat, end to end at its size, a space between, until the path is full. | along, fit or repeat; paths only. |
+
+A path object, kind "path": a path, drawn with a pen, and maybe text on it.
+
+| key | default | what it does | takes |
+|---|---|---|---|
+| `d` | required | The path, in page units: moving, turning or reshaping it changes these. | SVG path data. |
+| `pen` | plain_hand's | What it's drawn in: style, a text style whose style (ink and hand) it takes; color, its ink in place of the style's; and brush_size, in place of the style's. | { style, color, brush_size }, each optional. |
+| `drawn` | true | Whether the pen draws it; false for a path that only carries text, or is a frame's. | true or false. |
+| `text` | none | Text on the path. | a text body. |
+
+A glyph object, kind "glyph": a glyph of a glyphset, placed, each point p of it (glyph units, y down) at at + R(turn)·K(skew)·S(scale)·(p·size/2).
+
+| key | default | what it does | takes |
+|---|---|---|---|
+| `glyphset`, `glyph` | required | Which glyph: the glyphset's own, not its fallbacks'. | a glyphset's name; a character or a glyph's name. |
+| `variant` | 0 | Which of its variants. | a whole number, below how many it has. |
+| `at` | required | Where its origin goes. | [x, y]. |
+| `size` | 40 | Its glyph scale. | a positive number. |
+| `scale` | [1, 1] | How much it's stretched each way, over its size; negative mirrors it. | [x, y], neither 0. |
+| `turn`, `skew` | 0 | How far it's turned, clockwise, and skewed, about its origin. | degrees; the skew under 89 either way. |
+| `pen` | plain_hand's | What it's drawn in, as a path's pen. | { style, color, brush_size }. |
+| `reshape` | none | Its own shape in place of the glyph's: d, path data in glyph units, as the glyph's are; and from, the hash of the glyph it was made from, journaledit's. Dropped once the glyph isn't that one. | { d, from }. |
+
+An illustration object, kind "illustration": what illustration(name, options).run(inputs) draws, placed, each point p of it at at + R(turn)·K(skew)·S(scale)·(p − C), C the centre of its bounds.
+
+| key | default | what it does | takes |
+|---|---|---|---|
+| `name` | required | Which illustration. | an illustration type's name. |
+| `options` | its defaults | Its options. | an object of its options' names to values. |
+| `inputs` | its fallbacks | Its inputs: values as lock files write them, or a source of the journal's, named as a chain file's sources are, so it's drawn again when that changes. | an object of its inputs' names to values, or to { "$source": { type, name, options } }: content, style, glyphset or layout. |
+| `example` | false | Inputs it isn't given come from its example() rather than its fallbacks. | true or false. |
+| `canvas` | 0 | Which canvas it draws, of those it gives. | a whole number. |
+| `at` | where it's drawn | Where the centre of what it draws goes. | [x, y]. |
+| `scale` | [1, 1] | How many times bigger, across and down; negative flips. | [x, y], neither 0. |
+| `turn`, `skew` | 0 | How far it's turned, clockwise, and skewed, about its centre. | degrees; the skew under 89 either way. |
 
 glyphsets/NAME.json: a glyphset, a JSON object. Glyph units span about -1 to 1, y down; a glyph scale is 2 of them.
 
@@ -4135,7 +4205,7 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 
 ### `journalbuild NAME [flags]`
 
-Runs a journal's entries, each on its own, with the visual editor's edits (edits/ENTRY.json), and renders their pages, an entry's into a directory named for it. An entry that fails doesn't stop the others rendering: the failures, and why, are listed at the end, and the exit status is 1.
+Runs a journal's entries, each on its own, with the visual editor's edits and the objects journaledit placed on their pages (edits/ENTRY.json), and renders their pages, an entry's into a directory named for it. An entry that fails doesn't stop the others rendering: the failures, and why, are listed at the end, and the exit status is 1.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -4171,3 +4241,28 @@ Runs every lock file's examples, and every chain file's, through lock and unlock
 ### `journalbuild --check-gpu`
 
 Checks that Darkly can render here, that there's a GPU wgpu can use, instead of building a journal. Fails if there isn't one; --svg renders still work without one.
+
+### `journaledit [JOURNAL] [flags]`
+
+The desktop editor, a program of its own (`cargo build --release -p journaledit`): a journal's pages, edited with no code. It shows an entry's pages as journalbuild --svg draws them, or as Darkly renders them, again a moment after the page stops changing (⌘R renders it at once, ⇧⌘R switches between the two), and keeps what's done in the journal's own files, saved on its own about 300 ms after each change, with one undo history for all of them (⌘Z, ⇧⌘Z):
+
+- what it places on pages, in layers (text frames, boxes and regions; paths, with text on them; glyphs; illustrations): edits/ENTRY.json's pages (see Page layers);
+- text styles, styles/NAME.json; content, content/NAME.txt or NAME.md; glyphsets, glyphsets/NAME.json, edited in a glyph editor.
+
+Changing one of the library's styles, content items or glyphsets gives the journal a copy of its own, which stands in for the library's; "Use the library's" drops the copy. Renaming one changes what names it in the journal's edits files, but not in its scripts. A change made outside it (a script, a file) is read again as it's made. Scripts' errors and warnings show beneath the page.
+
+| argument | what it does | takes |
+|---|---|---|
+| `JOURNAL` | Which journal; without one, it lists the journals to pick from. | as journalbuild NAME takes it. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `--entry E` | its first | The entry to open. | an entry's name. |
+| `--page P` | 0 | The page to open. | a page's index (from 0) or name. |
+| `--journals-dir DIR`, `--library DIR` | the repository's | As for journalbuild NAME. | a directory. |
+| `--zoom PERCENT` | the page fitted to the window | Opens zoomed to this, about the page's middle. | a percentage above 0, as 200 or 200%. |
+| `--darkly` | off | Opens showing the page as Darkly renders it. | a flag. |
+| `--darkly-scale S` | 0.5 | Darkly's pixels per page unit. | 0.25, 0.5 or 1. |
+| `--parchment` | off | Darkly renders on parchment. | a flag. |
+| `--snapshot PATH` | off | Saves an image of the window to PATH once the page is drawn, and quits: for checking it without looking. Needs a build with the snapshot feature (`--features snapshot`). | a PNG's path. |
+| `--snapshot-after S` | 0 | Not before S seconds from opening, for changes made meanwhile to show. | a number of seconds. |

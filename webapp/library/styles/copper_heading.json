@@ -10,6 +10,13 @@
   "size": 72,
   "line_height": 1.1,
   "align": "center",
-  "spans": { "strong": { "style": { "passes": 2, "pass_end_jitter": 1.0 } } },
+  "spans": {
+    "strong": {
+      "style": {
+        "passes": 2,
+        "pass_end_jitter": 1.0
+      }
+    }
+  },
   "example": "Dolor Sit Amet"
 }

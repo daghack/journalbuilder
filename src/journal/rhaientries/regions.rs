@@ -155,7 +155,7 @@ fn in_canvas(canvas: Canvas, options: Map) -> RhaiResult<Vec<Dynamic>> {
 
 /// `free_regions` on the page as it's rendered, avoiding its canvases:
 /// its set size, or each canvas's bounds and margin; a tile's own part.
-fn in_page(page: Page, options: Map) -> RhaiResult<Vec<Dynamic>> {
+pub(super) fn in_page(page: Page, options: Map) -> RhaiResult<Vec<Dynamic>> {
     let mut bounds = Aabb::new_invalid();
     let mut canvases = Array::new();
     for canvas in page.canvases() {

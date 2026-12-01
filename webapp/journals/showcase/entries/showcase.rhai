@@ -104,7 +104,12 @@
 //             marks across it (Rim Light, Scatter); and regions: a
 //             canvas laid over others by the shape it covers, contains
 //             and distance_to, points scattered through a region and
-//             kept out of a shape, and the streams canvases draw on
+//             kept out of a shape, and the streams canvases draw on;
+//             and page layers, what journaledit places on a page
+//             (edits/showcase.json's pages): text in boxes, regions and
+//             paths, text along, fitted to and repeated on paths, glyphs
+//             restyled and reshaped, frames threading a content item,
+//             and illustrations given a style by name
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -4530,6 +4535,47 @@ tag.call(regions, "seed(31), a canvas", LEFT + 10, y + 55);
 tag.call(regions, "seed(31) again: the same", LEFT + 370, y + 55);
 tag.call(regions, "the next canvas: its own", LEFT + 730, y + 55);
 book.bind("appendix", regions);
+
+
+// Page layers: what the desktop editor, journaledit, places on a page,
+// kept in edits/showcase.json's pages and drawn over the page once its
+// script has run. The script draws only the labels and what the frames
+// are found round; the text, paths and glyphs are the layers'.
+let placed = sheet("appendix");
+placed.add(subhead("page layers", TOP));
+placed.add(caption("edits/showcase.json's pages: what journaledit places on a page, in layers, drawn over", TOP + 50));
+placed.add(caption("it once the script has run; this page's script draws only the labels and the borders", TOP + 84));
+tag.call(placed, "kind: text, frame: { box }, turn: -4", LEFT, 650);
+let bordered = new_rectangle(vec2(850, 490), 500, 300);
+placed.add(bordered, LINE);
+let blot = new_circle(vec2(900, 490), 62);
+placed.add(blot, heavy).add(blot.hatch(9.0, #{ angle: 0.6 }), CAPTION);
+tag.call(placed, "frame: { region: { at, margin: 14 } }: the free space there", 600, 670);
+tag.call(placed, "frame: { path }: inside a path object", LEFT, 1040);
+tag.call(placed, "kind: path, text: { mode: along }", 600, 790);
+tag.call(placed, "text: { mode: fit }, drawn: false", 600, 920);
+tag.call(placed, "text: { mode: repeat }", 600, 1040);
+tag.call(placed, "kind: glyph, as its glyphset has it", LEFT, 1400);
+tag.call(placed, "pen: { color }, turn: 15, scale", 470, 1400);
+tag.call(placed, "reshape: { d, from }", 840, 1400);
+book.bind("appendix", placed);
+
+// Page layers threading a content item through two regions, and placed
+// illustrations, one with a style it's given by name.
+let threaded = sheet("appendix");
+threaded.add(subhead("page layers: threads and illustrations", TOP));
+threaded.add(caption("frames linked to one content item take up its text where the frame before them left", TOP + 50));
+threaded.add(caption("off; illustrations draw with sources named as a chain's are, and redraw when they change", TOP + 84));
+threaded.add(new_rectangle(vec2(330, 620), 460, 520), LINE);
+threaded.add(new_rectangle(vec2(870, 620), 460, 520), LINE);
+let sprig = new_star(vec2(870, 640), 70, 30, 7);
+threaded.add(sprig, heavy).add(sprig.hatch(8.0, #{ angle: -0.6 }), CAPTION);
+tag.call(threaded, "text: { content: layered }: the thread's first frame", LEFT, 920);
+tag.call(threaded, "the same item: it goes on where the first stopped", 640, 920);
+tag.call(threaded, "kind: illustration, styled_text, turn: -3", LEFT, 1340);
+tag.call(threaded, "inputs: { style: margin_note, a style source }", LEFT, 1370);
+tag.call(threaded, "symbol_ring, options: { base: 7, step: 3 }", 640, 1340);
+book.bind("appendix", threaded);
 
 // ---- the title page and the contents, which go first ----
 

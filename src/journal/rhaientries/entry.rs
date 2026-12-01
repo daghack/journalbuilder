@@ -188,6 +188,11 @@ impl Page {
         }
         Some(rendered)
     }
+    /// Render only the part of the page from `min` to `max` (as
+    /// journalbuild's `--crop` does), or all of it.
+    pub fn set_crop(&mut self, crop: Option<(PVec, PVec)>) {
+        self.crop = crop.map(|(min, max)| Aabb::new(min, max));
+    }
     /// Its set size (`page.size`), if it has one.
     pub fn fixed_size(&self) -> Option<[f32; 2]> {
         self.size.map(|s| [s.x, s.y])

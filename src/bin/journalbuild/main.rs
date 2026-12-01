@@ -294,18 +294,7 @@ fn main() {
 /// The journal `name`: a directory in the first of `journals_dirs` that
 /// has it, or, with a `/`, a path.
 fn open_journal(name: &str, journals_dirs: &[String]) -> Result<Journal, String> {
-    if name.contains('/') {
-        let dir = std::path::PathBuf::from(name);
-        if !dir.is_dir() {
-            return Err(format!("no journal {}: {} isn't a directory", name, dir.display()));
-        }
-        return Journal::open(dir);
-    }
-    let dirs: Vec<_> = journals_dirs.iter().map(|dir| std::path::Path::new(dir).join(name)).collect();
-    match dirs.iter().find(|dir| dir.is_dir()) {
-        Some(dir) => Journal::open(dir),
-        None => Err(format!("no journal {}: none of {} is a directory", name, dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join(", "))),
-    }
+    Journal::find(name, journals_dirs)
 }
 
 fn run(args: &Args) -> Result<(), String> {

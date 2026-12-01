@@ -12,11 +12,11 @@
   "color_jitter": 0.05,
   "ink_load": 0.36,
   "redip_every": 70,
-  "glyph_rotation_jitter": 0.04,
   "glyph_position_jitter": [
     0.03,
     0.05
   ],
+  "glyph_rotation_jitter": 0.04,
   "glyph_scale_jitter": 0.05,
   "baseline_wander": 0.08,
   "glyphset": "eldritch",

@@ -15,7 +15,10 @@ directories; a journal's file stands in for the library's of the same
 name. `edits/ENTRY.json` holds the visual editor's edits to the
 canvases an entry commits to it (`canvas.commit_to_editor(name)`),
 applied at the call; the web editor writes it and drops edits for
-names no longer committed. `journal.json`'s `linked_content` names content
+names no longer committed. Its `pages` holds the objects the desktop
+editor, journaledit, places on pages, in layers (`layers.rs`), drawn
+over each page after the script runs; the web editor keeps them as
+they are. `journal.json`'s `linked_content` names content
 kept outside the journal (folders and files on disk), read when asked for
 and in front of the journal's own. Anything any journal might use goes in the library; what only one
 journal uses goes in that journal. In the library's `lib/` files, a variable a
@@ -174,6 +177,16 @@ and look at the ones you changed (`rsvg-convert docs/images/NAME.svg -o
 isn't in any entry's heading, a library file isn't named in the doc, or
 an example no longer runs or draws what its image shows; it can't see
 options, defaults or changed behaviour: keep those right by hand.
+
+## The desktop editor
+
+journaledit (`editor/`, built with gpui) isn't in smoke.sh, which builds
+only the root package. Build it with `cargo build --release -p
+journaledit --features snapshot`. To check it without looking,
+`--snapshot PATH` saves the window once the page is drawn and quits, and
+`JOURNALEDIT_INPUT` plays steps to it first (clicks and drags in page
+units, actions, fields: `editor/src/script.rs`). What it places on pages
+is drawn by the engine (`layers.rs`), so journalbuild checks that.
 
 ## Checking changes
 

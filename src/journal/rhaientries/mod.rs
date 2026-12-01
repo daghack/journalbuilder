@@ -11,6 +11,7 @@ mod generate;
 mod glyphs;
 mod gradient;
 mod images;
+mod layers;
 mod layout;
 mod locks;
 mod illustrations;
@@ -52,6 +53,11 @@ pub mod lock_inspection {
 pub use canvas::{CanvasData, Stroke};
 pub use edits::{report as commit_report, CanvasEdit, CommitReport, Committed, Edits, EDITS_VERSION};
 pub use entry::{Entry, Page};
+pub use layers::{
+    encloses, glyph_affine, glyph_source, illustration_affine, region_at, source_hash, text_affine, Frame, GlyphObject, IllustrationObject, Layer,
+    LayerReport, Object, ObjectReport, PageLayers, PathObject, PathTextMode, Pen, RegionFrame, Reshape, TextBody, TextObject, ThreadPlace,
+    DEFAULT_GLYPH_SIZE, DEFAULT_REGION_MARGIN, DEFAULT_STYLE, LAYOUTS,
+};
 pub use style::{BrushStyle, HandwritingStyle, Style};
 pub use vec::Vec2;
 use entry::check_name;
@@ -179,6 +185,10 @@ pub struct JournalEngine {
     text_styles: Rc<TextStyleLibrary>,
     symbol_sets: Rc<symbol_sets::SymbolSetLibrary>,
     brushes: Rc<BrushLibrary>,
+    /// The generator scripts and what they call draw from.
+    rng: random::SharedRng,
+    /// What drawing the page layers came to, the last run.
+    layer_report: LayerReport,
 }
 
 /// A JSON object (or null) as a rhai map.
@@ -243,6 +253,7 @@ impl JournalEngine {
         engine.set_module_resolver(resources.lib.module_resolver());
         let rng = random::register(&mut engine);
         let text: TextSource = (symdict.clone(), rng.clone());
+        let generator = rng.clone();
 
         // Styles look their brushes up in these (see `brushes`).
         let brushes = Rc::new(BrushLibrary::new(resources.brushes.clone()));
@@ -347,6 +358,8 @@ impl JournalEngine {
             text_styles,
             symbol_sets,
             brushes,
+            rng: generator,
+            layer_report: LayerReport::default(),
         }
     }
     /// The brushes scripts use: the journal's, in front of the library's.
@@ -361,6 +374,11 @@ impl JournalEngine {
     /// glyph for.
     pub fn glyphsets(&self) -> &Rc<FontBook> {
         &self.symdict
+    }
+    /// The brushes' names, the journal's and the library's, as
+    /// `brush_names()` gives them.
+    pub fn brush_names(&self) -> Vec<String> {
+        self.brushes.names()
     }
     /// The name of every function scripts can call that this crate
     /// registers (not rhai's standard library), with `module::` for those
@@ -400,8 +418,26 @@ impl JournalEngine {
     pub fn build_entry_str(&mut self, script_str: &str) -> Result<Entry, String> {
         self.build_entry(script_str).map_err(|err| err.message)
     }
-    /// `build_entry_str`, with where in the script an error happened.
+    /// `build_entry_str`, with where in the script an error happened: the
+    /// script run (`run_script`), then the page layers drawn over its pages
+    /// (`apply_layers`).
     pub fn build_entry(&mut self, script_str: &str) -> Result<Entry, ScriptError> {
+        let mut entry = self.run_script(script_str)?;
+        self.layer_report = self.apply_layers(&mut entry);
+        Ok(entry)
+    }
+    /// What drawing the page layers came to, the last time `build_entry`
+    /// drew them.
+    pub fn layer_report(&self) -> &LayerReport {
+        &self.layer_report
+    }
+    /// Forget the warnings so far, for an engine that runs again.
+    pub fn clear_warnings(&self) {
+        self.warnings.borrow_mut().clear();
+    }
+    /// Run a journal script, returning the `journal_entry` it built,
+    /// without the page layers.
+    pub fn run_script(&mut self, script_str: &str) -> Result<Entry, ScriptError> {
         self.brushes.use_here();
         self.editor.borrow_mut().committed.clear();
         let mut scope = Scope::new();

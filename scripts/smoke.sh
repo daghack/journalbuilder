@@ -137,11 +137,13 @@ render fixture-pdf smoke/smoke.pdf \
 	-- smoke --journals-dir tests/smoke_journals --pdf --scale 0.25
 # Every page of the showcase, every character with a glyph, quickly: as
 # many Darkly images as journalbuild says it rendered pages, so a page added
-# to the showcase needs nothing here.
+# to the showcase needs nothing here. The layers journaledit places on a page
+# are canvases with images of their own (darkly_PAGE_layer-ID.png), not
+# counted.
 render showcase -- showcase --strict-glyphs --scale 0.25 --supersample 1
 if grep -q "^Rendered" "$OUT/showcase.log" 2>/dev/null; then
 	pages=$(sed -n 's/^Rendered \([0-9]*\) pages* of showcase.*/\1/p' "$OUT/showcase.log")
-	images=$(find "$OUT/showcase/showcase" -name 'darkly_*.png' -size +0 2>/dev/null | wc -l | tr -d ' ')
+	images=$(find "$OUT/showcase/showcase" -name 'darkly_*.png' ! -name 'darkly_*_layer-*.png' -size +0 2>/dev/null | wc -l | tr -d ' ')
 	if [[ "$images" -ne "$pages" ]]; then
 		echo "FAIL showcase: $images Darkly images for $pages rendered pages"
 		FAILURES=$((FAILURES + 1))

@@ -8,7 +8,7 @@ use rayon::prelude::*;
 
 use super::parchment::{self, Sheet};
 use super::paths::trim_decimals;
-use super::canvas::StrokeColor;
+use super::canvas::{Canvas, StrokeColor};
 use super::compose::{self, Placed};
 use super::darkly;
 use super::pdf::PdfWriter;
@@ -162,6 +162,29 @@ pub fn page_svg_image(page: &Page, index: usize, scale: f32) -> Option<RgbaImage
     compose::flatten(layers).map(|placed| placed.image)
 }
 
+/// A page as its SVG renders draw it (see `page_svg_image`), at
+/// `px_per_unit` pixels per page unit, and where its top left corner is
+/// in those pixels, from the page's origin: `None` if nothing is drawn.
+/// Only the page's crop is drawn, if it has one (`Page::set_crop`).
+pub fn page_raster(page: &Page, index: usize, px_per_unit: f32) -> Option<(RgbaImage, (i64, i64))> {
+    // `of_page` doubles the scale, as `svgs` does.
+    let layers: Vec<Placed> = SvgRender::of_page(page, index, px_per_unit / 2.0).into_par_iter().map(|render| {
+        let [x, y, _, _] = render.canvas.svg_view_box(render.scale);
+        let image = render.canvas.to_image(render.scale, render.style.as_ref(), render.seed);
+        Placed { image, at: ((x * render.scale).round() as i64, (y * render.scale).round() as i64) }
+    }).collect();
+    compose::flatten(layers).map(|placed| (placed.image, placed.at))
+}
+
+/// A page's image as `page_image_async` draws it, made of its
+/// `rendered_canvases` (which, unlike the page, can be sent to another
+/// thread), and where the image's top left corner is, in its pixels from
+/// the page's origin, so it can be laid over the page's SVG render.
+/// `label` is the page's.
+pub async fn page_image_placed(canvases: Vec<Canvas>, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<Option<(RgbaImage, (i64, i64))>, String> {
+    placed_page_image(canvases, label, engine, render, progress).await
+}
+
 /// Page images gathered into stitches of `n` (see `stitched`), for a PDF
 /// whose pages are stitches; with no `n`, each image alone.
 pub struct Stitcher {
@@ -240,12 +263,16 @@ pub fn page_image(page: &Page, label: &str, engine: &mut DarklyEngine, render: &
 /// `darkly::render_async`), with `progress` called with how far through the
 /// page it is, from 0 to 1. Fails if the GPU does.
 pub async fn page_image_async(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<Option<RgbaImage>, String> {
+    let canvases = page.rendered_canvases().map(|(_, canvas)| canvas).collect();
+    Ok(placed_page_image(canvases, label, engine, render, progress).await?.map(|(image, _)| image))
+}
+
+async fn placed_page_image(canvases: Vec<Canvas>, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<Option<(RgbaImage, (i64, i64))>, String> {
     let scale = render.scale;
     let mut layers = Vec::new();
     let mut frame = None;
-    let canvases: Vec<_> = page.rendered_canvases().collect();
     let count = canvases.len();
-    for (n, (_, mut canvas)) in canvases.into_iter().enumerate() {
+    for (n, mut canvas) in canvases.into_iter().enumerate() {
         if render.parchment {
             canvas.recolor(StrokeColor::as_ink_on_paper);
         }
@@ -256,7 +283,7 @@ pub async fn page_image_async(page: &Page, label: &str, engine: &mut DarklyEngin
     }
     let Some(ink) = compose::flatten(layers) else { return Ok(None) };
     if !render.parchment {
-        return Ok(Some(ink.image));
+        return Ok(Some((ink.image, ink.at)));
     }
     // A tile or typeset page is a sheet as big as its frame; other pages get
     // a border of paper round their strokes.
@@ -277,7 +304,7 @@ pub async fn page_image_async(page: &Page, label: &str, engine: &mut DarklyEngin
     parchment::soak(&mut ink, &sheet);
     let mut sheet = Placed { image: parchment::paint(&sheet), at: corner };
     compose::draw(&mut sheet, &ink, compose::ink_on_paper);
-    Ok(Some(sheet.image))
+    Ok(Some((sheet.image, sheet.at)))
 }
 
 /// `image` as a PNG file's bytes.

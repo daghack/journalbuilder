@@ -154,6 +154,21 @@ impl BrushGraph {
         &self.name
     }
 
+    /// Feed what makes it the brush it is to `state`, as `==` tells brushes
+    /// apart: its name, its file and the inputs set on it. (Its graph is
+    /// worked out from those, its nodes in a different order each time.)
+    pub fn fingerprint(&self, state: &mut dyn std::hash::Hasher) {
+        for text in [&self.name, &self.source] {
+            state.write(text.as_bytes());
+            state.write_u8(0xff);
+        }
+        for (input, value) in &self.inputs {
+            state.write(input.as_bytes());
+            state.write_u64(value.to_bits());
+        }
+        state.write(format!("{:?}", self.look).as_bytes());
+    }
+
     /// Its graph, as JSON, for `DarklyEngine::set_brush_graph`.
     pub fn graph(&self) -> &str {
         &self.graph

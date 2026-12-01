@@ -72,6 +72,21 @@ WebAssembly. To run it:
 cd webapp/frontend && npm install && npm start
 ```
 
+## Desktop editor
+
+[editor/](editor/) is journaledit, a desktop editor for journal pages
+with no code in it, built with gpui (macOS). It shows an entry's pages as
+journalbuild draws them, or rendered with Darkly as you edit, and places
+text frames, regions, paths, text on paths, glyphs and illustrations on
+them, in layers. It edits text styles, content and glyphsets too, and
+keeps all of it in the journal's own files (what's placed in
+`edits/ENTRY.json`), saved as you go, so journalbuild and the web editor
+draw the same pages:
+
+```bash
+cargo build --release -p journaledit && ./target/release/journaledit showcase
+```
+
 ## Layout
 
 | path | what's there |
@@ -97,6 +112,7 @@ cd webapp/frontend && npm install && npm start
 | `src/journal/rhaientries/` | the rhai API journals and lock files use |
 | `src/lockbuilder/` | runs lock chains forward (lock) and backward (unlock) |
 | `src/bin/journalbuild/` | the command line |
+| `editor/` | journaledit, the desktop editor (above) |
 | `webapp/` | the web editor: `wasm/` (the renderer for the browser) and `frontend/` (the Angular app), with the journals and library above it builds from; see [webapp/README.md](webapp/README.md) |
 | `tests/`, `scripts/smoke.sh` | tests, below |
 

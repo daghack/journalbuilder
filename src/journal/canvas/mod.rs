@@ -823,8 +823,10 @@ fn svg_document(view: [f32; 4], body: &str) -> String {
 
 /// A render as a PNG, the same as `Pixmap::encode_png` makes it without
 /// copying it or dividing by the alpha of the many pixels with nothing on them.
-fn encode_png(mut pixmap: tiny_skia::Pixmap) -> Vec<u8> {
-    let (width, height) = (pixmap.width(), pixmap.height());
+/// A pixmap's colours no longer premultiplied by their alpha, as images
+/// and PNGs keep them.
+fn demultiply(pixmap: &mut tiny_skia::Pixmap) {
+    let width = pixmap.width();
     pixmap.data_mut().par_chunks_mut(4 * width as usize).for_each(|row| {
         for pixel in row.chunks_exact_mut(4) {
             let alpha = pixel[3];
@@ -836,6 +838,11 @@ fn encode_png(mut pixmap: tiny_skia::Pixmap) -> Vec<u8> {
             }
         }
     });
+}
+
+fn encode_png(mut pixmap: tiny_skia::Pixmap) -> Vec<u8> {
+    let (width, height) = (pixmap.width(), pixmap.height());
+    demultiply(&mut pixmap);
     let mut data = Vec::new();
     let mut encoder = png::Encoder::new(&mut data, width, height);
     encoder.set_color(png::ColorType::Rgba);
@@ -927,6 +934,95 @@ impl Canvas {
     /// The tile of a page this canvas renders, if it's one.
     pub fn frame(&self) -> Option<&Frame> {
         self.frame.as_ref()
+    }
+    /// Feed everything it draws to `state` (its strokes' paths, inks,
+    /// brushes, seeds and marks, its bounds and its frame) but none of what
+    /// drawing it works out and keeps, so canvases that draw the same feed
+    /// the same. A brush or picture many strokes share is fed once.
+    pub fn fingerprint(&self, state: &mut dyn std::hash::Hasher) {
+        use crate::journal::paths::PathCmd;
+        fn number(state: &mut dyn std::hash::Hasher, value: f32) {
+            state.write_u32(value.to_bits());
+        }
+        fn text(state: &mut dyn std::hash::Hasher, value: &str) {
+            state.write(value.as_bytes());
+            state.write_u8(0xff);
+        }
+        /// Which of `seen` `item` is, adding it if it's new (and saying so).
+        fn first_time<T>(seen: &mut Vec<*const T>, item: &Arc<T>) -> (usize, bool) {
+            match seen.iter().position(|p| std::ptr::eq(*p, Arc::as_ptr(item))) {
+                Some(index) => (index, false),
+                None => {
+                    seen.push(Arc::as_ptr(item));
+                    (seen.len() - 1, true)
+                }
+            }
+        }
+        let mut brushes = Vec::new();
+        let mut pictures = Vec::new();
+        for value in [self.bounds.mins.x, self.bounds.mins.y, self.bounds.maxs.x, self.bounds.maxs.y] {
+            number(state, value);
+        }
+        text(state, &format!("{:?}", self.frame));
+        state.write_usize(self.strokes.len());
+        for stroke in &self.strokes {
+            for command in stroke.path.commands() {
+                let (tag, values): (u8, &[f32]) = match command {
+                    PathCmd::MoveTo(x, y) => (0, &[*x, *y]),
+                    PathCmd::LineTo(x, y) => (1, &[*x, *y]),
+                    PathCmd::CubicCurveTo(a, b, c, d, e, f) => (2, &[*a, *b, *c, *d, *e, *f]),
+                    PathCmd::QuadraticCurveTo(a, b, c, d) => (3, &[*a, *b, *c, *d]),
+                    PathCmd::ClosePath => (4, &[]),
+                };
+                state.write_u8(tag);
+                for value in values {
+                    number(state, *value);
+                }
+            }
+            state.write_u8(0xfe);
+            let style = &stroke.style;
+            number(state, style.width);
+            match &style.color {
+                StrokeColor::Solid(color) => text(state, color),
+                StrokeColor::Gradient(gradient) => text(state, &format!("{:?}", gradient)),
+                StrokeColor::Image(picture) => {
+                    text(state, &picture.name);
+                    let (index, new) = first_time(&mut pictures, &picture.pixels);
+                    state.write_usize(index);
+                    if new {
+                        state.write_u32(picture.pixels.width());
+                        state.write_u32(picture.pixels.height());
+                        state.write(picture.pixels.as_raw());
+                    }
+                    let placed = format!("{:?} {:?} {:?} {:?} {:?} {:?}", picture.at, picture.size, picture.avoid, picture.avoid_tolerance, picture.transform, picture.opacity);
+                    text(state, &placed);
+                }
+            }
+            if let Some(jitter) = &style.color_jitter {
+                number(state, jitter.amount);
+                state.write_u64(jitter.seed);
+            }
+            if let Some(brush) = &style.brush {
+                let (index, new) = first_time(&mut brushes, &brush.graph);
+                state.write_usize(index);
+                if new {
+                    brush.graph.fingerprint(state);
+                }
+                for value in [brush.size, brush.min_pressure, brush.max_pressure, brush.pool, brush.pool_depth, brush.pressure_variation, brush.variation_length] {
+                    number(state, value);
+                }
+                text(state, &format!("{:?}", brush.pressure_profile));
+            }
+            state.write_u32(stroke.seed.map_or(u32::MAX, |seed| seed));
+            if let Some(ink) = &stroke.ink {
+                for value in [ink.load, ink.from, ink.to] {
+                    number(state, value);
+                }
+            }
+            if let Some(commits) = &stroke.commits {
+                text(state, commits);
+            }
+        }
     }
     pub fn set_frame(&mut self, frame: Option<Frame>) {
         self.frame = frame;
@@ -1121,6 +1217,20 @@ impl Canvas {
     /// The canvas as SVG and that SVG rasterised at `scale` pixels per unit
     /// (with the style's noise added); see `to_svg` for `seed`.
     pub fn to_svg_and_png(&self, scale: f32, stylized: Option<&SvgStyle>, seed: u64) -> (String, Vec<u8>) {
+        let (svg, pixmap) = self.rasterised(scale, stylized, seed, true);
+        (svg.expect("the SVG was asked for"), encode_png(pixmap))
+    }
+    /// The canvas rasterised as `to_svg_and_png` rasterises it, as an image
+    /// rather than a PNG file.
+    pub fn to_image(&self, scale: f32, stylized: Option<&SvgStyle>, seed: u64) -> image::RgbaImage {
+        let (_, mut pixmap) = self.rasterised(scale, stylized, seed, false);
+        demultiply(&mut pixmap);
+        let (width, height) = (pixmap.width(), pixmap.height());
+        image::RgbaImage::from_raw(width, height, pixmap.take()).expect("a pixmap's pixels fill its image")
+    }
+    /// The canvas rasterised at `scale` pixels per unit, and its SVG if
+    /// `want_svg` (a plain canvas makes it either way).
+    fn rasterised(&self, scale: f32, stylized: Option<&SvgStyle>, seed: u64, want_svg: bool) -> (Option<String>, tiny_skia::Pixmap) {
         let (view, (width, height), offset) = self.svg_view(scale);
         // A tile is drawn with a border of extra pixels and cut out of it,
         // so its edges are filled as they would be inside the whole page.
@@ -1135,15 +1245,17 @@ impl Canvas {
                 let marks: Vec<Vec<Mark>> = strokes.into_par_iter().map(|(stroke, stroke_seed)| {
                     Self::stylized_marks(stroke, opts, &mut stroke_rng(seed, stroke_seed), &format!("gradient_{}", stroke_seed))
                 }).collect();
-                let paths: Vec<String> = marks.par_iter().map(|marks| marks_svg(marks, false)).collect();
                 draw_marks(marks.iter().flatten(), view, transform, &mut pixmap);
-                svg_document(view, &committed_groups(&paths, &commits))
+                want_svg.then(|| {
+                    let paths: Vec<String> = marks.par_iter().map(|marks| marks_svg(marks, false)).collect();
+                    svg_document(view, &committed_groups(&paths, &commits))
+                })
             }
             None => {
                 let svg_data = svg_document(view, &self.svg_group_in(None, seed, view, false));
                 let svg_tree = usvg::Tree::from_str(&svg_data, &usvg::Options::default()).expect("Failed to parse SVG");
                 resvg::render(&svg_tree, transform, &mut pixmap.as_mut());
-                svg_data
+                Some(svg_data)
             }
         };
         if bleed > 0 {
@@ -1153,7 +1265,7 @@ impl Canvas {
         if let Some(opts) = stylized {
             Self::stylize_pixmap(&mut pixmap, opts, seed, offset);
         }
-        (svg_data, encode_png(pixmap))
+        (svg_data, pixmap)
     }
     /// A stroke as the shapes SVG draws it with, roughened and tapered: each
     /// subpath an outline, filled. `id` names its gradient, if it has one
