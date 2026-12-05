@@ -12,6 +12,7 @@ use crate::journal::canvas::{Canvas, ColoredStroke, InkAlong, StrokeColor};
 use crate::journal::compose::{self, Placed};
 use crate::journal::canvas::color_jitter::{shifted, Shift};
 use crate::journal::gradient::{colorize, Along, GradientKind};
+use crate::journal::gpu_pixels::{Colorize, Down, Layers, Readback};
 use std::collections::HashSet;
 use std::sync::Arc;
 use crate::journal::brushes::BrushGraph;
@@ -59,7 +60,7 @@ pub fn block_on<T>(future: impl Future<Output = T>) -> T {
 /// Give the GPU time to finish work the engine is waiting on. Natively
 /// that's a short sleep; in a browser, readbacks only complete once control
 /// goes back to its event loop, so it waits for a timer there.
-async fn wait_for_gpu() {
+pub(crate) async fn wait_for_gpu() {
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::sleep(std::time::Duration::from_millis(2));
     #[cfg(target_arch = "wasm32")]
@@ -67,20 +68,22 @@ async fn wait_for_gpu() {
 }
 
 /// Send the GPU the strokes drawn so far. In a browser, also wait for it to
-/// finish them: there nothing else holds back how far the strokes run ahead
-/// of the GPU, and the GPU memory the work holds grows until the browser's
-/// GPU process gives out. Fails if the GPU has (see `gpu_failure`).
+/// finish the strokes sent the time before: there nothing else holds back
+/// how far the strokes run ahead of the GPU, and the GPU memory the work
+/// holds grows until the browser's GPU process gives out. Waiting a batch
+/// behind keeps the GPU drawing one batch while the next is placed. Fails if
+/// the GPU has (see `gpu_failure`).
 async fn catch_up(engine: &mut DarklyEngine) -> Result<(), String> {
     engine.submit_batched_strokes();
     #[cfg(target_arch = "wasm32")]
-    browser::work_done().await?;
+    browser::one_in_flight().await?;
     gpu_failure()
 }
 
 /// Why the GPU can't go on, if it can't: in a browser, if it's been lost
 /// or has reported an error. Natively those panic instead, as wgpu does by
 /// default.
-fn gpu_failure() -> Result<(), String> {
+pub(crate) fn gpu_failure() -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     if let Some(failure) = browser::failure() {
         return Err(failure);
@@ -90,8 +93,9 @@ fn gpu_failure() -> Result<(), String> {
 
 /// The browser's GPU: whether it's failed, and waiting for it.
 #[cfg(target_arch = "wasm32")]
-mod browser {
-    use std::cell::RefCell;
+pub(crate) mod browser {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
     struct Watch {
@@ -102,14 +106,35 @@ mod browser {
     thread_local! {
         /// The GPU of the engine last made on this thread (one per worker).
         static GPU: RefCell<Option<Watch>> = const { RefCell::new(None) };
-        /// Resolves the promise `work_done` is waiting on. (The callback
-        /// wgpu takes must be `Send`, which a JS function isn't, but it's
-        /// called on this thread.)
-        static WORK_DONE: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
+        /// What resolves the promises `until` waits on, by number. (The
+        /// callbacks wgpu takes must be `Send`, which a JS function isn't,
+        /// but they're called on this thread.)
+        static WAITING: RefCell<HashMap<u64, js_sys::Function>> = RefCell::new(HashMap::new());
+        static NEXT: Cell<u64> = const { Cell::new(0) };
+        /// Done when the GPU has done the strokes sent last time.
+        static IN_FLIGHT: RefCell<Option<js_sys::Promise>> = const { RefCell::new(None) };
     }
 
-    /// Keep note of `device` failing, rather than panicking (wgpu's default
-    /// for errors), so a render can stop and say why.
+    /// A promise resolved when the callback `register` hands wgpu is called.
+    pub(crate) fn when(register: impl FnOnce(Box<dyn FnOnce() + Send>)) -> js_sys::Promise {
+        let id = NEXT.replace(NEXT.get() + 1);
+        let promise = js_sys::Promise::new(&mut |resolve, _| {
+            WAITING.with_borrow_mut(|waiting| waiting.insert(id, resolve));
+        });
+        register(Box::new(move || {
+            if let Some(resolve) = WAITING.with_borrow_mut(|waiting| waiting.remove(&id)) {
+                let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
+            }
+        }));
+        promise
+    }
+
+    /// Wait for the promise `when` gave, then say whether the GPU has failed.
+    pub(crate) async fn until(promise: js_sys::Promise) -> Result<(), String> {
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+        failure().map_or(Ok(()), Err)
+    }
+
     pub(super) fn watch(device: &wgpu::Device, queue: &wgpu::Queue) {
         let failure: Arc<Mutex<Option<String>>> = Arc::default();
         let lost = failure.clone();
@@ -127,19 +152,17 @@ mod browser {
         GPU.with_borrow(|gpu| gpu.as_ref().and_then(|gpu| gpu.failure.lock().unwrap().clone()))
     }
 
-    /// Wait until the GPU has done the work sent to it so far.
-    pub(super) async fn work_done() -> Result<(), String> {
+    /// Wait until the GPU has done the work sent to it up to the last time
+    /// this was called, leaving the work sent since to run.
+    pub(super) async fn one_in_flight() -> Result<(), String> {
         let Some(queue) = GPU.with_borrow(|gpu| gpu.as_ref().map(|gpu| gpu.queue.clone())) else {
             return Ok(());
         };
-        let done = js_sys::Promise::new(&mut |resolve, _| WORK_DONE.set(Some(resolve)));
-        queue.on_submitted_work_done(|| {
-            if let Some(resolve) = WORK_DONE.take() {
-                let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
-            }
-        });
-        let _ = wasm_bindgen_futures::JsFuture::from(done).await;
-        failure().map_or(Ok(()), Err)
+        let sent = when(|done| queue.on_submitted_work_done(done));
+        match IN_FLIGHT.replace(Some(sent)) {
+            Some(before) => until(before).await,
+            None => failure().map_or(Ok(()), Err),
+        }
     }
 }
 
@@ -221,6 +244,31 @@ pub fn render(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersampl
 /// strokes takes it to `STROKES_SHARE`, reading back and filtering the rest.
 /// Fails if the GPU does (see `gpu_failure`).
 pub async fn render_async(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, progress: &mut dyn FnMut(f32)) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>, String> {
+    let rendered = render_started(canvas, engine, scale, supersample, progress).await?.image().await?;
+    progress(1.0);
+    Ok(rendered)
+}
+
+/// A canvas's render, ready or on its way back from the GPU.
+pub enum Rendered {
+    Ready(ImageBuffer<Rgba<u8>, Vec<u8>>),
+    Reading(Readback),
+}
+
+impl Rendered {
+    /// The image, once it's back. Fails if the GPU does.
+    pub async fn image(self) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>, String> {
+        match self {
+            Rendered::Ready(image) => Ok(image),
+            Rendered::Reading(readback) => readback.image().await,
+        }
+    }
+}
+
+/// `render_async` up to its strokes being drawn and the GPU being sent the
+/// rest: the image comes back while the CPU gets on with the next thing.
+/// `progress` goes up to `STROKES_SHARE`.
+pub async fn render_started(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, progress: &mut dyn FnMut(f32)) -> Result<Rendered, String> {
     // The page this canvas is (a tile of), as its own render would size it.
     let (page_origin, extents, tile) = match canvas.frame() {
         Some(frame) => (frame.page.mins, frame.page_extents(), Some(frame)),
@@ -247,14 +295,8 @@ pub async fn render_async(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32
     let rx1 = ((x1 + bleed) as f64 * k.0).ceil() as i64;
     let ry1 = ((y1 + bleed) as f64 * k.1).ceil() as i64;
     resize_canvas(engine, (rx1 - rx0) as u32, (ry1 - ry0) as u32);
-    let rendered = render_canvas(canvas, engine, page_origin, (rx0 as f32, ry0 as f32), ratio, scale * k.0.max(k.1) as f32, progress).await?;
-    let rendered = if supersampled {
-        downsample(&rendered, (rx0, ry0), k, (x0, y0), ((x1 - x0) as u32, (y1 - y0) as u32))
-    } else {
-        rendered
-    };
-    progress(1.0);
-    Ok(rendered)
+    let down = supersampled.then(|| Down { src_origin: (rx0, ry0), k, out_origin: (x0, y0), out_size: ((x1 - x0) as u32, (y1 - y0) as u32) });
+    render_canvas(canvas, engine, page_origin, (rx0 as f32, ry0 as f32), ratio, scale * k.0.max(k.1) as f32, down.as_ref(), progress).await
 }
 
 /// The Lanczos-3 kernel.
@@ -274,7 +316,7 @@ fn lanczos3(t: f64) -> f64 {
 /// pixels `x * k` to `(x + 1) * k`, both counted from the page's corner;
 /// the source starts at `src_origin`. Pixels past the source are
 /// transparent, but still count in the weights' total.
-fn filter_weights(out_origin: i64, count: u32, k: f64, src_origin: i64) -> Vec<(i64, Vec<f32>)> {
+pub(crate) fn filter_weights(out_origin: i64, count: u32, k: f64, src_origin: i64) -> Vec<(i64, Vec<f32>)> {
     (0..count as i64).map(|j| {
         let center = (out_origin + j) as f64 * k + k / 2.0 - src_origin as f64;
         let (first, last) = ((center - 3.0 * k).floor() as i64, (center + 3.0 * k).ceil() as i64);
@@ -358,15 +400,24 @@ fn downsample(src: &ImageBuffer<Rgba<u8>, Vec<u8>>, src_origin: (i64, i64), k: (
 /// in white on a layer of their own (with any strokes next to them sharing
 /// the gradient), then coloured pixel by pixel and laid over what's below.
 /// Brushes that move ink (Smudge, Blur) don't reach across those layers.
-async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, page_origin: Vec2, offset: (f32, f32), ratio: Vec2, brush_scale: f32, progress: &mut dyn FnMut(f32)) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>, String> {
+///
+/// The render is filtered down by `down` if given (see `downsample`). The
+/// passes are put together and filtered on the GPU (`gpu_pixels`), and on
+/// the CPU only for a render too big for that, or with `JOURNAL_CPU_PIXELS`
+/// set.
+#[allow(clippy::too_many_arguments)]
+async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, page_origin: Vec2, offset: (f32, f32), ratio: Vec2, brush_scale: f32, down: Option<&Down>, progress: &mut dyn FnMut(f32)) -> Result<Rendered, String> {
     let (engine_canvas_width, engine_canvas_height) = engine.canvas_dimensions();
     let origin = page_origin + Vec2::new(offset.0 / ratio.x, offset.1 / ratio.y);
     let view_max = origin + Vec2::new(engine_canvas_width as f32 / ratio.x, engine_canvas_height as f32 / ratio.y);
     let strokes: Vec<(&ColoredStroke, u32)> = canvas.strokes().iter().zip(canvas.stroke_seeds())
         .filter(|(stroke, _)| Canvas::stroke_reaches(stroke, origin, view_max, 0.0))
         .collect();
+    let cpu = std::env::var_os("JOURNAL_CPU_PIXELS").is_some();
+    let mut layers = if cpu { None } else { Layers::new(engine) };
     let mut pen = Pen { engine, page_origin, offset, ratio, brush_scale, loaded: None, loaded_size: None, drawn: 0, warned_colors: HashSet::new(), warned_saturation: HashSet::new() };
     let mut rendered: Option<Placed> = None;
+    let mut passes = 0;
     let mut done = 0;
     for pass in strokes.chunk_by(|a, b| a.0.style.color.gradient() == b.0.style.color.gradient()) {
         let gradient = pass[0].0.style.color.gradient();
@@ -386,6 +437,14 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, page_origin: 
                 reach = reach.max(stroke.style.brush.as_ref().map_or(0.0, |b| b.size) * brush_scale);
             }
         }
+        passes += 1;
+        if let Some(layers) = layers.as_mut() {
+            let along = gradient.filter(|g| g.per_stroke() || jittered).map(|_| Along::new(along, reach));
+            let colour = gradient.map(|gradient| Colorize { gradient, page_origin, offset, ratio, along: along.as_ref() });
+            layers.add(pen.engine, colour.as_ref());
+            pen.engine.remove_layer(layer).expect("Failed to remove layer");
+            continue;
+        }
         let mut image = export(pen.engine, layer).await?;
         if let Some(gradient) = gradient {
             let to_canvas = |x: f32, y: f32| page_origin + Vec2::new((x + offset.0) / ratio.x, (y + offset.1) / ratio.y);
@@ -398,14 +457,27 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, page_origin: 
             Some(below) => compose::draw(below, &image, compose::over),
         }
     }
-    match rendered {
-        Some(rendered) => Ok(rendered.image),
+    if let Some(mut layers) = layers {
+        // Nothing reaches it: an empty render.
+        if passes == 0 {
+            let layer = pen.engine.add_raster_layer(None);
+            layers.add(pen.engine, None);
+            pen.engine.remove_layer(layer).expect("Failed to remove layer");
+        }
+        return Ok(Rendered::Reading(layers.finish(pen.engine, down)));
+    }
+    let rendered = match rendered {
+        Some(rendered) => rendered.image,
         // Nothing reaches it: an empty render.
         None => {
             let layer = pen.engine.add_raster_layer(None);
-            export(pen.engine, layer).await
+            export(pen.engine, layer).await?
         }
-    }
+    };
+    Ok(Rendered::Ready(match down {
+        Some(d) => downsample(&rendered, d.src_origin, d.k, d.out_origin, d.out_size),
+        None => rendered,
+    }))
 }
 
 /// Draws strokes into the engine, keeping track of the brush it has

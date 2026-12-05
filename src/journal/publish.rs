@@ -8,7 +8,7 @@ use rayon::prelude::*;
 
 use super::parchment::{self, Sheet};
 use super::paths::trim_decimals;
-use super::canvas::StrokeColor;
+use super::canvas::{Frame, StrokeColor};
 use super::compose::{self, Placed};
 use super::darkly;
 use super::pdf::PdfWriter;
@@ -58,14 +58,47 @@ fn pages_progress(entry: &Entry, what: &str, only: Option<&[usize]>) -> Progress
 #[cfg(not(target_arch = "wasm32"))]
 pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: &Render, only: Option<&[usize]>) -> Result<(), String> {
     let mut progress = pages_progress(entry, "Rendering", only);
+    // Each canvas comes back from the GPU, and is saved, while the next
+    // one's strokes are drawn.
+    let mut previous: Option<(String, darkly::Rendered)> = None;
+    let save = |(filename, rendered): (String, darkly::Rendered)| -> Result<(), String> {
+        darkly::block_on(rendered.image())?.save(&filename).map_err(|e| write_error(&filename, e))
+    };
     for (i, page) in entry.selected_pages(only) {
         for (label, canvas) in page.rendered_canvases() {
             progress.start(&format!("{} {}", page.label(i), label));
             let filename = format!("{}/darkly_{}_{}.png", dir, page.label(i), label);
-            darkly::render(&canvas, engine, render.scale, render.supersample)
-                .save(&filename).map_err(|e| write_error(&filename, e))?;
+            let rendered = darkly::block_on(darkly::render_started(&canvas, engine, render.scale, render.supersample, &mut |_| {}))?;
+            if let Some(before) = previous.replace((filename, rendered)) {
+                save(before)?;
+            }
         }
         progress.step();
+    }
+    if let Some(last) = previous {
+        save(last)?;
+    }
+    Ok(())
+}
+
+/// Each selected page's image (see `page_image`) handed in turn to `each`
+/// with the page's label: a page's image comes back from the GPU while the
+/// next page's strokes are drawn.
+#[cfg(not(target_arch = "wasm32"))]
+fn each_page_image(entry: &Entry, engine: &mut DarklyEngine, render: &Render, only: Option<&[usize]>, mut each: impl FnMut(String, Option<RgbaImage>) -> Result<(), String>) -> Result<(), String> {
+    let mut progress = pages_progress(entry, "Rendering", only);
+    let mut previous: Option<(String, StartedPage)> = None;
+    for (i, page) in entry.selected_pages(only) {
+        let label = page.label(i);
+        progress.start(&label);
+        let started = darkly::block_on(page_started(page, &label, engine, render, &mut |_| {}))?;
+        if let Some((label, before)) = previous.replace((label, started)) {
+            each(label, darkly::block_on(before.image(engine))?)?;
+        }
+        progress.step();
+    }
+    if let Some((label, last)) = previous {
+        each(label, darkly::block_on(last.image(engine))?)?;
     }
     Ok(())
 }
@@ -76,20 +109,17 @@ pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render
 /// holds (see `stitch_label`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: &Render, only: Option<&[usize]>, stitch: Option<usize>) -> Result<(), String> {
-    let mut progress = pages_progress(entry, "Rendering", only);
     let mut images = Vec::new();
-    for (i, page) in entry.selected_pages(only) {
-        let label = page.label(i);
-        progress.start(&label);
-        if let Some(image) = page_image(page, &label, engine, render) {
+    each_page_image(entry, engine, render, only, |label, image| {
+        if let Some(image) = image {
             let filename = format!("{}/darkly_{}.png", dir, label);
             image.save(&filename).map_err(|e| write_error(&filename, e))?;
             if stitch.is_some() {
                 images.push((label, image));
             }
         }
-        progress.step();
-    }
+        Ok(())
+    })?;
     if let Some(n) = stitch {
         for group in images.chunks(n) {
             // A page alone is its own image already.
@@ -204,15 +234,12 @@ pub fn add_pdf_page<W: std::io::Write + std::io::Seek>(pdf: &mut PdfWriter<W>, i
 pub fn pdf(entry: &Entry, engine: &mut DarklyEngine, path: &str, title: &str, render: &Render, only: Option<&[usize]>, stitch: Option<usize>) -> Result<(), String> {
     let mut pdf = PdfWriter::create(path).map_err(|e| write_error(path, e))?;
     let mut stitcher = Stitcher::new(stitch);
-    let mut progress = pages_progress(entry, "Rendering", only);
-    for (i, page) in entry.selected_pages(only) {
-        progress.start(&page.label(i));
-        let image = page_image(page, &page.label(i), engine, render);
-        progress.step();
+    each_page_image(entry, engine, render, only, |_, image| {
         if let Some(sheet) = image.and_then(|image| stitcher.push(image)) {
             add_pdf_page(&mut pdf, &sheet, render.scale).map_err(|e| write_error(path, e))?;
         }
-    }
+        Ok(())
+    })?;
     if let Some(sheet) = stitcher.finish() {
         add_pdf_page(&mut pdf, &sheet, render.scale).map_err(|e| write_error(path, e))?;
     }
@@ -240,8 +267,28 @@ pub fn page_image(page: &Page, label: &str, engine: &mut DarklyEngine, render: &
 /// `darkly::render_async`), with `progress` called with how far through the
 /// page it is, from 0 to 1. Fails if the GPU does.
 pub async fn page_image_async(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<Option<RgbaImage>, String> {
+    let started = page_started(page, label, engine, render, progress).await?;
+    let image = started.image(engine).await?;
+    progress(1.0);
+    Ok(image)
+}
+
+/// A page whose strokes are drawn and whose canvases are on their way back
+/// from the GPU (see `page_started`).
+pub struct StartedPage {
+    canvases: Vec<((i64, i64), darkly::Rendered)>,
+    frame: Option<Frame>,
+    label: String,
+    scale: f32,
+    parchment: bool,
+}
+
+/// `page_image_async` up to its strokes being drawn: the rest comes back
+/// from the GPU while the CPU draws the next page's (`StartedPage::image`).
+/// `progress` stops short of 1.
+pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<StartedPage, String> {
     let scale = render.scale;
-    let mut layers = Vec::new();
+    let mut started = Vec::new();
     let mut frame = None;
     let canvases: Vec<_> = page.rendered_canvases().collect();
     let count = canvases.len();
@@ -251,33 +298,50 @@ pub async fn page_image_async(page: &Page, label: &str, engine: &mut DarklyEngin
         }
         frame = frame.or(canvas.frame().copied());
         let mut canvas_progress = |done: f32| progress((n as f32 + done) / count as f32);
-        let image = darkly::render_async(&canvas, engine, scale, render.supersample, &mut canvas_progress).await?;
-        layers.push(Placed { at: canvas.render_origin(scale), image });
+        let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, &mut canvas_progress).await?;
+        started.push((canvas.render_origin(scale), rendered));
     }
-    let Some(ink) = compose::flatten(layers) else { return Ok(None) };
-    if !render.parchment {
-        return Ok(Some(ink.image));
+    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment })
+}
+
+impl StartedPage {
+    /// The page's image, once its canvases are back, `None` if nothing is
+    /// drawn. Fails if the GPU does.
+    pub async fn image(self, engine: &mut DarklyEngine) -> Result<Option<RgbaImage>, String> {
+        let StartedPage { canvases, frame, label, scale, parchment } = self;
+        let mut layers = Vec::new();
+        for (at, rendered) in canvases {
+            layers.push(Placed { at, image: rendered.image().await? });
+        }
+        let Some(ink) = compose::flatten(layers) else { return Ok(None) };
+        if !parchment {
+            return Ok(Some(ink.image));
+        }
+        // A tile or typeset page is a sheet as big as its frame; other pages get
+        // a border of paper round their strokes.
+        let (corner, size) = match frame {
+            Some(frame) => {
+                let [x0, y0, x1, y1] = frame.pixels(frame.page_pixels(scale)).map(|v| v as i64);
+                let page = ((frame.page.mins.x * scale).round() as i64, (frame.page.mins.y * scale).round() as i64);
+                ((page.0 + x0, page.1 + y0), ((x1 - x0) as u32, (y1 - y0) as u32))
+            }
+            None => {
+                let (w, h) = ink.image.dimensions();
+                let border = (w.max(h) as f32 * PAPER_BORDER).max(PAPER_BORDER_MIN * scale).round() as u32;
+                ((ink.at.0 - border as i64, ink.at.1 - border as i64), (w + 2 * border, h + 2 * border))
+            }
+        };
+        let sheet = Sheet { corner, size, scale, seed: stable_hash(&label) };
+        if std::env::var_os("JOURNAL_CPU_PIXELS").is_none()
+            && let Some(page) = crate::journal::gpu_pixels::on_parchment(engine, &ink, &sheet).await? {
+            return Ok(Some(page));
+        }
+        let mut ink = ink;
+        parchment::soak(&mut ink, &sheet);
+        let mut sheet = Placed { image: parchment::paint(&sheet), at: corner };
+        compose::draw(&mut sheet, &ink, compose::ink_on_paper);
+        Ok(Some(sheet.image))
     }
-    // A tile or typeset page is a sheet as big as its frame; other pages get
-    // a border of paper round their strokes.
-    let (corner, size) = match frame {
-        Some(frame) => {
-            let [x0, y0, x1, y1] = frame.pixels(frame.page_pixels(scale)).map(|v| v as i64);
-            let page = ((frame.page.mins.x * scale).round() as i64, (frame.page.mins.y * scale).round() as i64);
-            ((page.0 + x0, page.1 + y0), ((x1 - x0) as u32, (y1 - y0) as u32))
-        }
-        None => {
-            let (w, h) = ink.image.dimensions();
-            let border = (w.max(h) as f32 * PAPER_BORDER).max(PAPER_BORDER_MIN * scale).round() as u32;
-            ((ink.at.0 - border as i64, ink.at.1 - border as i64), (w + 2 * border, h + 2 * border))
-        }
-    };
-    let sheet = Sheet { corner, size, scale, seed: stable_hash(label) };
-    let mut ink = ink;
-    parchment::soak(&mut ink, &sheet);
-    let mut sheet = Placed { image: parchment::paint(&sheet), at: corner };
-    compose::draw(&mut sheet, &ink, compose::ink_on_paper);
-    Ok(Some(sheet.image))
 }
 
 /// `image` as a PNG file's bytes.

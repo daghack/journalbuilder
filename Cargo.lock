@@ -531,7 +531,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "darkly"
 version = "0.1.0"
-source = "git+https://github.com/daghack/darkly.git?rev=b437050c8bb093cc1887433e7e2a3327866e5158#b437050c8bb093cc1887433e7e2a3327866e5158"
+source = "git+https://github.com/daghack/darkly.git?rev=6af84750a5ebbc7c6e821a1e8ca2e67dfdba1df5#6af84750a5ebbc7c6e821a1e8ca2e67dfdba1df5"
 dependencies = [
  "base64 0.23.1",
  "bytemuck",
@@ -561,7 +561,7 @@ dependencies = [
 [[package]]
 name = "darkly-macros"
 version = "0.1.0"
-source = "git+https://github.com/daghack/darkly.git?rev=b437050c8bb093cc1887433e7e2a3327866e5158#b437050c8bb093cc1887433e7e2a3327866e5158"
+source = "git+https://github.com/daghack/darkly.git?rev=6af84750a5ebbc7c6e821a1e8ca2e67dfdba1df5#6af84750a5ebbc7c6e821a1e8ca2e67dfdba1df5"
 dependencies = [
  "proc-macro2",
  "quote",

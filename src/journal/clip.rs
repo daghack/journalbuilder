@@ -135,9 +135,26 @@ fn subpaths(path: &StrokePath) -> Vec<Subpath> {
     out
 }
 
-/// The shape's outline, as rings of edges.
+/// An edge of the shape's outline, from `a` to `b`, in the bands it spans.
+#[derive(Clone, Copy)]
+struct Edge {
+    a: Vec2,
+    b: Vec2,
+    ring: u32,
+    /// The first band it's listed in.
+    first_band: u32,
+    min_x: f32,
+    max_x: f32,
+}
+
+/// The shape's outline, as rings of edges, listed by horizontal bands so a
+/// point or chord meets only the edges at its height. Each band lists every
+/// edge whose height overlaps it, in ring order.
 struct Shape {
-    rings: Vec<Vec<Vec2>>,
+    rings: usize,
+    bands: Vec<Vec<Edge>>,
+    /// Bands per unit of height.
+    band_scale: f32,
     min: Vec2,
     max: Vec2,
     rule: FillRule,
@@ -150,11 +167,29 @@ impl Shape {
             .filter(|points| points.len() >= 3)
             .collect();
         let (min, max) = rings.iter().flatten().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-        Shape { rings, min, max, rule }
+        let edge_count: usize = rings.iter().map(Vec::len).sum();
+        // About four edges a band on a shape of even height.
+        let count = (edge_count / 4).clamp(1, 4096);
+        let height = max.y - min.y;
+        let band_scale = if height > 0.0 { count as f32 / height } else { 0.0 };
+        let mut shape = Shape { rings: rings.len(), bands: vec![Vec::new(); count], band_scale, min, max, rule };
+        for (r, ring) in rings.iter().enumerate() {
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let (first, last) = (shape.band(a.y.min(b.y)), shape.band(a.y.max(b.y)));
+                let edge = Edge { a, b, ring: r as u32, first_band: first as u32, min_x: a.x.min(b.x), max_x: a.x.max(b.x) };
+                for band in &mut shape.bands[first..=last] {
+                    band.push(edge);
+                }
+            }
+        }
+        shape
     }
 
-    fn edges(&self) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
-        self.rings.iter().flat_map(|ring| (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()])))
+    /// The band at height `y`. Monotonic in `y`, so an edge spanning a
+    /// height is listed in that height's band.
+    fn band(&self, y: f32) -> usize {
+        (((y - self.min.y) * self.band_scale) as usize).min(self.bands.len() - 1)
     }
 
     fn contains(&self, p: Vec2) -> bool {
@@ -162,23 +197,32 @@ impl Shape {
             return false;
         }
         let (mut depth, mut rings_inside) = (0, 0);
-        for ring in &self.rings {
-            // The ring's winding number round p.
-            let mut winding = 0;
-            for i in 0..ring.len() {
-                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                let side = (b - a).perp_dot(p - a);
-                if a.y <= p.y && b.y > p.y && side > 0.0 {
-                    winding += 1;
-                } else if a.y > p.y && b.y <= p.y && side < 0.0 {
-                    winding -= 1;
+        // Each ring's winding number round p, from its edges at p's height
+        // (no other edge counts), which the band lists ring by ring.
+        let mut ring = u32::MAX;
+        let mut winding = 0;
+        for edge in &self.bands[self.band(p.y)] {
+            if edge.ring != ring {
+                depth += winding;
+                if winding != 0 {
+                    rings_inside += 1;
                 }
+                ring = edge.ring;
+                winding = 0;
             }
-            depth += winding;
-            if winding != 0 {
-                rings_inside += 1;
+            let (a, b) = (edge.a, edge.b);
+            let side = (b - a).perp_dot(p - a);
+            if a.y <= p.y && b.y > p.y && side > 0.0 {
+                winding += 1;
+            } else if a.y > p.y && b.y <= p.y && side < 0.0 {
+                winding -= 1;
             }
         }
+        depth += winding;
+        if winding != 0 {
+            rings_inside += 1;
+        }
+        debug_assert!(rings_inside as usize <= self.rings);
         inside(depth, rings_inside, self.rule)
     }
 
@@ -189,17 +233,39 @@ impl Shape {
             return;
         }
         let r = q - p;
-        for (a, b) in self.edges() {
-            let w = b - a;
-            let denominator = r.perp_dot(w);
-            if denominator == 0.0 {
-                continue;
+        // Edges well clear of the chord's box can't cross it; the margin
+        // keeps those that touch it, as rounding might let them.
+        let margin = 1e-3 * (1.0 + (self.max - self.min).abs().max_element() + r.abs().max_element());
+        let (x0, x1) = (p.x.min(q.x) - margin, p.x.max(q.x) + margin);
+        let (first, last) = (self.band(p.y.min(q.y) - margin), self.band(p.y.max(q.y) + margin));
+        for (k, band) in self.bands[first..=last].iter().enumerate() {
+            let k = (first + k) as u32;
+            for edge in band {
+                // An edge in several of these bands is tested in the first.
+                if edge.first_band.max(first as u32) != k || edge.max_x < x0 || edge.min_x > x1 {
+                    continue;
+                }
+                let (a, b) = (edge.a, edge.b);
+                if a.y.max(b.y) < p.y.min(q.y) - margin || a.y.min(b.y) > p.y.max(q.y) + margin {
+                    continue;
+                }
+                self.cross(p, r, a, b, out);
             }
-            let s = (a - p).perp_dot(w) / denominator;
-            let u = (a - p).perp_dot(r) / denominator;
-            if (0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&u) {
-                out.push(s);
-            }
+        }
+    }
+
+    /// Where along the chord from `p` by `r` it crosses the edge from `a`
+    /// to `b`, if it does.
+    fn cross(&self, p: Vec2, r: Vec2, a: Vec2, b: Vec2, out: &mut Vec<f32>) {
+        let w = b - a;
+        let denominator = r.perp_dot(w);
+        if denominator == 0.0 {
+            return;
+        }
+        let s = (a - p).perp_dot(w) / denominator;
+        let u = (a - p).perp_dot(r) / denominator;
+        if (0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&u) {
+            out.push(s);
         }
     }
 }

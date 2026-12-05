@@ -108,6 +108,30 @@ impl Along {
         Along { cell, cells }
     }
 
+    /// The points as a grid of cells covering them, for searching on the
+    /// GPU as `near` does: each cell's points in a run of their own, in the
+    /// order `near` meets them.
+    pub fn packed(&self) -> PackedAlong {
+        let mut keys = self.cells.keys();
+        let Some(&first) = keys.next() else {
+            return PackedAlong { cell: self.cell, origin: (0, 0), size: (0, 0), starts: vec![0, 0], points: Vec::new() };
+        };
+        let (min, max) = keys.fold((first, first), |(min, max), &(x, y)| ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y))));
+        let size = ((max.0 - min.0 + 1) as u32, (max.1 - min.1 + 1) as u32);
+        let mut starts = Vec::with_capacity(size.0 as usize * size.1 as usize + 1);
+        let mut points = Vec::new();
+        for y in min.1..=max.1 {
+            for x in min.0..=max.0 {
+                starts.push((points.len() / 8) as u32);
+                for (p, t, shift) in self.cells.get(&(x, y)).into_iter().flatten() {
+                    points.extend([p.x, p.y, *t, 0.0, shift[0], shift[1], shift[2], 0.0]);
+                }
+            }
+        }
+        starts.push((points.len() / 8) as u32);
+        PackedAlong { cell: self.cell, origin: min, size, starts, points }
+    }
+
     fn key(p: Vec2, cell: f32) -> (i32, i32) {
         ((p.x / cell).floor() as i32, (p.y / cell).floor() as i32)
     }
@@ -141,6 +165,18 @@ impl Along {
         }
         best.map_or((0.0, [0.0; 3]), |(_, t, shift)| (t, shift))
     }
+}
+
+/// An `Along` laid out for the GPU (see `Along::packed`): its cell size,
+/// the first cell and how many across and down, where each cell's points
+/// start (one past the last cell's at the end), and the points, eight
+/// numbers each: x, y, t, 0, then the shift and 0.
+pub struct PackedAlong {
+    pub cell: f32,
+    pub origin: (i32, i32),
+    pub size: (u32, u32),
+    pub starts: Vec<u32>,
+    pub points: Vec<f32>,
 }
 
 /// Colour a render of strokes drawn in white with `gradient`, in place:

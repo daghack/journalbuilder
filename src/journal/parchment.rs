@@ -67,6 +67,57 @@ pub fn soak(ink: &mut Placed, sheet: &Sheet) {
     });
 }
 
+/// What the GPU's copy of the texture (`gpu_parchment.wgsl`) needs that it
+/// can't work out itself: the noise layers' permutation tables, 256 each,
+/// and the specks, worked out here because their hash is 64-bit. The specks
+/// are a grid of `SPECK_CELL`-unit cells from `speck_origin`, `speck_size`
+/// across and down, covering every cell a pixel of the sheet looks at: per
+/// cell its speck's centre, radius and darkness, or a radius of -1 for none.
+pub struct GpuTexture {
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+    pub tables: Vec<u32>,
+    pub speck_origin: (i32, i32),
+    pub speck_size: (u32, u32),
+    pub specks: Vec<f32>,
+}
+
+pub fn gpu_texture(sheet: &Sheet) -> GpuTexture {
+    use noise::permutationtable::{NoiseHasher, PermutationTable};
+    let texture = Texture::new(sheet);
+    let tables = (0..LAYERS)
+        .flat_map(|i| {
+            let table = PermutationTable::new(hash(sheet.seed, i as i64, 0) as u32);
+            (0..256isize).map(move |v| table.hash(&[v]) as u32)
+        })
+        .collect();
+    let cell = |v: f64| (v / SPECK_CELL).floor() as i64;
+    let (x0, y0) = (cell(texture.min[0]) - 1, cell(texture.min[1]) - 1);
+    let (x1, y1) = (cell(texture.max[0]) + 1, cell(texture.max[1]) + 1);
+    let mut specks = Vec::new();
+    for cy in y0..=y1 {
+        for cx in x0..=x1 {
+            specks.extend(match texture.speck(cx, cy, SPECK_DENSITY) {
+                Some(([x, y], radius, dark)) => [x as f32, y as f32, radius as f32, dark as f32],
+                None => [0.0, 0.0, -1.0, 0.0],
+            });
+        }
+    }
+    GpuTexture {
+        min: texture.min.map(|v| v as f32),
+        max: texture.max.map(|v| v as f32),
+        tables,
+        speck_origin: (x0 as i32, y0 as i32),
+        speck_size: ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32),
+        specks,
+    }
+}
+
+/// Grit specks are one to a cell this many units across, at most.
+const SPECK_CELL: f64 = 14.0;
+/// The share of cells with a speck.
+const SPECK_DENSITY: f64 = 0.05;
+
 type Rgb = [f64; 3];
 
 fn rgb(hex: u32) -> Rgb {
@@ -178,22 +229,27 @@ impl Texture {
         (0.5 + 0.5 * (0.3 * broad + 0.45 * blotch + 0.25 * grain)).clamp(0.0, 1.0)
     }
 
+    /// The speck in cell `(cx, cy)`, if it has one: its centre, radius and
+    /// darkness.
+    fn speck(&self, cx: i64, cy: i64, density: f64) -> Option<([f64; 2], f64, f64)> {
+        let h = hash(self.seed ^ 0x5eed, cx, cy);
+        if unit(h) > density {
+            return None;
+        }
+        let u = |k: u64| unit(hash(h, k as i64, 7));
+        let centre = [cx as f64 * SPECK_CELL + u(1) * SPECK_CELL, cy as f64 * SPECK_CELL + u(2) * SPECK_CELL];
+        Some((centre, 0.35 + 1.1 * u(3) * u(3), 0.25 + 0.5 * u(4)))
+    }
+
     /// Specks of grit: how dark one is here, 0 for none.
     fn specks(&self, p: [f64; 2], density: f64) -> f64 {
-        const CELL: f64 = 14.0;
-        let (cx, cy) = ((p[0] / CELL).floor() as i64, (p[1] / CELL).floor() as i64);
+        let (cx, cy) = ((p[0] / SPECK_CELL).floor() as i64, (p[1] / SPECK_CELL).floor() as i64);
         let mut darkest: f64 = 0.0;
         for dx in -1..=1 {
             for dy in -1..=1 {
-                let h = hash(self.seed ^ 0x5eed, cx + dx, cy + dy);
-                if unit(h) > density {
-                    continue;
-                }
-                let u = |k: u64| unit(hash(h, k as i64, 7));
-                let centre = [(cx + dx) as f64 * CELL + u(1) * CELL, (cy + dy) as f64 * CELL + u(2) * CELL];
-                let radius = 0.35 + 1.1 * u(3) * u(3);
+                let Some((centre, radius, dark)) = self.speck(cx + dx, cy + dy, density) else { continue };
                 let d = ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)).sqrt();
-                darkest = darkest.max((0.25 + 0.5 * u(4)) * smoothstep(radius + 0.5, radius - 0.3, d));
+                darkest = darkest.max(dark * smoothstep(radius + 0.5, radius - 0.3, d));
             }
         }
         darkest
@@ -224,7 +280,7 @@ impl Texture {
         let browned = smoothstep(width * 1.6, 0.0, into);
         c = mix(c, rgb(0xC8A06A), 0.55 * browned * browned);
         c = mix(c, rgb(0x9C6C3C), 0.45 * smoothstep(width * 0.3, -width * 0.1, into));
-        mix(c, rgb(0x5A3A1E), self.specks(p, 0.05))
+        mix(c, rgb(0x5A3A1E), self.specks(p, SPECK_DENSITY))
     }
 }
 
