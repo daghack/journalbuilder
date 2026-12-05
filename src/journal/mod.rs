@@ -10,6 +10,7 @@ pub mod evolve;
 pub mod fonts;
 pub mod free_regions;
 pub mod gradient;
+pub mod gpu_pixels;
 pub mod image_paint;
 pub mod symbol;
 pub mod parchment;

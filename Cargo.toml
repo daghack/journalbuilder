@@ -13,14 +13,16 @@ members = [".", "webapp/wasm"]
 embedded-assets = []
 
 [dependencies]
-# Darkly from the fork's brush-vector-nodes branch (off its offline-batch-paint,
-# off its stroke-bounded-passes, off its offline-render-perf, off its dev, which
+# Darkly from the fork's render-perf branch (off its brush-vector-nodes, off its
+# offline-batch-paint, off its stroke-bounded-passes, off its offline-render-perf, off its dev, which
 # follows darkly-art/darkly's): strokes batch into one compute pass with runs of
 # dabs sharing a dispatch, each stroke's undo and commit cover only its dabs, the
 # brush graph compiles once per change, and brushes have Split Vector and Offset
 # nodes (Rim Light's direction of travel, Scatter's dabs thrown across).
+# Watercolor goes down in chunks of two passes, dabs cost less on the CPU, and
+# the composited texture is reachable for work on the GPU (gpu_pixels.rs).
 # Pinned to a commit, so a `cargo update` can't change how journals render.
-darkly = { git = "https://github.com/daghack/darkly.git", rev = "b437050c8bb093cc1887433e7e2a3327866e5158" }
+darkly = { git = "https://github.com/daghack/darkly.git", rev = "6af84750a5ebbc7c6e821a1e8ca2e67dfdba1df5" }
 flate2 = "1.1"
 # Boolean operations and offsets of paths (path_ops.rs): pure Rust, so it
 # builds for the browser too.
@@ -72,3 +74,4 @@ name = "journalbuild"
 # rebuilds quickly.
 [profile.dev.package."*"]
 opt-level = 3
+

@@ -834,10 +834,22 @@ impl Renderer {
             let mut pdf = PdfWriter::new(std::io::Cursor::new(Vec::new())).map_err(failed)?;
             let mut stitcher = publish::Stitcher::new(stitch);
             let pages = entry.page_count() as f64;
+            // Each page's image comes back from the GPU while the next
+            // page's strokes are drawn.
+            let mut previous: Option<publish::StartedPage> = None;
             for (i, page) in entry.selected_pages(None) {
                 let mut page_progress = |done: f32| report(&progress, &[i as f64, pages, done as f64]);
-                let image = publish::page_image_async(page, &page.label(i), &mut state.engine, &render, &mut page_progress).await
+                let started = publish::page_started(page, &page.label(i), &mut state.engine, &render, &mut page_progress).await
                     .map_err(|e| JsError::new(&e))?;
+                if let Some(before) = previous.replace(started) {
+                    let image = before.image(&mut state.engine).await.map_err(|e| JsError::new(&e))?;
+                    if let Some(sheet) = image.and_then(|image| stitcher.push(image)) {
+                        publish::add_pdf_page(&mut pdf, &sheet, render.scale).map_err(failed)?;
+                    }
+                }
+            }
+            if let Some(last) = previous {
+                let image = last.image(&mut state.engine).await.map_err(|e| JsError::new(&e))?;
                 if let Some(sheet) = image.and_then(|image| stitcher.push(image)) {
                     publish::add_pdf_page(&mut pdf, &sheet, render.scale).map_err(failed)?;
                 }
