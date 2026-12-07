@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "Claude Generated",
-  "description": "Journals Claude made, an entry each: three gothic books, The Ossuary Psalter, The Black Door and The Black Mere; and four of the drowned moon, Moonwater, The Undertide, Black Glass and The Wake of the Moon. Each was a journal of its own before, its entries now an entry's pages.",
+  "description": "Journals Claude made, an entry each: three gothic books, The Ossuary Psalter, The Black Door and The Black Mere; and four of the drowned moon, Moonwater, The Undertide, Black Glass and The Wake of the Moon; and The Verdant Litany, a page of evidence from which a reader deduces a law and undoes it; and The Warden's Concord, a table of seals with cells lost and a seal turned, from which a reader restores a vault's order; and The Belfry of Saint Vale, a peal, a count of monks and rehung ropes, each hiding an order; and The Almanac of Saint Oda, feast days, an altar cloth, a ledger of blessed and cursed signs and a tithe roll, each hiding a word by reckoning; and The Night Vigil at Saint Lucan's, a sigil over the Sun's square, a winding sheet and the vigil's candles; and The Apothecary's Shelf, seven jars ordered by clues and a draught written by a rule the herbal steers. Each was a journal of its own before, its entries now an entry's pages.",
   "entries": [
     "psalter",
     "door",
@@ -9,6 +9,12 @@
     "moonwater",
     "undertide",
     "black_glass",
-    "moon_wake"
+    "moon_wake",
+    "verdant",
+    "warden",
+    "belfry",
+    "almanac",
+    "vigil",
+    "apothecary"
   ]
 }

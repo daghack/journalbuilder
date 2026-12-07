@@ -20,6 +20,8 @@ and added by name the same way, a name being looked up here first (see
 | `inputs(o)`, `outputs(o)` | `.add` | value name → type, e.g. `#{ plain_text: symbol_type(27) }` |
 | `lock(o, inputs)` | `run` | every declared output |
 | `unlock(o, outputs)` | `unlock` | the inputs it recovers |
+| `candidates(o, outputs)` *(optional)* | `run`, and in examples | every answer that fits what the outputs show: exactly one, or locking fails |
+| `solution(o, inputs, outputs)` *(optional)* | `result.solution(id)`, `--answers`, and in examples | `#{ steps, hints, effort }`: how a reader works it out |
 | `examples()` *(optional)* | `--check-locks`, `cargo test` | test cases, see below |
 
 A composite lock file defines `options()` and `chain(o)` instead; see
@@ -46,6 +48,49 @@ a base that must be even, goes in `check(o)`.
 
 It's `integer()` rather than `int()` because rhai's own `int(x)` is the
 integral part of a float.
+
+## Deduction locks
+
+Most locks hand a reader the key (`shift_cipher` reads `o.shift`). A
+deduction lock outputs only what its page shows, evidence and coded text,
+never the key, and `unlock` works the key out from the evidence, as a
+reader would: `affine_law` shows a few "as it was, as it became" pairs and
+the reader finds the law x → a·x + b; `operation_table` shows a group's
+table with cells blank, and the reader fills it before reading the pairs;
+`seal_turnings` gives words of turns and flips, and the reader cuts each
+short; and so on through `cycle_law`, `counting_out`, `change_ringing`,
+`sequence_key`, `two_classes`, `calendar_reckoning`, `index_table`,
+`residue_loom`, `magic_square`, `weavers_rule`, `vigil_candles` and
+`concordance` (a logic grid). Two functions make one:
+
+- `candidates(o, outputs)` gives every answer that fits the outputs. It's
+  called whenever the lock locks, examples included, and anything but one
+  answer fails: "2 answers fit what its page shows: [3, 2], [5, 6]; change
+  its seed or allow more evidence". So no page is printed with two answers.
+- `solution(o, inputs, outputs)` says how: `steps`, an array of `#{ rule,
+  text }`; `hints`, strings from the vaguest to the answer; and `effort`,
+  whole numbers, at least `candidates` (answers weighed), `facts` (evidence
+  used), `largest_number` (worked by hand) and `tables` (to draw up). Its
+  shape is checked in examples; `result.solution(id)` and `journalbuild
+  --answers` give it.
+
+`candidates` and `solution` read only what a reader knows: the options the
+fiction states (the base, the law's family) and the outputs. Never the
+secret options (`seed`, `key`): nothing checks this, so keep to it.
+`evidence::choose` picks the fewest facts that single the law out.
+Composite lock files can't define either.
+
+### Steering by a lexicon
+
+A symbol set's file can say what its symbols are to each other
+(`relations`, see symbolsets/README.md), and `set.lexicon`, or a
+`lexicon` chain source, gives that as a `Lexicon`. A deduction lock can
+take one and keep it: `affine_law` and `cycle_law` with `steer: true`
+take a `lexicon` input, pick only laws that keep every relation a law of
+theirs can (`lexicon::evidence(lex, #{ kinds })`), and pass those facts
+to `evidence::choose` as `known`, so the page needn't show what the legend
+already says. `candidates` sees only outputs, so a steered lock passes the
+lexicon through as an output too; `unlock` must give every input back.
 
 ## Values and types
 
@@ -82,6 +127,31 @@ The standard rhai library (arrays, maps, strings, math), plus:
 - Value kinds' functions: `huffman::code(symbols, input_base, output_base[,
   #{ smoothing }])`, `stars::layout(code[, options])` and
   `stars::split(points, edges, sizes[, options])`.
+- `modular::`: arithmetic counting round a base, `gcd`, `lcm`, `bezout`,
+  `reduce`, `inverse`, `power`, `units`, `totient`, `factors`, `is_prime`,
+  `order`, `primitive_roots`, `residues` and `crt` (see docs/api.md,
+  Modular Arithmetic). `modular::reduce(-1, 27)` is 26.
+- `evidence::holds(fact, law)`, `evidence::fits(evidence, law)`,
+  `evidence::fitting(evidence, laws)` and `evidence::choose(law, laws[,
+  #{ kinds, seed, spare, known }])`: a law as a rearrangement, `law[x]`
+  what x becomes (facts maps, stays, swaps, returns, cycle, class), or as a full table of how
+  symbols combine, `law[a][b]` being a·b (facts product, identity,
+  undoes, order).
+- `permutation::`: rearrangements as tables (`table[x]` what x becomes):
+  `cycles`, `from_cycles(n, cycles)`, `compose(a, b)` (a then b),
+  `power(table, k)` (negative k undoes), `order` and `inverse`.
+- `lexicon::evidence(lex[, #{ kinds }])`, a Lexicon's relations as
+  Evidence, and `lexicon::named(lex, name)`, a symbol's number.
+- `concordance::solve(c[, #{ limit }])` and `concordance::make(solution[,
+  #{ facets, kinds, seed, spare }])`: a logic grid's solutions, and clues
+  that leave one (see docs/api.md, Value Kinds).
+- `tables::`: operation tables (see docs/api.md, Operation Tables).
+  `cyclic(n)`, `units(m)` and `dihedral(k)` build groups' tables,
+  `relabel(t, σ)` disguises one and `blank(t, [[row, col], ...])` blanks
+  cells; `identity`, `inverse`, `order`, `is_group`, `is_commutative`,
+  `is_latin`, `generators` and `subgroups` read them; `completions(t[,
+  #{ limit }])` finds every way to fill the blanks to a group (12 symbols
+  at most) and `forced(t)` fills what rows and columns alone do.
 - `new_random(seed)`: a generator, `next()` from 0 up to 1, `range(low,
   high)` and `pick(items)`. Copies share it, so a helper handed one moves it
   on for its caller too.
@@ -108,6 +178,10 @@ lives in one Rust file in `src/journal/kinds/`, which gives:
 | `HuffmanCode` | `#{ input_base, output_base, nodes: [#{ parent, digit, symbol }] }`, root first then breadth first | `huffman::code` |
 | `Maze` | `#{ width, height, seed, strategy, symbols }`, its corridors from its seed | `new_maze` |
 | `StarChart` | `#{ input_base, output_base, pages: [#{ name, stars: [#{ name, point, size, label }], links: [[a, b, digit]] }] }` | the `star_chart` lock |
+| `Evidence` | `#{ base, facts: [#{ fact, symbols, times }] }`: maps `[x, y]`, stays `[x]`, swaps `[x, y]`, returns `[x]` with `times`, cycle `[a, b, c]`, class `[x]` with `times` its class (0 or 1); of tables, product `[a, b, c]`, identity `[e]`, undoes `[a, b]`, order `[a]` with `times` | `evidence::choose`, `lexicon::evidence`, the deduction locks |
+| `OperationTable` | `#{ base, order, cells }`: the headers as drawn, and a row of cells for each, `()` a blank | `tables::cyclic`, `units`, `dihedral`, the `operation_table` lock |
+| `Lexicon` | `#{ base, names, associations, facts: [#{ fact, symbols, word }] }`: a set's names, associations and relations | `set.lexicon`, a `lexicon` source |
+| `Concordance` | `#{ size, facets, clues: [#{ clue, items: [[facet, value]] }] }`: a logic grid's clues, facet 0 the places | `concordance::make`, the `concordance` lock |
 
 A kind's value holds only what its drawing shows, plus geometry, so a lock
 that unlocks from it unlocks from what a reader sees.
@@ -231,8 +305,8 @@ Each example is locked and then unlocked, and must give its inputs back.
 
 - Functions can't see variables from outside themselves; pass what they
   need as arguments.
-- `%` keeps the sign of the left side: `-1 % 27` is `-1`. Wrap with
-  `((n % base) + base) % base`.
+- `%` keeps the sign of the left side: `-1 % 27` is `-1`. Use
+  `modular::reduce(n, base)`, or wrap with `((n % base) + base) % base`.
 - A closure can't capture a variable while a method is being called on part
   of it: `i.plain_text.map(|s| i.ordering[s])` fails with "Data race
   detected". Copy it out first: `let ordering = i.ordering;`.

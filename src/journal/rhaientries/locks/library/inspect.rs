@@ -105,6 +105,51 @@ pub struct RunResult {
     pub round_trip: Option<bool>,
     #[serde(rename = "unlockError")]
     pub unlock_error: Option<String>,
+    /// Each deduction lock's answers that fit and how a reader finds them.
+    pub solutions: Vec<SolutionView>,
+}
+
+/// A deduction lock of a test run: the answers that fit what it shows
+/// (one, when it's solvable), and its `solution()`, or what failed.
+#[derive(Serialize)]
+pub struct SolutionView {
+    pub lock: String,
+    pub candidates: Option<Value>,
+    pub solution: Option<Value>,
+    pub error: Option<String>,
+}
+
+/// The deduction locks among `parts` (id, lock), each worked from its
+/// ports' values in `trace` (by "id.port", or by port with `prefixed`
+/// false).
+fn solution_views(parts: &[(String, Rc<dyn Lock>)], trace: &InfoVarSet, prefixed: bool) -> Vec<SolutionView> {
+    let mut parts: Vec<&(String, Rc<dyn Lock>)> = parts.iter().collect();
+    parts.sort_by(|a, b| a.0.cmp(&b.0));
+    parts.into_iter().filter_map(|(id, lock)| {
+        let values = |types: InfoVarTypeSet| -> Result<InfoVarSet, String> {
+            types.into_keys().map(|port| {
+                let key = if prefixed { format!("{}.{}", id, port) } else { port.clone() };
+                trace.get(&key).cloned().map(|v| (port, v)).ok_or_else(|| format!("no value for '{}'", key))
+            }).collect()
+        };
+        let outputs = match values(lock.outputs()) {
+            Ok(outputs) => outputs,
+            Err(_) => return None,
+        };
+        let candidates = lock.candidates(&outputs)?;
+        let mut view = SolutionView { lock: id.clone(), candidates: None, solution: None, error: None };
+        match candidates {
+            Ok(found) => view.candidates = Some(to_json(&Dynamic::from_array(found))),
+            Err(e) => view.error = Some(e.to_string()),
+        }
+        match values(lock.inputs()).map(|inputs| lock.solution(&inputs, &outputs)) {
+            Ok(Some(Ok(solution))) => view.solution = Some(to_json(&Dynamic::from_map(solution))),
+            Ok(Some(Err(e))) => { view.error.get_or_insert(e.to_string()); }
+            Ok(None) => {}
+            Err(e) => { view.error.get_or_insert(e); }
+        }
+        Some(view)
+    }).collect()
 }
 
 /// An option's place in `chain(o)`, read back by `read_chain`.
@@ -148,9 +193,10 @@ impl LockLibrary {
     /// `type_name`, then unlock what it gives. A failure to lock is an error;
     /// a failure to unlock is part of the result.
     pub fn run_traced(self: &Rc<Self>, type_name: &str, options: &Value, inputs: &Value) -> Result<RunResult, String> {
-        let lock = self.build(type_name, type_name, map_from_json(options)?)?;
+        let lock = Rc::new(self.build(type_name, type_name, map_from_json(options)?)?);
         let given = self.test_inputs(&lock.inputs, inputs)?;
         let (outputs, trace) = lock.lock_traced(&given)?;
+        let solutions = if lock.chain.is_some() { Vec::new() } else { solution_views(&[(type_name.to_string(), lock.clone() as Rc<dyn Lock>)], &trace, false) };
         let (recovered, round_trip, unlock_error) = match lock.unlock_info(&outputs) {
             Ok(recovered) => {
                 let same = given.iter().all(|(name, value)| recovered.get(name).is_some_and(|back| same_value(&back.data, &value.data)));
@@ -158,7 +204,7 @@ impl LockLibrary {
             }
             Err(e) => (None, None, Some(e.to_string())),
         };
-        Ok(RunResult { outputs: views(&outputs), trace: views(&trace), recovered, round_trip, unlock_error })
+        Ok(RunResult { outputs: views(&outputs), trace: views(&trace), recovered, round_trip, unlock_error, solutions })
     }
 
     /// Lock `inputs` (JSON, "lock.port" -> `{ text }`, `{ json }` or
@@ -169,6 +215,8 @@ impl LockLibrary {
         let lock = self.chain_lock(&spec)?;
         let given = self.test_inputs(&Self::chain_inputs(&spec, &lock), inputs)?;
         let (outputs, trace) = lock.trace_lock_info(&given).map_err(|e| e.to_string())?;
+        let parts: Vec<(String, Rc<dyn Lock>)> = lock.locks.iter().map(|(id, l)| (id.clone(), l.clone())).collect();
+        let solutions = solution_views(&parts, &trace, true);
         let (recovered, round_trip, unlock_error) = match lock.unlock_info(&outputs) {
             Ok(recovered) => {
                 let same = given.iter().all(|(name, value)| recovered.get(name).is_some_and(|back| same_value(&back.data, &value.data)));
@@ -177,7 +225,7 @@ impl LockLibrary {
             }
             Err(e) => (None, None, Some(e.to_string())),
         };
-        Ok(RunResult { outputs: views(&outputs), trace: views(&trace), recovered, round_trip, unlock_error })
+        Ok(RunResult { outputs: views(&outputs), trace: views(&trace), recovered, round_trip, unlock_error, solutions })
     }
 
     /// Chain file `name`, as the editor draws it: its description, options,
@@ -504,6 +552,19 @@ mod tests {
     "#;
 
     #[test]
+    fn test_runs_show_deduction_locks_candidates_and_solutions() {
+        let run = library(&[]).run_traced("affine_law", &json!({ "base": 7, "seed": 4 }), &json!({ "plain_text": { "json": [3, 1, 4] } })).unwrap();
+        assert_eq!(run.solutions.len(), 1);
+        let view = &run.solutions[0];
+        assert_eq!(view.lock, "affine_law");
+        assert_eq!(view.candidates.as_ref().unwrap().as_array().unwrap().len(), 1);
+        assert!(view.solution.as_ref().unwrap()["steps"].as_array().unwrap().len() >= 4, "{:?}", view.solution);
+        assert!(view.error.is_none());
+        let plain = library(&[]).run_traced("shift_vigenere", &json!({}), &json!({ "key": { "text": "KEY" }, "plain_text": { "text": "AT DAWN" } })).unwrap();
+        assert!(plain.solutions.is_empty());
+    }
+
+    #[test]
     fn reads_and_runs_chain_files() {
         let library = with_chains(&[("shifted", SHIFTED)]);
         let chain = library.read_chain("shifted").unwrap();
@@ -522,6 +583,7 @@ mod tests {
         assert_eq!(view(&run.trace, "shift.cipher_text").text.as_deref(), Some("NHA"));
         assert_eq!(run.round_trip, Some(true));
         assert_eq!(view(run.recovered.as_ref().unwrap(), "vig.plain_text").text.as_deref(), Some("ATTACK AT DAWN"));
+        assert!(run.solutions.is_empty());
 
         let computed = SHIFTED.replace("shift: o.shift }", "shift: o.shift + 1 }");
         let chain = with_chains(&[("computed", &computed)]).read_chain("computed").unwrap();

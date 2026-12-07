@@ -7,6 +7,7 @@
 //!     hand: #{ type: "style", name: "plain_hand", options: #{ size: 30.0 } },
 //!     copper: #{ type: "glyphset", name: "copper" },
 //!     page: #{ type: "layout", name: "two_column_article", options: #{} },
+//!     words: #{ type: "lexicon", name: "verdant_colours" },     // a symbol set's Lexicon
 //! },
 //! ```
 //!
@@ -18,7 +19,9 @@
 //! draw with, so only illustrations take them, at inputs typed TextStyle,
 //! Glyphset or Layout; they're made in the journal's engine when the chain
 //! draws (`text_style(name, options)`, `glyphset(name)`, `layout(name,
-//! options)`).
+//! options)`). A lexicon is data too: a `symbols`-form symbol set file's
+//! names, associations and relations, as a Lexicon, for a lock steered by
+//! it (a scripted set's comes from `set.lexicon` in a journal).
 
 use super::LockLibrary;
 use crate::lockbuilder::{base_n_symbols, InfoVar, InfoVarType};
@@ -32,6 +35,7 @@ pub enum SourceKind {
     Glyphset,
     Layout,
     SymbolSet,
+    Lexicon,
 }
 
 impl SourceKind {
@@ -42,11 +46,12 @@ impl SourceKind {
             SourceKind::Glyphset => "glyphset",
             SourceKind::Layout => "layout",
             SourceKind::SymbolSet => "symbolset",
+            SourceKind::Lexicon => "lexicon",
         }
     }
 
     fn parse(name: &str) -> Option<SourceKind> {
-        [SourceKind::Content, SourceKind::Style, SourceKind::Glyphset, SourceKind::Layout, SourceKind::SymbolSet].into_iter().find(|kind| kind.name() == name)
+        [SourceKind::Content, SourceKind::Style, SourceKind::Glyphset, SourceKind::Layout, SourceKind::SymbolSet, SourceKind::Lexicon].into_iter().find(|kind| kind.name() == name)
     }
 }
 
@@ -77,12 +82,12 @@ pub fn parse_sources(spec: &Map) -> Result<Vec<SourceSpec>, String> {
         }
         let entry = entry.try_cast::<Map>().ok_or_else(|| bad("should be a map, #{ type, name }"))?;
         let kind_name = entry.get("type").and_then(|t| t.clone().into_string().ok())
-            .ok_or_else(|| bad("needs its type: content, style, glyphset, layout or symbolset"))?;
-        let kind = SourceKind::parse(&kind_name).ok_or_else(|| bad(&format!("has type '{}'; a source is content, style, glyphset, layout or symbolset", kind_name)))?;
+            .ok_or_else(|| bad("needs its type: content, style, glyphset, layout, symbolset or lexicon"))?;
+        let kind = SourceKind::parse(&kind_name).ok_or_else(|| bad(&format!("has type '{}'; a source is content, style, glyphset, layout, symbolset or lexicon", kind_name)))?;
         let allowed: &[&str] = match kind {
             SourceKind::Content => &["type", "name", "base"],
             SourceKind::Style | SourceKind::Layout | SourceKind::SymbolSet => &["type", "name", "options"],
-            SourceKind::Glyphset => &["type", "name"],
+            SourceKind::Glyphset | SourceKind::Lexicon => &["type", "name"],
         };
         if let Some(unknown) = entry.keys().find(|key| !allowed.contains(&key.as_str())) {
             return Err(bad(&format!("has '{}'; a {} source takes {}", unknown, kind.name(), allowed.join(", "))));
@@ -122,7 +127,7 @@ impl LockLibrary {
         let missing = |what: &str, names: Vec<String>| at(format!("there's no {} named '{}'; {}: {}", what, source.name, what,
             if names.is_empty() { "none".to_string() } else { names.join(", ") }));
         match source.kind {
-            SourceKind::Content => {
+            SourceKind::Content | SourceKind::Lexicon => {
                 Ok(self.source_value(source)?.var_type)
             }
             SourceKind::Style if resources.styles.has(&source.name) => Ok(InfoVarType::Named("TextStyle".to_string())),
@@ -160,11 +165,33 @@ impl LockLibrary {
         Ok((kinds[0], text(read)))
     }
 
+    /// Lexicon `source`'s value: its symbol set file's Lexicon.
+    fn lexicon(&self, source: &SourceSpec) -> Result<InfoVar, String> {
+        let resources = self.resources.as_ref().ok_or("there are no journal files here to draw on")?;
+        if !resources.symbol_set_data.has(&source.name) {
+            if resources.symbol_set_scripts.has(&source.name) {
+                return Err(format!("symbol set '{}' is a script: its lexicon is set.lexicon, in a journal", source.name));
+            }
+            let mut names = resources.symbol_set_data.names().unwrap_or_default();
+            names.sort();
+            return Err(format!("there's no symbol set file named '{}'; symbol sets: {}", source.name, if names.is_empty() { "none".to_string() } else { names.join(", ") }));
+        }
+        let path = resources.symbol_set_data.path(&source.name).display().to_string();
+        let read = resources.symbol_set_data.read(&source.name).map_err(|e| format!("couldn't read {}: {}", path, e))?;
+        let json: serde_json::Value = serde_json::from_str(&read).map_err(|e| format!("{} isn't JSON: {}", path, e))?;
+        let spec = crate::journal::rhaientries::locks::from_json(&json).try_cast::<Map>().ok_or_else(|| format!("{} should be a JSON object", path))?;
+        let words = crate::journal::rhaientries::symbol_sets::lexicon_words(&format!("symbol set '{}'", source.name), &spec)?;
+        Ok(InfoVar::new(InfoVarType::Named("Lexicon".to_string()), Dynamic::from_map(words.value())))
+    }
+
     /// Content `source`'s value, as lock files see values: symbols as an
     /// array of whole numbers, text as a string, a graph as a Graph. Only content is data: the
     /// other sources fail, being things only illustrations draw with.
     pub fn source_value(&self, source: &SourceSpec) -> Result<InfoVar, String> {
         let at = |e: String| format!("sources: '{}': {}", source.id, e);
+        if source.kind == SourceKind::Lexicon {
+            return self.lexicon(source).map_err(at);
+        }
         if source.kind != SourceKind::Content {
             return Err(at(format!("a {} is something to draw with, so only an illustration's input can take it", source.kind.name())));
         }

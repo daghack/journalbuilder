@@ -43,7 +43,7 @@ const DEFAULT_SUPERSAMPLE: f32 = 3.0;
 const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[,N...]]
                     [--svg] [--scale S] [--supersample K] [--strict-glyphs]
                     [--parchment] [--pdf] [--stitch N] [--crop X,Y,W,H]
-                    [--sheet COLS] [--run FILE.rhai]
+                    [--sheet COLS] [--run FILE.rhai] [--answers]
                     [--journals-dir DIR] [--library DIR] [--output-dir DIR]
        journalbuild --check-locks [<journal>] [--journals-dir DIR] [--library DIR]
        journalbuild --check-gpu
@@ -99,6 +99,10 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       its entries, as an entry is run, and render the pages
                       it adds, if any, into FILE's name in the output
                       directory: for trying things out.
+  --answers           Also write each entry's answer key, answers.md, beside
+                      its renders: every chain it ran, what each was given
+                      and shows, and each deduction lock's solution, hints
+                      and effort.
   --strict-glyphs     Fail an entry before rendering it if any of its characters
                       had no glyph (by default they're drawn as X and listed
                       as a warning).
@@ -134,6 +138,7 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
 
 struct Args {
     strict_glyphs: bool,
+    answers: bool,
     check_locks: bool,
     check_gpu: bool,
     journal: Option<String>,
@@ -167,6 +172,7 @@ fn parse_args() -> Result<Args, String> {
     let mut svg = false;
     let mut pdf = false;
     let mut strict_glyphs = false;
+    let mut answers = false;
     let mut check_locks = false;
     let mut check_gpu = false;
     let mut scale = 1.0;
@@ -190,6 +196,7 @@ fn parse_args() -> Result<Args, String> {
             "--svg" => svg = true,
             "--pdf" => pdf = true,
             "--strict-glyphs" => strict_glyphs = true,
+            "--answers" => answers = true,
             "--check-locks" => check_locks = true,
             "--check-gpu" => check_gpu = true,
             "--scale" => {
@@ -256,6 +263,9 @@ fn parse_args() -> Result<Args, String> {
     if check_locks && (entries.is_some() || pages.is_some()) {
         return Err("--check-locks checks lock and chain files, so it takes no --entry or --page".to_string());
     }
+    if (check_locks || check_gpu) && answers {
+        return Err("--answers writes an entry's answer key beside its renders, so it takes no --check-locks or --check-gpu".to_string());
+    }
     if check_locks && (run.is_some() || crop.is_some() || sheet.is_some()) {
         return Err("--check-locks checks lock and chain files, so it takes no --run, --crop or --sheet".to_string());
     }
@@ -269,7 +279,7 @@ fn parse_args() -> Result<Args, String> {
         return Err("--svg renders without Darkly, so it takes no --parchment, --pdf, --stitch or --supersample".to_string());
     }
     let supersample = supersample.unwrap_or(DEFAULT_SUPERSAMPLE);
-    Ok(Args { strict_glyphs, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, output_dir, parchment, pdf, stitch, crop, sheet, run })
+    Ok(Args { strict_glyphs, answers, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, output_dir, parchment, pdf, stitch, crop, sheet, run })
 }
 
 fn main() {
@@ -455,6 +465,13 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
         std::fs::create_dir_all(output_dir).map_err(|e| format!("couldn't create {}: {}", output_dir, e))?;
     } else {
         prepare_output_dir(output_dir)?;
+    }
+    if args.answers {
+        if let Some(markdown) = engine.answers_markdown() {
+            let path = format!("{}/answers.md", output_dir);
+            std::fs::write(&path, markdown).map_err(|e| format!("couldn't write {}: {}", path, e))?;
+            println!("Wrote {}", path);
+        }
     }
     let only = pages.as_deref();
     if let Some(columns) = args.sheet {

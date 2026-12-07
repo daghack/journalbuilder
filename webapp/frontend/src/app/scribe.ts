@@ -256,6 +256,16 @@ export interface ChainRun {
   recovered: [string, LockValue][] | null;
   roundTrip: boolean | null;
   unlockError: string | null;
+  /** Each deduction lock's answers that fit what it shows, and its solution. */
+  solutions: DeductionRun[];
+}
+
+/** A deduction lock in a test run: `candidates` should hold one answer. */
+export interface DeductionRun {
+  lock: string;
+  candidates: unknown[] | null;
+  solution: { steps: { rule: string; text: string }[]; hints: string[]; effort: Record<string, number> } | null;
+  error: string | null;
 }
 
 /** A chain file read back: `chain` is what its chain(o) returned. */
@@ -268,7 +278,7 @@ export interface ChainFile {
     connect?: [string, string][];
     fixed?: Record<string, unknown>;
     /** The journal's files it draws on, each a node with one output, "id.value". */
-    sources?: Record<string, { type: 'content' | 'style' | 'glyphset' | 'layout' | 'symbolset'; name: string; options?: Record<string, unknown>; base?: number }>;
+    sources?: Record<string, { type: 'content' | 'style' | 'glyphset' | 'layout' | 'symbolset' | 'lexicon'; name: string; options?: Record<string, unknown>; base?: number }>;
     /** Illustrations attached, each input drawing a port, "lock.port". */
     illustrations?: Record<string, { type: string; options?: Record<string, unknown>; inputs?: Record<string, string> }>;
   };

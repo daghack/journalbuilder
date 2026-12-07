@@ -108,6 +108,16 @@ pub trait Lock {
     fn outputs(&self) -> InfoVarTypeSet;
     fn lock_info(&self, inputs: &InfoVarSet) -> Result<InfoVarSet, Box<dyn Error>>;
     fn unlock_info(&self, outputs: &InfoVarSet) -> Result<InfoVarSet, Box<dyn Error>>;
+    /// How a reader works the lock out from what it shows: steps, hints
+    /// and effort, for deduction locks; `None` for the rest.
+    fn solution(&self, _inputs: &InfoVarSet, _outputs: &InfoVarSet) -> Option<Result<rhai::Map, Box<dyn Error>>> {
+        None
+    }
+    /// The answers that fit what the lock shows, for deduction locks
+    /// (one, when it's solvable); `None` for the rest.
+    fn candidates(&self, _outputs: &InfoVarSet) -> Option<Result<rhai::Array, Box<dyn Error>>> {
+        None
+    }
 }
 
 type LockOutputMapping = (String, String);

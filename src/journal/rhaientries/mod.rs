@@ -18,6 +18,8 @@ mod symbol_sets;
 mod symbolic;
 mod manifest;
 mod markdown;
+mod modular;
+mod permutation;
 mod morse;
 mod options;
 mod path;
@@ -171,6 +173,8 @@ pub fn rhai_engine() -> Engine {
 pub struct JournalEngine {
     engine: Engine,
     warnings: Rc<RefCell<Vec<String>>>,
+    /// Every chain run, for the answer key (`--answers`).
+    answers: locks::answers::Answers,
     /// The visual editor's edits, and the canvases committed to it.
     editor: edits::SharedEditor,
     symdict: Rc<FontBook>,
@@ -253,6 +257,9 @@ impl JournalEngine {
         path::register(&mut engine, text);
         path_tools::register(&mut engine);
         functional::register(&mut engine);
+        // modular::inverse(a, n) and the rest, as lock files have them.
+        modular::register(&mut engine);
+        permutation::register(&mut engine);
         style::register(&mut engine);
         vec::register(&mut engine);
         entry::register(&mut engine);
@@ -321,7 +328,8 @@ impl JournalEngine {
         generate::register(&mut engine, rng.clone());
         text::register(&mut engine, symdict.clone(), rng.clone());
         let illustrations = Rc::new(IllustrationLibrary::new(resources.illustrations.clone()));
-        locks::register(&mut engine, Rc::new(LockLibrary::new(&resources)), illustrations.clone());
+        let answers = locks::answers::Answers::default();
+        locks::register(&mut engine, Rc::new(LockLibrary::new(&resources)), illustrations.clone(), answers.clone());
         illustrations::register(&mut engine, illustrations.clone());
         let text_styles = Rc::new(TextStyleLibrary::new(resources.styles.clone(), symdict.clone()));
         text_styles::register(&mut engine, text_styles.clone());
@@ -340,6 +348,7 @@ impl JournalEngine {
         JournalEngine {
             engine,
             warnings,
+            answers,
             editor,
             symdict,
             resources,
@@ -376,6 +385,12 @@ impl JournalEngine {
     /// Everything scripts have passed to `warn` so far.
     pub fn warnings(&self) -> Vec<String> {
         self.warnings.borrow().clone()
+    }
+    /// The answer key to every chain run so far, as markdown: what each
+    /// was given and shows, and its deduction locks' solutions. `None`
+    /// when nothing ran.
+    pub fn answers_markdown(&self) -> Option<String> {
+        locks::answers::markdown(&self.answers.borrow())
     }
     /// Report a problem as `warn` does, without a script line.
     pub fn warn(&self, warning: String) {
@@ -564,7 +579,7 @@ impl JournalEngine {
             chain.insert("sources".into(), Dynamic::from_map(sources));
             let source = locks::parse_sources(&chain)?.remove(0);
             let made = match source.kind {
-                SourceKind::Content => library.source_value(&source)?.data,
+                SourceKind::Content | SourceKind::Lexicon => library.source_value(&source)?.data,
                 kind => {
                     let mut scope = Scope::new();
                     scope.push_constant("NAME", source.name.clone());
@@ -573,7 +588,7 @@ impl JournalEngine {
                         SourceKind::Style => "text_style(NAME, OPTIONS)",
                         SourceKind::Glyphset => "glyphset(NAME)",
                         SourceKind::SymbolSet => "symbol_set(NAME, OPTIONS)",
-                        SourceKind::Layout | SourceKind::Content => "layout(NAME, OPTIONS)",
+                        SourceKind::Layout | SourceKind::Content | SourceKind::Lexicon => "layout(NAME, OPTIONS)",
                     };
                     self.engine.eval_with_scope::<Dynamic>(&mut scope, script).map_err(|e| format!("input '{}': {}", name, ScriptError::new(&e).message))?
                 }
@@ -1211,6 +1226,22 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         for (value, want) in [("-1", "at least 0"), ("\"wide\"", "expected a number or ()")] {
             let err = engine().build_entry_str(&format!("let p = new_page();\np.margin = {};", value)).expect_err(value).to_string();
             assert!(err.contains(want) && err.contains("line 2"), "{}: {}", want, err);
+        }
+    }
+
+    #[test]
+    fn answers_list_each_run_and_its_solutions() {
+        let mut engine = engine();
+        engine.build_entry_str("journal_entry.add(new_page());").unwrap();
+        assert_eq!(engine.answers_markdown(), None);
+        engine.build_entry_str(r#"
+            let lock = new_lock("lamps").add("law", "affine_law", #{ base: 27, key: [5, 8] });
+            lock.run(#{ plain_text: symbols(27, "HELLO") });
+            journal_entry.add(new_page());
+        "#).unwrap();
+        let answers = engine.answers_markdown().expect("a chain ran");
+        for want in ["## lamps", "- `law.plain_text`: \"HELLO\"", "- `law.cipher_text`: \"UFNNB\"", "### law (affine_law)", "1. **number the signs**", "The law takes x to 5x + 8, mod 27.", "Effort: candidates 486"] {
+            assert!(answers.contains(want), "{} not in:\n{}", want, answers);
         }
     }
 

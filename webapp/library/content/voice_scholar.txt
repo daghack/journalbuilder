@@ -1,0 +1,66 @@
+# A scholar's voice for clues: kind: template, {x}, {y} and {z} the
+# symbols, {times} the count and {class} the class. Plain, careful, a little dry.
+maps: where {x} stood, {y} now stands.
+maps: {x} was written; {y} was read.
+maps: the rule takes {x} and gives back {y}.
+maps: I have it on good authority that {x} becomes {y}.
+stays: {x} alone is not moved.
+stays: the rule passes over {x} and leaves it as it was.
+stays: whatever else changes, {x} does not.
+swaps: {x} and {y} trade places.
+swaps: {x} becomes {y}, and {y} in turn becomes {x}.
+swaps: {x} and {y} are each the other's image.
+returns: turned {times} times, {x} is {x} again.
+returns: after {times} turnings {x} comes home, and not before.
+returns: {x} wanders, and comes back only on turning {times}.
+# Tables: {x} and {y} combined make {z}; {x} is the identity; {x} undoes
+# {y}; {x} has order {times}.
+product: {x} taken with {y} gives {z}.
+product: set {x} beside {y} and you have {z}.
+product: the table's row for {x}, at {y}'s column, holds {z}.
+identity: {x} changes nothing it is joined to.
+identity: whatever is taken with {x} comes back as it was.
+identity: {x} is the quiet sign: it leaves every other alone.
+undoes: {x} undoes {y}: together they come to nothing.
+undoes: what {y} does, {x} takes back.
+undoes: {x} and {y} cancel, each the other's undoing.
+order: taken {times} times over, {x} comes to nothing.
+order: {x}, joined to itself {times} times, is spent.
+order: {times} of {x} together make the sign that changes nothing.
+# Cycles of three: {x} becomes {y}, {y} becomes {z}, {z} becomes {x}.
+cycle: {x} gives way to {y}, {y} to {z}, and {z} to {x} again.
+cycle: {x}, {y} and {z} chase one another round: each takes the next one's place.
+cycle: follow {x}: it becomes {y}, then {z}, then itself.
+
+class: {x} is counted among the {class}.
+class: the ledger lists {x} with the {class}.
+class: of {x} there is no doubt: it is {class}.
+# A concordance's clues: {x}, {y} and {z} its items; at, not_at and
+# either_at place {x}, {y} and {z} being places in words ("third").
+same: {x} is {y}.
+same: {x} and {y} are one and the same.
+same: what is called {y} is {x}.
+at: {x} stands {y}.
+at: {x} is set {y} in the row.
+at: count along to the {y} place and you find {x}.
+differ: {x} is not {y}.
+differ: whatever {x} may be, it isn't {y}.
+differ: {x} and {y} are two, not one.
+not_at: {x} does not stand {y}.
+not_at: {x} is not set {y}.
+not_at: the {y} place is not for {x}.
+before: {x} stands somewhere before {y}.
+before: {y} comes after {x}, though not always at once.
+before: {x} is earlier in the row than {y}.
+next_to: {x} and {y} stand side by side.
+next_to: {x} stands beside {y}.
+next_to: nothing comes between {x} and {y}.
+right_after: {y} comes straight after {x}.
+right_after: {x}, and then at once {y}.
+right_after: {y} follows hard on {x}.
+either: {x} is {y} or {z}.
+either: {x} is either {y} or {z}; I can't recall which.
+either: {x} is {y}, or else {z}.
+either_at: {x} stands {y} or {z}.
+either_at: {x} is set {y} or else {z}.
+either_at: {x} stands {y}, unless it stands {z}.

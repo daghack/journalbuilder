@@ -20,6 +20,10 @@
 //! never the clock.
 
 pub mod schema;
+pub mod concordance;
+pub mod evidence;
+pub mod lexicon;
+pub mod operation_table;
 pub mod graph;
 pub mod huffman_code;
 pub mod maze;
@@ -86,7 +90,7 @@ impl Sketch {
     }
 }
 
-static KINDS: &[&dyn ValueKind] = &[&graph::Graph, &huffman_code::HuffmanCode, &maze::Maze, &star_chart::StarChart];
+static KINDS: &[&dyn ValueKind] = &[&concordance::Concordance, &evidence::Evidence, &graph::Graph, &huffman_code::HuffmanCode, &lexicon::Lexicon, &maze::Maze, &operation_table::OperationTable, &star_chart::StarChart];
 
 pub fn kinds() -> &'static [&'static dyn ValueKind] {
     KINDS

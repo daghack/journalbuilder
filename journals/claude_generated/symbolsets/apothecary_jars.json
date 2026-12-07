@@ -1,0 +1,15 @@
+{
+  "description": "The seven jars on the top shelf of Master Ostrander's dispensary, each marked with a sign, named here in the order of his herbal.",
+  "glyphset": "thirteen_black_priests",
+  "style": "heavy_glyphs",
+  "words": { "abides": "stays" },
+  "symbols": [
+    { "name": "rue", "glyph": "2", "association": "sorrow, sight, the bitter herb of grace" },
+    { "name": "sage", "glyph": "E", "association": "wisdom, long life, the grey leaf" },
+    { "name": "wormwood", "glyph": "5", "association": "bitterness, absence, the star that fell" },
+    { "name": "mandrake", "glyph": "A", "association": "the scream, sleep, the root shaped like a man" },
+    { "name": "valerian", "glyph": "7", "association": "rest, the quiet night, cats" },
+    { "name": "yarrow", "glyph": "3", "association": "the stanched wound, the soldier's herb, divination" },
+    { "name": "nightshade", "glyph": "f", "association": "death, beauty, the widened eye", "relations": [["abides"]] }
+  ]
+}

@@ -612,11 +612,12 @@ export class LockEditorService {
     const library = this.library.files();
     const candidates = source.kind === 'content' ? ['txt', 'md', 'json', 'graph'].map((ext) => pathOf('content', source.name, ext))
       : source.kind === 'symbolset' ? ['json', 'rhai'].map((ext) => pathOf('symbolsets', source.name, ext))
+      : source.kind === 'lexicon' ? [pathOf('symbolsets', source.name, 'json')]
       : [pathOf(chain.sourceDir(source.kind), source.name)];
     return candidates.find((path) => path in files || path in library) ?? null;
   }
 
-  /** A source's port, as the engine types it: symbols, String or Graph for content, TextStyle, Glyphset or Layout. */
+  /** A source's port, as the engine types it: symbols, String or Graph for content, a Lexicon, TextStyle, Glyphset or Layout. */
   private sourcePorts(source: SourceNode): { inputs: [string, string][]; outputs: [string, string][]; options: Record<string, unknown> } | { error: string } {
     const path = this.sourcePath(source);
     if (!path) return { error: `there's no ${source.kind} named '${source.name}'` };
@@ -636,6 +637,8 @@ export class LockEditorService {
       } else {
         type = source.base !== undefined ? `Base${source.base}Symbol` : 'String';
       }
+    } else if (source.kind === 'lexicon') {
+      type = 'Lexicon';
     } else {
       type = source.kind === 'style' ? 'TextStyle' : source.kind === 'glyphset' ? 'Glyphset' : source.kind === 'symbolset' ? 'SymbolSet' : 'Layout';
     }

@@ -1,0 +1,14 @@
+{
+  "description": "The seven colours of the Verdant Litany, each a lamp in the zealots' chapel, in the litany's order: green first, as all things begin in it.",
+  "glyphset": "eldritch",
+  "style": "heavy_glyphs",
+  "symbols": [
+    { "name": "green", "glyph": "g", "association": "enduring, life, plants, endurance, the slow and inevitable growth" },
+    { "name": "red", "glyph": "r", "association": "blood, the wound, the hunger of the root" },
+    { "name": "white", "glyphset": "sharp_lower", "glyph": "w", "association": "bone, frost, the seed asleep" },
+    { "name": "black", "glyph": "b", "association": "loam, rot, the dark that feeds" },
+    { "name": "gold", "glyphset": "sharp_lower", "glyph": "o", "association": "ripeness, the harvest, the sun at noon" },
+    { "name": "blue", "glyph": "u", "association": "rain, the deep spring, mercy" },
+    { "name": "violet", "glyphset": "sharp_lower", "glyph": "v", "association": "the bruise, dusk, the flower that closes" }
+  ]
+}

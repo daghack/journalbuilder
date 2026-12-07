@@ -188,7 +188,7 @@ fn example() {
       return '{\n\t"space_width": 0.5,\n\t"glyphs": {}\n}\n';
     case 'symbolsets':
       if (ext === 'json') {
-        return '{\n\t"description": "Space then A to Z, a symbol each.",\n\t"glyphset": "plain",\n\t"glyphs": [null, "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],\n\t"style": "plain_hand"\n}\n';
+        return '{\n\t"description": "Three signs, each named and standing for something.",\n\t"glyphset": "symbols",\n\t"style": "heavy_glyphs",\n\t"symbols": [\n\t\t{ "name": "sun", "glyph": "archangel_0", "association": "beginning, fire" },\n\t\t{ "name": "mountain", "glyphset": "the_four_divine", "glyph": "l", "association": "stability, what endures" },\n\t\t{ "name": "life", "glyph": "archangel_4", "association": "growth, the green world" }\n\t]\n}\n';
       }
       return `// ${name}: three marks, a circle, a cross and a square, a symbol each.
 

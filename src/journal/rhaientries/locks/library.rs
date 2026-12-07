@@ -46,6 +46,13 @@ const CHAIN_FNS: &[(&str, usize, &str)] = &[
     ("chain", 1, "chain(o)"),
 ];
 
+/// What a deduction lock file may define besides: the answers its outputs
+/// leave open, and how a reader finds the one.
+const DEDUCTION_FNS: &[(&str, usize, &str)] = &[
+    ("candidates", 2, "candidates(o, outputs)"),
+    ("solution", 3, "solution(o, inputs, outputs)"),
+];
+
 /// Each lock type's name, with its example count or its first failure.
 pub type ExampleResults = Vec<(String, Result<usize, String>)>;
 
@@ -391,6 +398,9 @@ impl LockLibrary {
         }
 
         let outputs = lock.lock_info(&inputs).map_err(|e| e.to_string())?;
+        if let Some(solution) = lock.solution(&inputs, &outputs) {
+            solution.map_err(|e| e.to_string())?;
+        }
         for (name, expected) in map("outputs")? {
             let var = outputs.get(name.as_str())
                 .ok_or_else(|| format!("outputs has '{}', which isn't an output of {}", name, type_name))?;
@@ -438,7 +448,8 @@ impl LockLibrary {
             if !missing.is_empty() {
                 return Err(format!("{} doesn't define {}", lock_type.file, missing.join(", ")));
             }
-            let extra: Vec<&str> = defined(&REQUIRED_FNS[1..], true);
+            let mut extra: Vec<&str> = defined(&REQUIRED_FNS[1..], true);
+            extra.extend(defined(DEDUCTION_FNS, true));
             if !extra.is_empty() {
                 return Err(format!("{} defines chain(o), so it can't also define {}", lock_type.file, extra.join(", ")));
             }
@@ -609,6 +620,7 @@ impl Lock for RhaiLock {
         if let Some(missing) = sorted(self.outputs.keys()).into_iter().find(|name| !outputs.contains_key(*name)) {
             return Err(self.error(format!("lock() didn't return '{}'", missing)).into());
         }
+        self.check_unique(&outputs)?;
         Ok(outputs)
     }
     fn unlock_info(&self, outputs: &InfoVarSet) -> Result<InfoVarSet, Box<dyn Error>> {
@@ -633,6 +645,75 @@ impl Lock for RhaiLock {
         }
         Ok(inputs)
     }
+    fn solution(&self, inputs: &InfoVarSet, outputs: &InfoVarSet) -> Option<Result<Map, Box<dyn Error>>> {
+        if self.chain.is_some() || !self.lock_type.defines("solution", 3) {
+            return None;
+        }
+        Some(self.checked_solution(inputs, outputs).map_err(|e| e.into()))
+    }
+    fn candidates(&self, outputs: &InfoVarSet) -> Option<Result<Array, Box<dyn Error>>> {
+        if self.chain.is_some() || !self.lock_type.defines("candidates", 2) {
+            return None;
+        }
+        let found = self.script_values(outputs, &self.outputs)
+            .and_then(|args| self.call("candidates", (self.options.clone(), args)))
+            .and_then(|returned| returned.try_cast::<Array>().ok_or_else(|| self.error("candidates() must return an array of the answers that fit")));
+        Some(found.map_err(|e| e.into()))
+    }
+}
+
+/// What a solution's effort must count.
+const EFFORT_KEYS: [&str; 4] = ["candidates", "facts", "largest_number", "tables"];
+
+impl RhaiLock {
+    /// A deduction lock's outputs must leave exactly one answer: its
+    /// `candidates(o, outputs)`, when it defines one, must give one.
+    fn check_unique(&self, outputs: &InfoVarSet) -> Result<(), String> {
+        if !self.lock_type.defines("candidates", 2) {
+            return Ok(());
+        }
+        let args = self.script_values(outputs, &self.outputs)?;
+        let returned = self.call("candidates", (self.options.clone(), args))?;
+        let found = returned.try_cast::<Array>()
+            .ok_or_else(|| self.error("candidates() must return an array of the answers that fit"))?;
+        match found.len() {
+            1 => Ok(()),
+            0 => Err(self.error("no answer fits what its page shows: candidates() and lock() disagree")),
+            n => {
+                let shown: Vec<String> = found.iter().take(5).map(|c| c.to_string()).collect();
+                let more = if n > 5 { ", ..." } else { "" };
+                Err(self.error(format!("{} answers fit what its page shows: {}{}; change its seed or allow more evidence", n, shown.join(", "), more)))
+            }
+        }
+    }
+
+    /// `solution(o, inputs, outputs)`, checked: `steps` of rule and text,
+    /// `hints` vaguest first, and `effort` counted in whole numbers.
+    fn checked_solution(&self, inputs: &InfoVarSet, outputs: &InfoVarSet) -> Result<Map, String> {
+        let given_inputs = self.script_values(inputs, &self.inputs)?;
+        let given_outputs = self.script_values(outputs, &self.outputs)?;
+        let returned = self.call("solution", (self.options.clone(), given_inputs, given_outputs))?;
+        let wrong = |message: String| self.error(format!("solution(): {}", message));
+        let map = returned.try_cast::<Map>().ok_or_else(|| wrong("must return a map of steps, hints, effort".into()))?;
+        if let Some(unknown) = map.keys().find(|k| !["steps", "hints", "effort"].contains(&k.as_str())) {
+            return Err(wrong(format!("'{}' isn't one of steps, hints, effort", unknown)));
+        }
+        let field = |name: &str| map.get(name).cloned().ok_or_else(|| wrong(format!("{} is missing", name)));
+        use crate::journal::kinds::schema::{list, record, Schema};
+        let shape = record(&[("steps", list(record(&[("rule", Schema::Text), ("text", Schema::Text)]))), ("hints", list(Schema::Text))]);
+        let mut written = Map::new();
+        written.insert("steps".into(), field("steps")?);
+        written.insert("hints".into(), field("hints")?);
+        shape.check(&Dynamic::from_map(written)).map_err(wrong)?;
+        let effort = field("effort")?.try_cast::<Map>().ok_or_else(|| wrong("effort should be a map of whole numbers".into()))?;
+        if let Some((name, _)) = effort.iter().find(|(_, v)| !v.is_int()) {
+            return Err(wrong(format!("effort.{} should be a whole number", name)));
+        }
+        if let Some(missing) = EFFORT_KEYS.iter().find(|k| !effort.contains_key(**k)) {
+            return Err(wrong(format!("effort lacks '{}'; it counts {}", missing, EFFORT_KEYS.join(", "))));
+        }
+        Ok(map)
+    }
 }
 
 /// The engine lock files run in: rhai's standard library, option types,
@@ -648,6 +729,9 @@ fn lock_engine(lib: &Sources) -> Engine {
     crate::journal::kinds::register(&mut engine, |_, _| {});
     // letters(text), map/filter/reduce on ranges, to_int, replaced.
     crate::journal::rhaientries::functional::register(&mut engine);
+    // modular::inverse(a, n), modular::units(n) and the rest.
+    crate::journal::rhaientries::modular::register(&mut engine);
+    crate::journal::rhaientries::permutation::register(&mut engine);
     // new_random(seed): the only randomness a lock file has, the same
     // every run for the same seed.
     engine.register_type_with_name::<Random>("Random")
@@ -1254,6 +1338,91 @@ fn unlock(o, out) {{ #{{ text: out.out }} }}
         let all = library.check_all().unwrap();
         let names: Vec<&str> = all.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, vec!["bad_input", "good", "none", "wrong_error", "wrong_pin"]);
+    }
+
+    /// ECHO, as a deduction lock: `o.fits` answers fit its outputs, and
+    /// its solution is `o.shape`'s.
+    const DEDUCING: &str = r#"
+        fn options() { #{ base: integer(27), fits: integer(1), shape: string("good") } }
+        fn inputs(o) { #{ text: symbol_type(o.base) } }
+        fn outputs(o) { #{ out: symbol_type(o.base) } }
+        fn lock(o, i) { #{ out: i.text } }
+        fn unlock(o, out) { #{ text: out.out } }
+        fn candidates(o, out) {
+            if o.fits < 0 { return "all of them"; }
+            let found = [];
+            for k in 0..o.fits { found.push([k, k + 1]); }
+            found
+        }
+        fn solution(o, i, out) {
+            let effort = #{ candidates: 3, facts: 1, largest_number: 9, tables: 0 };
+            let good = #{ steps: [#{ rule: "read", text: "read it" }], hints: ["look"], effort: effort };
+            switch o.shape {
+                "good" => good,
+                "list" => [],
+                "step" => { good.steps = [#{ rule: "read" }]; good }
+                "hint" => { good.hints = [3]; good }
+                "effort" => { effort.remove("tables"); good.effort = effort; good }
+                "count" => { effort.facts = 1.5; good.effort = effort; good }
+                "extra" => { good.notes = "x"; good }
+            }
+        }
+    "#;
+
+    #[test]
+    fn deduction_locks_must_leave_one_answer() {
+        let with_examples = |o: &str| format!("{}\nfn examples() {{ [#{{ options: #{{ {} }}, inputs: #{{ text: symbols(27, \"HI\") }} }}] }}", DEDUCING, o);
+        let composite = "fn options() { #{} }\nfn chain(o) { #{ locks: #{}, inputs: #{}, outputs: #{} } }\nfn candidates(o, out) { [] }";
+        let dir = TempLocks::new("deducing", &[
+            ("one", &with_examples("fits: 1")),
+            ("two", &with_examples("fits: 2")),
+            ("seven", &with_examples("fits: 7")),
+            ("none", &with_examples("fits: 0")),
+            ("not_array", &with_examples("fits: -1")),
+            ("composite", composite),
+        ]);
+        let library = dir.library();
+        assert_eq!(library.check_examples("one"), Ok(1));
+        assert_eq!(library.check_examples("two"), Err("example 0: lock 'two' (two.rhai): 2 answers fit what its page shows: [0, 1], [1, 2]; change its seed or allow more evidence".to_string()));
+        assert_eq!(library.check_examples("seven"), Err("example 0: lock 'seven' (seven.rhai): 7 answers fit what its page shows: [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], ...; change its seed or allow more evidence".to_string()));
+        assert_eq!(library.check_examples("none"), Err("example 0: lock 'none' (none.rhai): no answer fits what its page shows: candidates() and lock() disagree".to_string()));
+        assert_eq!(library.check_examples("not_array"), Err("example 0: lock 'not_array' (not_array.rhai): candidates() must return an array of the answers that fit".to_string()));
+        assert_eq!(library.build("c", "composite", Map::new()).err().unwrap(), "composite.rhai defines chain(o), so it can't also define candidates(o, outputs)");
+
+        // Running the lock checks too, not only its examples.
+        let lock = library.build("law", "two", options(&[("fits", Dynamic::from_int(2))])).unwrap();
+        let err = lock.lock_info(&values(&[("text", syms(27, "HI"))])).unwrap_err().to_string();
+        assert!(err.starts_with("lock 'law' (two.rhai): 2 answers fit"), "{}", err);
+    }
+
+    #[test]
+    fn solutions_are_checked() {
+        let dir = TempLocks::new("solutions", &[("deducing", DEDUCING), ("echo", ECHO)]);
+        let library = dir.library();
+        let solve = |shape: &str| {
+            let o = options(&[("shape", Dynamic::from(shape.to_string()))]);
+            let lock = library.build("law", "deducing", o).unwrap();
+            let inputs = values(&[("text", syms(27, "HI"))]);
+            let outputs = lock.lock_info(&inputs).unwrap();
+            lock.solution(&inputs, &outputs).expect("it has a solution").map_err(|e| e.to_string())
+        };
+        let good = solve("good").unwrap();
+        assert_eq!(good["hints"].clone().into_array().unwrap()[0].clone().into_string().unwrap(), "look");
+        let prefix = "lock 'law' (deducing.rhai): solution(): ";
+        for (shape, want) in [
+            ("list", "must return a map of steps, hints, effort"),
+            ("step", "steps[0].text is missing"),
+            ("hint", "hints[0] should be a string, got an integer"),
+            ("effort", "effort lacks 'tables'; it counts candidates, facts, largest_number, tables"),
+            ("count", "effort.facts should be a whole number"),
+            ("extra", "'notes' isn't one of steps, hints, effort"),
+        ] {
+            assert_eq!(solve(shape).unwrap_err(), format!("{}{}", prefix, want), "{}", shape);
+        }
+        let echo = library.build("e", "echo", base(27)).unwrap();
+        let inputs = values(&[("text", syms(27, "HI")), ("key", syms(27, "K"))]);
+        let outputs = echo.lock_info(&inputs).unwrap();
+        assert!(echo.solution(&inputs, &outputs).is_none());
     }
 
     #[test]

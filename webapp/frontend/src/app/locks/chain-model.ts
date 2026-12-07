@@ -37,7 +37,7 @@ export interface RendererNode {
 }
 
 /** What a source draws on: content (data), or a style, glyphset, layout or symbol set (for illustrations). */
-export type SourceKind = 'content' | 'style' | 'glyphset' | 'layout' | 'symbolset';
+export type SourceKind = 'content' | 'style' | 'glyphset' | 'layout' | 'symbolset' | 'lexicon';
 
 /**
  * A source: one of the journal's files the chain draws on, with one
@@ -62,7 +62,7 @@ export const SOURCE_PORT = 'value';
 
 /** The directory a source's file is in. */
 export function sourceDir(kind: SourceKind): 'content' | 'styles' | 'glyphsets' | 'layouts' | 'symbolsets' {
-  return kind === 'content' ? 'content' : kind === 'style' ? 'styles' : kind === 'glyphset' ? 'glyphsets' : kind === 'symbolset' ? 'symbolsets' : 'layouts';
+  return kind === 'content' ? 'content' : kind === 'style' ? 'styles' : kind === 'glyphset' ? 'glyphsets' : kind === 'symbolset' || kind === 'lexicon' ? 'symbolsets' : 'layouts';
 }
 
 /** A wire: an output ("lock.port") feeding an input. */

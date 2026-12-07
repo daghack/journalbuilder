@@ -1,0 +1,13 @@
+{
+  "description": "The six seals of the Reliquary of Saint Orm, each pressed in wax on the vault's door, in the order the warden's book lists them.",
+  "glyphset": "eldritch",
+  "style": "heavy_glyphs",
+  "symbols": [
+    { "name": "salt", "glyph": "s", "association": "keeping, the tears of the saint, what does not rot" },
+    { "name": "iron", "glyph": "k", "association": "the lock, the nail, refusal" },
+    { "name": "wax", "glyph": "x", "association": "the seal itself, what takes a mark, the candle" },
+    { "name": "ash", "glyph": "a", "association": "the burnt relics, the end of fire, penance" },
+    { "name": "thorn", "glyph": "t", "association": "the crown, the hedge, the wound that guards" },
+    { "name": "bell", "glyph": "n", "association": "the hour, the summons, the dead called home" }
+  ]
+}
