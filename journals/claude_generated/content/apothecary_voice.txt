@@ -1,0 +1,34 @@
+# The apprentice's voice: Ostrander's boy, writing down what he has been
+# told and what he has seen, careful and a little afraid.
+maps: the Master's rule took {x} and gave {y}.
+maps: where {x} went in, {y} came out.
+maps: {x} he wrote, and {y} it became.
+stays: {x} came out as it went in.
+swaps: {x} and {y} changed places, each for the other.
+same: the jar of {x} is the jar of {y}.
+same: {x} and {y} live in one jar.
+same: what is marked {x} holds {y}.
+at: {x} stands {y} on the shelf.
+at: the {y} jar along is {x}.
+at: count to the {y} jar, and there is {x}.
+differ: {x} is not {y}; the Master was most particular.
+differ: whatever holds {x}, it isn't {y}.
+differ: {x} and {y} are kept apart.
+not_at: {x} is not the {y} jar.
+not_at: {x} never stands {y}.
+not_at: the {y} jar is not {x}.
+before: {x} stands somewhere left of {y}.
+before: {y} is further along than {x}.
+before: reach past {x} to find {y}.
+next_to: {x} and {y} stand side by side.
+next_to: {x} touches {y}, and the Master scolds me for it.
+next_to: nothing stands between {x} and {y}.
+right_after: {y} stands just right of {x}.
+right_after: {x}, and next along, {y}.
+right_after: take {x}, and the jar beside it on the right is {y}.
+either: {x} is {y} or {z}; I forget which.
+either: {x} holds {y}, or else {z}.
+either: the jar of {x} is {y} or {z}.
+either_at: {x} stands {y} or {z}.
+either_at: {x} is the {y} jar or the {z}.
+either_at: {x} is {y} along, or else {z}.

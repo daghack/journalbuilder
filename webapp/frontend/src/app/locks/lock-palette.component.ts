@@ -155,6 +155,8 @@ export class LockPaletteComponent {
       { kind: 'glyphset' as SourceKind, title: 'Glyphsets', names: names('glyphsets') },
       { kind: 'layout' as SourceKind, title: 'Layouts', names: names('layouts') },
       { kind: 'symbolset' as SourceKind, title: 'Symbol sets', names: names('symbolsets') },
+      // A set file's names and relations, as data a steered lock takes.
+      { kind: 'lexicon' as SourceKind, title: 'Lexicons', names: [...new Set(paths.filter((p) => p.startsWith('symbolsets/') && p.endsWith('.json')).map((p) => p.slice('symbolsets/'.length, -'.json'.length)))].filter((name) => !filter || name.includes(filter)).sort() },
     ];
   });
 

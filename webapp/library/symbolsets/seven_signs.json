@@ -1,0 +1,14 @@
+{
+  "description": "Seven named signs and what each stands for, from two glyphsets: the archangels' seals and two of the four divine's digits, in heavy ink.",
+  "glyphset": "symbols",
+  "style": "heavy_glyphs",
+  "symbols": [
+    { "name": "sun", "glyph": "archangel_0", "association": "beginning, fire, origin, the day" },
+    { "name": "moon", "glyph": "archangel_1", "association": "change, the night, return, reflection" },
+    { "name": "mountain", "glyphset": "the_four_divine", "glyph": "l", "association": "stability, resistance, height, what endures", "relations": [["endures"]] },
+    { "name": "gate", "glyph": "archangel_2", "association": "passage, the threshold, choice" },
+    { "name": "memory", "glyph": "archangel_3", "association": "the past, what is kept, the dead" },
+    { "name": "union", "glyphset": "the_four_divine", "glyph": "v", "association": "joining, marriage, two made one" },
+    { "name": "life", "glyph": "archangel_4", "association": "growth, breath, the green world" }
+  ]
+}

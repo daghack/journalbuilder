@@ -204,6 +204,7 @@ function parseValue(text: string, type: string): { value: TestValue; problem: st
         }
         <p class="hint">
           @if (source.kind === 'content') { Content is data: wire it to a lock's input, or an illustration's. }
+          @else if (source.kind === 'lexicon') { A lexicon is data, a symbol set's names and relations: wire it to a steered lock's lexicon input. }
           @else { A {{ source.kind }} is something to draw with: wire it to an illustration's input typed {{ source.kind === 'style' ? 'TextStyle' : source.kind === 'glyphset' ? 'Glyphset' : source.kind === 'symbolset' ? 'SymbolSet' : 'Layout' }}. }
         </p>
         @if (editor.sourcePath(source); as path) {
@@ -261,6 +262,34 @@ function parseValue(text: string, type: string): { value: TestValue; problem: st
       @if (runError(); as error) { <p class="note-error">{{ error }}</p> }
       @if (roundTrip(); as rt) { <p [class]="rt.ok ? 'hint' : 'note-error'">{{ rt.text }}</p> }
     </section>
+
+    @if (solutions().length > 0) {
+      <section class="panel-section">
+        <h3>Solutions</h3>
+        @for (s of solutions(); track s.lock) {
+          <div class="port">
+            <div class="row">
+              <span class="mono">{{ s.lock }}</span>
+              @if (s.candidates; as c) {
+                <span [class]="c.length === 1 ? 'hint' : 'note-error'">{{ c.length === 1 ? 'one answer fits ✓' : c.length + ' answers fit ✗' }}</span>
+              }
+            </div>
+            @if (s.candidates; as c) { <span class="mono hint">{{ shown(c) }}</span> }
+            @if (s.error) { <p class="note-error">{{ s.error }}</p> }
+            @if (s.solution; as sol) {
+              <ol class="steps">
+                @for (step of sol.steps; track $index) { <li><b>{{ step.rule }}</b>: {{ step.text }}</li> }
+              </ol>
+              <details>
+                <summary class="hint">Hints, vaguest first</summary>
+                <ol class="steps">@for (h of sol.hints; track $index) { <li>{{ h }}</li> }</ol>
+              </details>
+              <span class="hint">{{ effort(sol.effort) }}</span>
+            }
+          </div>
+        }
+      </section>
+    }
   `,
   styles: `
     :host { display: block; overflow-y: auto; background: var(--surface); min-height: 0; }
@@ -274,6 +303,7 @@ function parseValue(text: string, type: string): { value: TestValue; problem: st
     .port { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; border-top: 1px dashed var(--border); }
     .port:first-of-type { border-top: none; }
     button.danger { color: var(--danger); }
+    .steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; }
   `,
 })
 export class LockPanelComponent {
@@ -330,6 +360,18 @@ export class LockPanelComponent {
     if (run.unlockError) return { ok: false, text: `Unlocking fails: ${run.unlockError}` };
     return run.roundTrip ? { ok: true, text: 'Unlocking gives the test inputs back ✓' } : { ok: false, text: "Unlocking doesn't give the test inputs back ✗" };
   });
+
+  protected readonly solutions = computed(() => this.run()?.solutions ?? []);
+
+  /** Candidates as compact JSON, the first five. */
+  protected shown(candidates: unknown[]): string {
+    const first = candidates.slice(0, 5).map((c) => JSON.stringify(c)).join(', ');
+    return candidates.length > 5 ? `${first}, ...` : first;
+  }
+
+  protected effort(effort: Record<string, number>): string {
+    return 'effort: ' + Object.entries(effort).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ');
+  }
 
   protected outputValue(name: string) {
     return this.run()?.outputs.find(([n]) => n === name)?.[1] ?? null;

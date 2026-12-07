@@ -13,6 +13,16 @@
 //! set as a space; left out, all of them); `style` is a text style file,
 //! whose pen, hand and size draw the glyphs.
 //!
+//! Or `symbols` gives each symbol a name, and maybe a glyphset of its own
+//! (`glyphset` is then the default) and what it means (`association`,
+//! things it stands for, split at commas):
+//!
+//! ```json
+//! { "glyphset": "symbols", "style": "heavy_glyphs", "symbols": [
+//!     { "name": "sun", "glyph": "archangel_0", "association": "beginning, fire" },
+//!     { "name": "mountain", "glyphset": "the_four_divine", "glyph": "l" } ] }
+//! ```
+//!
 //! A scripted set, `symbolsets/NAME.rhai`, defines `symbols(o)`, giving the
 //! same map (`glyphset`, `glyphs` or `glyph` and `count`, `style` and `size`,
 //! both optional), and `draw(o, symbol, glyph)`, giving a canvas for each
@@ -43,7 +53,8 @@ use super::sources::Sources;
 use super::text_settings::{ParagraphStyle, TypeStyle};
 use super::text_styles::{whole, TextStyleLibrary};
 use super::{Canvas, RhaiResult, Style};
-use crate::journal::fonts::{Font, FontBook};
+use crate::journal::fonts::{Font, FontBook, DEFAULT_SPACE_WIDTH};
+use crate::journal::kinds::lexicon::{self, Relation, Words};
 use crate::journal::symbol::Symbol;
 
 /// The most symbols a set has.
@@ -53,7 +64,10 @@ pub const MOST_SYMBOLS: usize = 1024;
 const MAX_DEPTH: usize = 32;
 
 /// What a set file's map has.
-const KEYS: [&str; 7] = ["description", "glyphset", "glyphs", "glyph", "count", "style", "size"];
+const KEYS: [&str; 9] = ["description", "glyphset", "glyphs", "glyph", "count", "symbols", "style", "size", "words"];
+
+/// What each of a set's `symbols` has.
+const SYMBOL_KEYS: [&str; 5] = ["name", "glyph", "glyphset", "association", "relations"];
 
 /// A symbol set, as the editor lists it: what it is and takes.
 #[derive(serde::Serialize)]
@@ -102,13 +116,37 @@ pub struct SymbolText {
 pub(super) struct SetInner {
     pub name: String,
     pub font: Font,
-    /// Each symbol's glyph, `None` for a blank.
-    pub names: Vec<Option<String>>,
+    /// Each symbol's glyph in `font`, `None` for a blank.
+    pub glyph_keys: Vec<Option<String>>,
+    /// Each symbol's name: its own, or its glyph's (`""` for a blank).
+    pub symbol_names: Vec<String>,
+    /// What each symbol stands for, from its `association`.
+    pub associations: Vec<Vec<String>>,
+    /// The relations its symbols state, from their `relations`.
+    pub relations: Vec<Relation>,
     /// Its style, type and paragraph, whole: the settings text in it starts from.
     pub bundle: Map,
     /// The glyph scale it draws at.
     pub size: f32,
     script: Option<Scripted>,
+}
+
+/// What a set's map describes.
+struct Built {
+    font: Font,
+    glyph_keys: Vec<Option<String>>,
+    symbol_names: Vec<String>,
+    associations: Vec<Vec<String>>,
+    relations: Vec<Relation>,
+    bundle: Map,
+    size: f32,
+}
+
+impl SetInner {
+    fn new(name: &str, built: Built, script: Option<Scripted>) -> Self {
+        let Built { font, glyph_keys, symbol_names, associations, relations, bundle, size } = built;
+        SetInner { name: name.to_string(), font, glyph_keys, symbol_names, associations, relations, bundle, size, script }
+    }
 }
 
 struct Scripted {
@@ -210,8 +248,8 @@ impl SymbolSetLibrary {
         let what = format!("symbol set '{}'", name);
         match &*self.file(engine, name)? {
             SetFile::Data { spec } => {
-                let (font, names, bundle, size) = self.build(&what, spec.clone(), options)?;
-                Ok(SymbolSet(Rc::new(SetInner { name: name.to_string(), font, names, bundle, size, script: None })))
+                let built = self.build(&what, spec.clone(), options)?;
+                Ok(SymbolSet(Rc::new(SetInner::new(name, built, None))))
             }
             SetFile::Script { ast, file, defaults } => {
                 let o = over_defaults(&what, defaults, options)?;
@@ -219,26 +257,65 @@ impl SymbolSetLibrary {
                     engine.call_fn::<Dynamic>(&mut Scope::new(), ast, "symbols", (o.clone(),)).map_err(|e| format!("{} symbols(o): {}", what, e))
                 })?;
                 let type_name = value.type_name();
-                let spec = value.try_cast::<Map>().ok_or_else(|| format!("{}: symbols(o) should return #{{ glyphset, glyphs, style, size }}, got {}", what, type_name))?;
-                let (font, names, bundle, size) = self.build(&what, spec, &Map::new())?;
+                let spec = value.try_cast::<Map>().ok_or_else(|| format!("{}: symbols(o) should return #{{ glyphset, glyphs or symbols, style, size }}, got {}", what, type_name))?;
+                let built = self.build(&what, spec, &Map::new())?;
                 let script = Scripted { ast: ast.clone(), o: o.clone(), file: file.clone(), depth: self.depth.clone() };
-                Ok(SymbolSet(Rc::new(SetInner { name: name.to_string(), font, names, bundle, size, script: Some(script) })))
+                Ok(SymbolSet(Rc::new(SetInner::new(name, built, Some(script)))))
             }
         }
     }
 
-    /// The glyphset, glyph names, bundle and size a set's map describes;
+    /// The font, symbols, bundle and size a set's map describes;
     /// `style_options` go to its style.
-    fn build(&self, what: &str, mut spec: Map, style_options: &Map) -> Result<(Font, Vec<Option<String>>, Map, f32), String> {
+    fn build(&self, what: &str, mut spec: Map, style_options: &Map) -> Result<Built, String> {
         check_keys(what, &spec, &KEYS).map_err(|e| unwrap_runtime(&e))?;
         let mut text = |key: &str| match spec.remove(key) {
             None => Ok(None),
             Some(value) => value.into_string().map(Some).map_err(|t| format!("{}: '{}' should be a string, got {}", what, key, t)),
         };
-        let glyphset = text("glyphset")?.ok_or_else(|| format!("{}: it needs a 'glyphset'", what))?;
+        let glyphset = text("glyphset")?;
         let style = text("style")?;
         let single = text("glyph")?;
-        let font = self.book.font(&glyphset).ok_or_else(|| format!("{}: no glyphset named '{}'; glyphsets: {}", what, glyphset, self.book.names().join(", ")))?;
+        let relations = match spec.get("symbols") {
+            Some(_) => lexicon_words(what, &spec)?.relations,
+            None if spec.contains_key("words") => return Err(format!("{}: 'words' are for relations, which only the 'symbols' form has", what)),
+            None => Vec::new(),
+        };
+        spec.remove("words");
+        let (font, glyph_keys, symbol_names, associations) = match spec.remove("symbols") {
+            Some(symbols) => {
+                if single.is_some() || spec.contains_key("glyphs") || spec.contains_key("count") {
+                    return Err(format!("{}: give 'symbols', or 'glyphs', or 'glyph' and 'count': only one", what));
+                }
+                self.composed(what, symbols, glyphset.as_deref())?
+            }
+            None => {
+                let glyphset = glyphset.ok_or_else(|| format!("{}: it needs a 'glyphset'", what))?;
+                let (font, keys) = self.glyphs(what, &mut spec, &glyphset, single)?;
+                let names = keys.iter().map(|k| k.clone().unwrap_or_default()).collect();
+                let associations = vec![Vec::new(); keys.len()];
+                (font, keys, names, associations)
+            }
+        };
+        let bundle = match &style {
+            Some(style) => self.styles.load(style).map_err(|e| format!("{}: {}", what, e))?.bundle(&self.book, style_options).map_err(|e| format!("{}: {}", what, e))?,
+            None => whole(what, Map::new()).map_err(|e| unwrap_runtime(&e))?,
+        };
+        let given = spec.remove("size");
+        let size = match given {
+            Some(size) => size.as_float().or_else(|_| size.as_int().map(|n| n as f64)).map(|n| n as f32).ok().filter(|n| *n > 0.0)
+                .ok_or_else(|| format!("{}: 'size' should be a positive number, got {}", what, size))?,
+            None => bundle.get("type").and_then(|t| t.clone().try_cast::<TypeStyle>()).filter(|t| t.has_size()).map(|t| t.size(what)).transpose()
+                .map_err(|e| unwrap_runtime(&e))?
+                .ok_or_else(|| format!("{}: it needs a size: a 'size', or a 'style' that has one", what))?,
+        };
+        Ok(Built { font, glyph_keys, symbol_names, associations, relations, bundle, size })
+    }
+
+    /// The glyphset `glyphset` and its glyphs as `glyphs`, or `glyph` and
+    /// `count`, give them (or all of them), `None` a blank.
+    fn glyphs(&self, what: &str, spec: &mut Map, glyphset: &str, single: Option<String>) -> Result<(Font, Vec<Option<String>>), String> {
+        let font = self.font(what, glyphset)?;
         let names: Vec<Option<String>> = match (spec.remove("glyphs"), single, spec.remove("count")) {
             (Some(glyphs), None, None) => {
                 let glyphs = glyphs.into_array().map_err(|t| format!("{}: 'glyphs' should be an array of glyph names, got {}", what, t))?;
@@ -269,20 +346,109 @@ impl SymbolSetLibrary {
                 return Err(format!("{}: glyphset '{}' has no glyph '{}' (symbol {}); its glyphs: {}", what, glyphset, name, i, font.characters().join(", ")));
             }
         }
-        let bundle = match &style {
-            Some(style) => self.styles.load(style).map_err(|e| format!("{}: {}", what, e))?.bundle(&self.book, style_options).map_err(|e| format!("{}: {}", what, e))?,
-            None => whole(what, Map::new()).map_err(|e| unwrap_runtime(&e))?,
-        };
-        let given = spec.remove("size");
-        let size = match given {
-            Some(size) => size.as_float().or_else(|_| size.as_int().map(|n| n as f64)).map(|n| n as f32).ok().filter(|n| *n > 0.0)
-                .ok_or_else(|| format!("{}: 'size' should be a positive number, got {}", what, size))?,
-            None => bundle.get("type").and_then(|t| t.clone().try_cast::<TypeStyle>()).filter(|t| t.has_size()).map(|t| t.size(what)).transpose()
-                .map_err(|e| unwrap_runtime(&e))?
-                .ok_or_else(|| format!("{}: it needs a size: a 'size', or a 'style' that has one", what))?,
-        };
-        Ok((font, names, bundle, size))
+        Ok((font, names))
     }
+
+    /// The font and symbols a `symbols` list describes: each symbol's
+    /// glyph from its own glyphset (`default` unless it names one), the
+    /// glyphs composed into one font keyed by the symbols' names, which
+    /// must differ.
+    #[allow(clippy::type_complexity)]
+    fn composed(&self, what: &str, symbols: Dynamic, default: Option<&str>) -> Result<(Font, Vec<Option<String>>, Vec<String>, Vec<Vec<String>>), String> {
+        let type_name = symbols.type_name();
+        let symbols = symbols.into_array().map_err(|_| format!("{}: 'symbols' should be an array of #{{ name, glyph, glyphset, association }}, got {}", what, type_name))?;
+        if symbols.is_empty() || symbols.len() > MOST_SYMBOLS {
+            return Err(format!("{}: a symbol set has from 1 to {} symbols, got {}", what, MOST_SYMBOLS, symbols.len()));
+        }
+        let mut fonts: HashMap<String, Font> = HashMap::new();
+        // A space is as wide as the set's glyphset has it, or else its first symbol's.
+        let mut space_width = default.map(|g| self.font(what, g)).transpose()?.map(|f| f.space_width);
+        let (mut entries, mut keys, mut names, mut associations) = (Vec::new(), Vec::new(), Vec::<String>::new(), Vec::new());
+        for (i, symbol) in symbols.into_iter().enumerate() {
+            let type_name = symbol.type_name();
+            let mut map = symbol.try_cast::<Map>()
+                .ok_or_else(|| format!("{}: symbol {} should be a map of name, glyph, glyphset and association, got {}", what, i, type_name))?;
+            let name = map.remove("name").and_then(|n| n.into_string().ok()).filter(|n| !n.trim().is_empty())
+                .ok_or_else(|| format!("{}: symbol {} needs a 'name', a word for it", what, i))?;
+            let it = format!("{}: symbol {} ('{}')", what, i, name);
+            if let Some(earlier) = names.iter().position(|n| *n == name) {
+                return Err(format!("{}: symbols {} and {} are both named '{}'", what, earlier, i, name));
+            }
+            if let Some(unknown) = map.keys().find(|k| !SYMBOL_KEYS.contains(&k.as_str())) {
+                return Err(format!("{} has '{}', which isn't a symbol's; a symbol has {}", it, unknown, SYMBOL_KEYS.join(", ")));
+            }
+            let string = |map: &mut Map, key: &str| -> Result<Option<String>, String> {
+                match map.remove(key) {
+                    None => Ok(None),
+                    Some(v) if v.is_unit() => Ok(None),
+                    Some(v) => v.into_string().map(Some).map_err(|t| format!("{}: '{}' should be a string, got {}", it, key, t)),
+                }
+            };
+            if !map.contains_key("glyph") {
+                return Err(format!("{} needs a 'glyph' (null for a blank)", it));
+            }
+            let key = match string(&mut map, "glyph")? {
+                None => None,
+                Some(glyph) => {
+                    let glyphset = match string(&mut map, "glyphset")? {
+                        Some(glyphset) => glyphset,
+                        None => default.map(str::to_string).ok_or_else(|| format!("{} needs a 'glyphset': give it one, or the set a 'glyphset'", it))?,
+                    };
+                    let font = match fonts.get(&glyphset) {
+                        Some(font) => font.clone(),
+                        None => {
+                            let font = self.font(&it, &glyphset)?;
+                            fonts.insert(glyphset.clone(), font.clone());
+                            font
+                        }
+                    };
+                    if font.variants(&glyph).is_none() {
+                        return Err(format!("{}: glyphset '{}' has no glyph '{}'; its glyphs: {}", it, glyphset, glyph, font.characters().join(", ")));
+                    }
+                    space_width.get_or_insert(font.space_width);
+                    entries.push((name.clone(), font, glyph));
+                    Some(name.clone())
+                }
+            };
+            // Read with the rest of the set's words, by lexicon_words.
+            map.remove("relations");
+            let association = string(&mut map, "association")?.unwrap_or_default();
+            associations.push(association.split(',').map(str::trim).filter(|a| !a.is_empty()).map(str::to_string).collect::<Vec<_>>());
+            keys.push(key);
+            names.push(name);
+        }
+        let font = Font::composed(what, &entries, space_width.unwrap_or(DEFAULT_SPACE_WIDTH))?;
+        Ok((font, keys, names, associations))
+    }
+
+    /// The glyphset named `glyphset`.
+    fn font(&self, what: &str, glyphset: &str) -> Result<Font, String> {
+        self.book.font(glyphset).ok_or_else(|| format!("{}: no glyphset named '{}'; glyphsets: {}", what, glyphset, self.book.names().join(", ")))
+    }
+}
+
+/// What a `symbols`-form set's map says of its symbols, read without its
+/// glyphs: their names and associations, and the relations they state in
+/// the set's words. The lexicon chain source reads a set file this way.
+pub fn lexicon_words(what: &str, spec: &Map) -> Result<Words, String> {
+    let symbols = match spec.get("symbols") {
+        None => return Err(format!("{}: it has no 'symbols' list, so its symbols have no names to relate", what)),
+        Some(s) => s.read_lock::<Array>().map(|a| a.clone())
+            .ok_or_else(|| format!("{}: 'symbols' should be an array, got {}", what, s.type_name()))?,
+    };
+    let own = lexicon::read_words(what, spec.get("words"))?;
+    let (mut names, mut associations, mut relations) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, symbol) in symbols.iter().enumerate() {
+        let map = symbol.read_lock::<Map>().ok_or_else(|| format!("{}: symbol {} should be a map of name, glyph, glyphset, association and relations", what, i))?;
+        let name = map.get("name").and_then(|n| n.clone().into_string().ok()).filter(|n| !n.trim().is_empty())
+            .ok_or_else(|| format!("{}: symbol {} needs a 'name', a word for it", what, i))?;
+        let association = map.get("association").and_then(|a| a.clone().into_string().ok()).unwrap_or_default();
+        associations.push(association.split(',').map(str::trim).filter(|a| !a.is_empty()).map(str::to_string).collect());
+        relations.push(map.get("relations").cloned());
+        names.push(name);
+    }
+    let relations = lexicon::read_relations(what, &names, &relations, &own)?;
+    Ok(Words { names, associations, relations })
 }
 
 /// `call`, a call into scripted set `name`'s file, one level deeper.
@@ -303,7 +469,7 @@ impl SymbolSet {
 
     /// How many symbols it has.
     pub fn base(&self) -> u32 {
-        self.0.names.len() as u32
+        self.0.glyph_keys.len() as u32
     }
 
     /// Whether it's drawn by a script.
@@ -321,8 +487,8 @@ impl SymbolSet {
     /// draws nothing from the generator (text, which sets glyphs as
     /// `glyphset.glyphs` does, picks variants).
     pub fn glyph(&self, symbol: u32) -> Result<Symbol, String> {
-        let name = self.0.names.get(symbol as usize)
-            .ok_or_else(|| format!("symbol {} is outside symbol set '{}' (0 to {})", symbol, self.0.name, self.0.names.len() - 1))?;
+        let name = self.0.glyph_keys.get(symbol as usize)
+            .ok_or_else(|| format!("symbol {} is outside symbol set '{}' (0 to {})", symbol, self.0.name, self.0.glyph_keys.len() - 1))?;
         let mut glyph = match name {
             None => self.0.font.blank(1.0),
             Some(name) => self.0.font.variants(name).and_then(|v| v.into_iter().next()).expect("a set's glyphs were checked when it was made"),
@@ -336,7 +502,7 @@ impl SymbolSet {
     /// picked with `rng`, a blank where the set has one.
     pub(super) fn text_glyphs(&self, font: &Font, symbols: &[u32], rng: &mut dyn rand::RngCore) -> Vec<Symbol> {
         symbols.iter().map(|&s| {
-            let glyph = match &self.0.names[s as usize] {
+            let glyph = match &self.0.glyph_keys[s as usize] {
                 None => font.blank(1.0),
                 Some(name) => {
                     let mut variants = font.variants(name).or_else(|| self.0.font.variants(name)).expect("a set's glyphs were checked when it was made");
@@ -481,6 +647,15 @@ pub fn register(engine: &mut Engine, library: Rc<SymbolSetLibrary>) {
     engine.register_get("name", |set: &mut SymbolSet| set.0.name.clone());
     engine.register_get("base", |set: &mut SymbolSet| set.base() as i64);
     engine.register_get("size", |set: &mut SymbolSet| set.0.size as f64);
+    // Each symbol's name, and the things it stands for.
+    engine.register_get("names", |set: &mut SymbolSet| -> Array { set.0.symbol_names.iter().cloned().map(Dynamic::from).collect() });
+    engine.register_get("lexicon", |set: &mut SymbolSet| -> Map {
+        let inner = &set.0;
+        Words { names: inner.symbol_names.clone(), associations: inner.associations.clone(), relations: inner.relations.clone() }.value()
+    });
+    engine.register_get("associations", |set: &mut SymbolSet| -> Array {
+        set.0.associations.iter().map(|a| Dynamic::from_array(a.iter().cloned().map(Dynamic::from).collect())).collect()
+    });
     engine.register_type_with_name::<SymbolText>("SymbolText");
     engine.register_fn("text", |set: &mut SymbolSet, symbols: Dynamic| -> RhaiResult<SymbolText> {
         let symbols = symbols_of("text", &symbols, set.base())?;
@@ -687,5 +862,70 @@ mod tests {
         assert!(fails(&mut e, r#"symbol_set("marks", #{ small: 1 });"#).contains("has no option 'small'"));
         assert!(fails(&mut e, r#"symbol_set("marks").glyphs([0, 2]);"#).contains("symbol 2 (item 1) is outside the symbol set's 0-1"));
         assert!(fails(&mut e, r#"let g = glyphset("plain").glyph("A"); new_canvas().add(g, symbol_set("marks"));"#).contains("doesn't stand for a symbol"));
+    }
+
+    const SIGNS: &str = r#"{ "glyphset": "symbols", "style": "plain_hand", "size": 40, "symbols": [
+        { "name": "sun", "glyph": "archangel_0", "association": "beginning, fire, origin" },
+        { "name": "gap", "glyph": null },
+        { "name": "mountain", "glyphset": "the_four_divine", "glyph": "l", "association": " stability,, resistance " } ] }"#;
+    const SCRIPTED_SIGNS: &str = r#"// two signs, from two glyphsets.
+        fn symbols(o) { #{ size: 30.0, symbols: [#{ name: "eye", glyphset: "symbols", glyph: "basic_eye", association: "sight" }, #{ name: "cross", glyphset: "plain", glyph: "X" }] } }
+        fn draw(o, symbol, glyph) { let c = new_canvas(); c.add(new_circle(glyph.position, 5.0), default_style()); c }
+    "#;
+
+    #[test]
+    fn symbols_have_names_and_associations() {
+        let mut e = engine(&[("priests", PRIESTS), ("signs", SIGNS)], &[("scripted_signs", SCRIPTED_SIGNS)]);
+        build(&mut e, r#"
+            let signs = symbol_set("signs");
+            assert(signs.base == 3 && signs.size == 40.0, "three signs at 40");
+            assert(signs.names == ["sun", "gap", "mountain"], `names: ${signs.names}`);
+            assert(signs.associations == [["beginning", "fire", "origin"], [], ["stability", "resistance"]], `associations: ${signs.associations}`);
+            assert(signs.glyphs([1])[0].is_blank, "a null glyph is a blank");
+            let old = symbol_set("priests");
+            assert(old.names == ["0", "1", "", "A"] && old.associations == [[], [], [], []], `an old set's names are its glyphs': ${old.names}`);
+            let scripted = symbol_set("scripted_signs");
+            assert(scripted.names == ["eye", "cross"] && scripted.associations[0] == ["sight"], "a script can give symbols too");
+            assert(write_line(scripted.text([0, 1]), vec2(0, 0), #{}).bounds().width > 20.0, "and they're drawn");
+        "#).unwrap();
+    }
+
+    #[test]
+    fn each_symbol_is_drawn_from_its_own_glyphset() {
+        let mut e = engine(&[("signs", SIGNS)], &[]);
+        build(&mut e, r#"
+            let signs = symbol_set("signs");
+            for pair in [[0, "symbols", "archangel_0"], [2, "the_four_divine", "l"]] {
+                let mark = signs.glyph(pair[0]).path().bounds();
+                let own = glyphset(pair[1]).glyph(pair[2], #{ scale: 40.0 }).path().bounds();
+                assert((mark.width - own.width).abs() < 0.001 * own.width && (mark.height - own.height).abs() < 0.001 * own.height,
+                    `${pair[2]} from ${pair[1]}: ${mark.width} by ${mark.height}, not ${own.width} by ${own.height}`);
+            }
+            let line = write_line(signs.text([0, 1, 2]), vec2(0, 0), #{});
+            assert(line.bounds().width > 80.0, "a line of a sun, a space and a mountain");
+        "#).unwrap();
+    }
+
+    #[test]
+    fn mistakes_in_symbols_are_named() {
+        let set = |body: &str| format!(r#"{{ "glyphset": "symbols", "size": 9, {} }}"#, body);
+        let cases = [
+            (set(r#""glyphs": ["X"], "symbols": [{ "name": "a", "glyph": "X" }]"#), "give 'symbols', or 'glyphs', or 'glyph' and 'count': only one"),
+            (r#"{ "size": 9, "symbols": [{ "name": "a", "glyph": "X" }] }"#.to_string(), "symbol 0 ('a') needs a 'glyphset': give it one, or the set a 'glyphset'"),
+            (set(r#""symbols": [{ "name": "a", "glyph": "X" }, { "name": "a", "glyph": "X" }]"#), "symbols 0 and 1 are both named 'a'"),
+            (set(r#""symbols": [{ "name": "a", "glyph": "X", "colour": "red" }]"#), "symbol 0 ('a') has 'colour', which isn't a symbol's; a symbol has name, glyph, glyphset, association"),
+            (set(r#""symbols": [{ "name": "a", "glyph": "nope" }]"#), "symbol 0 ('a'): glyphset 'symbols' has no glyph 'nope'; its glyphs: X, archangel_0"),
+            (set(r#""symbols": [{ "name": "a" }]"#), "symbol 0 ('a') needs a 'glyph' (null for a blank)"),
+            (set(r#""symbols": [{ "glyph": "X" }]"#), "symbol 0 needs a 'name'"),
+            (set(r#""symbols": [{ "name": "a", "glyphset": "nowhere", "glyph": "X" }]"#), "symbol 0 ('a'): no glyphset named 'nowhere'"),
+            (set(r#""symbols": [{ "name": "a", "glyph": "X", "association": 3 }]"#), "symbol 0 ('a'): 'association' should be a string"),
+            (set(r#""symbols": []"#), "a symbol set has from 1 to 1024 symbols, got 0"),
+            (set(r#""symbols": "a""#), "'symbols' should be an array"),
+        ];
+        for (file, expected) in cases {
+            let mut e = engine(&[("bad", &file)], &[]);
+            let err = build(&mut e, r#"symbol_set("bad");"#).err().unwrap_or_default();
+            assert!(err.contains(expected), "{}\n  gave: {}\n  expected: {}", file, err, expected);
+        }
     }
 }

@@ -1,0 +1,13 @@
+{
+  "description": "The six bells of Saint Vale's tower, each cast with an archangel's seal and named for him, lightest to heaviest, the order they hang in rounds.",
+  "glyphset": "symbols",
+  "style": "heavy_glyphs",
+  "symbols": [
+    { "name": "Gabriel", "glyph": "archangel_0", "association": "tidings, the treble, the first word" },
+    { "name": "Michael", "glyph": "archangel_1", "association": "the sword, the watch on the wall" },
+    { "name": "Raphael", "glyph": "archangel_2", "association": "healing, the road, the fish and the gall" },
+    { "name": "Uriel", "glyph": "archangel_3", "association": "light, the gate of the garden, fire" },
+    { "name": "Sariel", "glyph": "archangel_4", "association": "the moon, the courses of the stars" },
+    { "name": "Azrael", "glyph": "archangel_5", "association": "the tenor, the passing bell, the dead" }
+  ]
+}

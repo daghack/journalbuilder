@@ -17,6 +17,7 @@
 //! with the illustrations it attaches.
 
 mod library;
+pub mod answers;
 
 pub use library::{parse_sources, LockLibrary, SourceKind, SourceSpec};
 pub use library::{from_json, to_json, value_from_test, value_view, OptionInfo, Ports, RunResult, TypeInfo, ValueView};
@@ -34,20 +35,20 @@ type RhaiResult<T> = Result<T, Box<EvalAltResult>>;
 
 /// Register the lock API, with lock types from `library` and illustration
 /// types from `illustrations`.
-pub fn register(engine: &mut Engine, library: Rc<LockLibrary>, illustrations: Rc<IllustrationLibrary>) {
+pub fn register(engine: &mut Engine, library: Rc<LockLibrary>, illustrations: Rc<IllustrationLibrary>, answers: answers::Answers) {
     engine
         .build_type::<LockBuilder>()
         .build_type::<LockValue>()
         .build_type::<LockResult>()
         .register_fn("new_lock", {
-            let (library, illustrations) = (library.clone(), illustrations.clone());
-            move |name: &str| LockBuilder::new(library.clone(), illustrations.clone(), name)
+            let (library, illustrations, answers) = (library.clone(), illustrations.clone(), answers.clone());
+            move |name: &str| LockBuilder::new(library.clone(), illustrations.clone(), answers.clone(), name)
         })
         .register_fn("chain", {
-            let (library, illustrations) = (library.clone(), illustrations.clone());
-            move |ctx: rhai::NativeCallContext, name: &str| LockBuilder::from_chain(&ctx, library.clone(), illustrations.clone(), name, Map::new())
+            let (library, illustrations, answers) = (library.clone(), illustrations.clone(), answers.clone());
+            move |ctx: rhai::NativeCallContext, name: &str| LockBuilder::from_chain(&ctx, library.clone(), illustrations.clone(), answers.clone(), name, Map::new())
         })
-        .register_fn("chain", move |ctx: rhai::NativeCallContext, name: &str, options: Map| LockBuilder::from_chain(&ctx, library.clone(), illustrations.clone(), name, options))
+        .register_fn("chain", move |ctx: rhai::NativeCallContext, name: &str, options: Map| LockBuilder::from_chain(&ctx, library.clone(), illustrations.clone(), answers.clone(), name, options))
         .register_fn("symbols", |base: i64, text: &str| symbols(base, text, &Map::new()))
         .register_fn("symbols", |base: i64, text: &str, options: Map| symbols(base, text, &options));
     // A maze's corridors as a path: paths are for drawing, so lock files
@@ -136,10 +137,12 @@ pub struct LockBuilder {
     connections: Vec<(String, String)>,
     fixed_inputs: Vec<(String, InfoVar)>,
     lock: CompositeLock,
+    /// Every run, for the answer key.
+    answers: answers::Answers,
 }
 
 impl LockBuilder {
-    fn new(library: Rc<LockLibrary>, illustration_library: Rc<IllustrationLibrary>, name: &str) -> RhaiResult<Self> {
+    fn new(library: Rc<LockLibrary>, illustration_library: Rc<IllustrationLibrary>, answers: answers::Answers, name: &str) -> RhaiResult<Self> {
         let lock = CompositeLock::new(name.to_string(), HashMap::new(), Vec::new())
             .map_err(|e| format!("new_lock: {}", e))?;
         Ok(Self {
@@ -152,15 +155,16 @@ impl LockBuilder {
             illustrations: Vec::new(),
             sources: Vec::new(),
             lock,
+            answers,
         })
     }
 
     /// `chain(name[, options])`: chain file `name`'s locks, wiring, fixed
     /// values and illustrations, built as a journal would build them.
-    fn from_chain(ctx: &rhai::NativeCallContext, library: Rc<LockLibrary>, illustration_library: Rc<IllustrationLibrary>, name: &str, options: Map) -> RhaiResult<Self> {
+    fn from_chain(ctx: &rhai::NativeCallContext, library: Rc<LockLibrary>, illustration_library: Rc<IllustrationLibrary>, answers: answers::Answers, name: &str, options: Map) -> RhaiResult<Self> {
         let spec = library.chain_spec(name, options).map_err(|e| format!("chain: {}", e))?;
         let at = |e: Box<EvalAltResult>| -> Box<EvalAltResult> { format!("chain: {}: {}", spec.file, super::options::unwrap_runtime(&e)).into() };
-        let mut lock = Self::new(library.clone(), illustration_library, name)?;
+        let mut lock = Self::new(library.clone(), illustration_library, answers, name)?;
         for source in &spec.sources {
             lock.add_source(source.clone()).map_err(at)?;
         }
@@ -370,7 +374,9 @@ impl LockBuilder {
             return Err(format!("run: '{}' isn't an open input; open inputs: {}", unknown, keys(&open)).into());
         }
         let (values, trace) = self.lock.trace_lock_info(&inputs).map_err(|e| format!("run: {}", e))?;
-        Ok(self.result(values, trace))
+        let result = self.result(values, trace);
+        self.answers.borrow_mut().push(answers::RunRecord { chain: self.name.clone(), given: inputs, result: result.clone() });
+        Ok(result)
     }
 
     /// Recover the inputs from a `run` result.
@@ -398,6 +404,7 @@ impl LockBuilder {
             illustration_library: self.illustration_library.clone(),
             sources: Rc::new(self.sources.iter().map(|(source, _)| source.clone()).collect()),
             library: self.library.clone(),
+            parts: Rc::new(self.locks.clone()),
         }
     }
 }
@@ -560,6 +567,8 @@ pub struct LockResult {
     /// The resources the chain draws on, for its illustrations.
     sources: Rc<Vec<SourceSpec>>,
     library: Rc<LockLibrary>,
+    /// The chain's locks by id, for their solutions.
+    parts: Rc<HashMap<String, Rc<dyn Lock>>>,
 }
 
 impl LockResult {
@@ -615,6 +624,40 @@ impl LockResult {
     }
 }
 
+impl LockResult {
+    /// `result.solution(id)`: how a reader works out the deduction lock
+    /// `id` from what this result shows: `#{ steps, hints, effort }`.
+    fn solution(&mut self, id: &str) -> RhaiResult<Map> {
+        match self.part_solution(id)? {
+            Some(solution) => Ok(solution),
+            None => Err(format!("solution: lock '{}' ({}) has none: only deduction locks have a solution()", id, self.parts[id].description()).into()),
+        }
+    }
+
+    /// Part `id`'s solution, or `None` when it isn't a deduction lock.
+    fn part_solution(&self, id: &str) -> RhaiResult<Option<Map>> {
+        let lock = self.parts.get(id).ok_or_else(|| {
+            format!("solution: no lock '{}'; locks: {}", id, sorted_names_of(self.parts.keys()))
+        })?;
+        let port_values = |types: crate::lockbuilder::InfoVarTypeSet| -> RhaiResult<InfoVarSet> {
+            types.into_keys()
+                .map(|port| {
+                    let key = format!("{}.{}", id, port);
+                    let var = self.trace.get(&key).or_else(|| self.values.get(&key))
+                        .ok_or_else(|| format!("solution: this result has no value for '{}'", key))?;
+                    Ok((port, var.clone()))
+                })
+                .collect()
+        };
+        let inputs = port_values(lock.inputs())?;
+        let outputs = port_values(lock.outputs())?;
+        match lock.solution(&inputs, &outputs) {
+            None => Ok(None),
+            Some(solution) => solution.map(Some).map_err(|e| format!("solution: {}", e).into()),
+        }
+    }
+}
+
 impl CustomType for LockResult {
     fn build(mut builder: TypeBuilder<Self>) {
         builder
@@ -623,6 +666,7 @@ impl CustomType for LockResult {
             .with_fn("text", Self::text)
             .with_fn("values", Self::values)
             .with_fn("trace", Self::trace)
+            .with_fn("solution", Self::solution)
             .with_fn("canvases", |ctx: rhai::NativeCallContext, result: &mut Self, id: &str| result.canvases(&ctx, id));
     }
 }
@@ -632,7 +676,7 @@ impl CustomType for LockResult {
 /// (`ctx`'s).
 pub(super) fn source_value(ctx: &rhai::NativeCallContext, library: &LockLibrary, source: &SourceSpec) -> Result<Dynamic, String> {
     let made = match source.kind {
-        SourceKind::Content => return library.source_value(source).map(|var| var.data),
+        SourceKind::Content | SourceKind::Lexicon => return library.source_value(source).map(|var| var.data),
         SourceKind::Style => ctx.call_native_fn::<Dynamic>("text_style", (source.name.clone(), source.options.clone())),
         SourceKind::Glyphset => ctx.call_native_fn::<Dynamic>("glyphset", (source.name.clone(),)),
         SourceKind::Layout => ctx.call_native_fn::<Dynamic>("layout", (source.name.clone(), source.options.clone())),
@@ -801,7 +845,7 @@ mod tests {
     fn engine() -> Engine {
         let mut engine = crate::journal::rhaientries::rhai_engine();
         let library = super::super::Resources::library();
-        register(&mut engine, Rc::new(LockLibrary::new(&library)), Rc::new(IllustrationLibrary::new(library.illustrations)));
+        register(&mut engine, Rc::new(LockLibrary::new(&library)), Rc::new(IllustrationLibrary::new(library.illustrations)), Default::default());
         engine
     }
 
@@ -823,6 +867,31 @@ mod tests {
 
     fn error(script: &str) -> String {
         engine().run(script).expect_err("script should fail").to_string()
+    }
+
+    #[test]
+    fn deduction_locks_give_their_solution_from_a_result() {
+        let script = r#"
+            let lock = new_lock("lamps")
+                .add("law", "affine_law", #{ base: 27, key: [5, 8] })
+                .add("shift", "shift_cipher", #{ base: 27, shift: 3 })
+                .connect("law.cipher_text", "shift.plain_text");
+            let result = lock.run(#{ plain_text: symbols(27, "HELLO") });
+            let ran = result.solution("law");
+            let back = lock.unlock(#{ cipher_text: result.get("cipher_text"), evidence: result.get("evidence") });
+            let unlocked = back.solution("law");
+            if ran.steps.len() != 5 || ran.hints.len() != 5 { throw "five steps and five hints"; }
+            if unlocked.steps[4].text != ran.steps[4].text { throw "unlocking should give the same solution"; }
+            [ran.steps[4].text, ran.hints[4], ran.effort.candidates, back.text("plain_text")]
+        "#;
+        let got = eval::<Array>(script);
+        let got: Vec<String> = got.iter().map(|v| v.to_string()).collect();
+        assert_eq!(got, vec!["The coded text reads \"HELLO\".", "The law takes x to 5x + 8, mod 27.", "486", "HELLO"]);
+        let chain = r#"new_lock("lamps").add("law", "affine_law", #{ base: 27, key: [5, 8] }).add("shift", "shift_cipher", #{ base: 27, shift: 3 }).connect("law.cipher_text", "shift.plain_text").run(#{ plain_text: symbols(27, "HI") })"#;
+        let err = error(&format!("{}.solution(\"lw\")", chain));
+        assert!(err.contains("solution: no lock 'lw'; locks: law, shift"), "{}", err);
+        let err = error(&format!("{}.solution(\"shift\")", chain));
+        assert!(err.contains("solution: lock 'shift' (shift_cipher) has none: only deduction locks have a solution()"), "{}", err);
     }
 
     #[test]

@@ -104,7 +104,24 @@
 //             marks across it (Rim Light, Scatter); and regions: a
 //             canvas laid over others by the shape it covers, contains
 //             and distance_to, points scattered through a region and
-//             kept out of a shape, and the streams canvases draw on
+//             kept out of a shape, and the streams canvases draw on;
+//             symbols with names and what they stand for (seven_signs,
+//             set.names, set.associations, symbol_legend); modular
+//             arithmetic, modular::; deduction locks, affine_law,
+//             evidence:: and evidence_notes, result.solution; and clue
+//             text, lib/clues in voices (voice_scholar); operation
+//             tables, tables:: and the operation_table illustration; table
+//             locks, operation_table; and seal turnings, seal_turnings,
+//             with clue text for tables' facts; cycles, permutation::,
+//             cycle_law and cycle_ring; counting_out and change_ringing,
+//             locks and illustrations; sequence_key and two_classes, with
+//             clue text for cycles and classes; calendar_reckoning and
+//             calendar_leaf, index_table and power_table, residue_loom;
+//             magic_square and kamea_sigil, weavers_rule and knot_rows;
+//             vigil_candles, set.lexicon, lexicon::, and steer on
+//             affine_law and cycle_law by a lexicon source; concordance,
+//             a logic grid, concordance::, its lock and
+//             concordance_clues; and hint slips, layout("hint_slips")
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -4530,6 +4547,547 @@ tag.call(regions, "seed(31), a canvas", LEFT + 10, y + 55);
 tag.call(regions, "seed(31) again: the same", LEFT + 370, y + 55);
 tag.call(regions, "the next canvas: its own", LEFT + 730, y + 55);
 book.bind("appendix", regions);
+
+// Symbols with names and what they stand for: a symbol set of `symbols`,
+// each { name, glyph, glyphset, association }, from glyphsets of their own.
+// set.names, set.associations; the symbol_legend illustration.
+let named = sheet("appendix");
+named.add(subhead("named symbols", TOP));
+named.add(caption("a symbol set's symbols, each #{ name, glyph, glyphset, association }, from a glyphset", TOP + 50));
+named.add(caption("of its own if it gives one: symbol_set(\"seven_signs\"); set.names, set.associations", TOP + 84));
+let signs = symbol_set("seven_signs");
+assert(signs.names[0] == "sun" && signs.associations[0][1] == "fire", "a symbol's name and what it stands for");
+let y = TOP + 160;
+for (name, k) in signs.names {
+	let said = signs.associations[k].reduce(|all, a| if all == "" { a } else { all + ", " + a }, "");
+	named.add(write_at(signs.text([k]), vec2(LEFT + 30, y + k * 62), #{ type: #{ glyph_scale: 44.0 } }));
+	named.add(write(`${k}  ${name}`, LEFT + 80, y + k * 62, 24));
+	named.add(write_in(said, LEFT + 330, y + k * 62, 20, CAPTION, PLAIN));
+}
+y = TOP + 640;
+named.add(caption("illustration(\"symbol_legend\", #{ numbers, associations, cell }).run(#{ symbol_set }): a key to a set", y));
+let legend = illustration("symbol_legend", #{ numbers: true, associations: true, cell: 140.0, gap: 3.0, name_size: 18.0 }).run(#{ symbol_set: signs })[0];
+named.add(legend.translate_by(vec2(LEFT, y + 50)));
+y += 330;
+named.add(caption("only the symbols asked for, in their order, names only: #{ symbols: [6, 0, 3] }", y));
+let some = illustration("symbol_legend", #{ cell: 160.0 }).run(#{ symbols: [6, 0, 3], symbol_set: signs })[0];
+named.add(some.translate_by(vec2(LEFT, y + 50)));
+book.bind("appendix", named);
+
+// Counting round a base: modular::, in journals and lock files alike.
+let counting = sheet("appendix");
+counting.add(subhead("modular arithmetic", TOP));
+counting.add(caption("modular:: counts round a base, as a reader does by hand; unlike %, never below 0", TOP + 50));
+let sums = [
+	["modular::gcd(84, 36)", modular::gcd(84, 36)],
+	["modular::lcm(4, 6)", modular::lcm(4, 6)],
+	["modular::bezout(5, 7)", modular::bezout(5, 7)],
+	["modular::reduce(-3, 7)", modular::reduce(-3, 7)],
+	["modular::inverse(5, 7)", modular::inverse(5, 7)],
+	["modular::power(3, 4, 7)", modular::power(3, 4, 7)],
+	["modular::power(3, -1, 7)", modular::power(3, -1, 7)],
+	["modular::units(12)", modular::units(12)],
+	["modular::totient(27)", modular::totient(27)],
+	["modular::factors(360)", modular::factors(360)],
+	["modular::is_prime(101)", modular::is_prime(101)],
+	["modular::order(2, 7)", modular::order(2, 7)],
+	["modular::primitive_roots(7)", modular::primitive_roots(7)],
+	["modular::residues(7)", modular::residues(7)],
+];
+let y = TOP + 120;
+for (row, k) in sums {
+	counting.add(write(row[0], LEFT, y + k * 44, 24));
+	counting.add(write_in(`${row[1]}`, LEFT + 470, y + k * 44, 24, CAPTION, PLAIN));
+}
+let crt = modular::crt([2, 3], [5, 7]);
+y += 14 * 44;
+counting.add(write("modular::crt([2, 3], [5, 7])", LEFT, y, 24));
+counting.add(write_in(`value ${crt.value}, modulus ${crt.modulus}`, LEFT + 470, y, 24, CAPTION, PLAIN));
+// Multiplying by 3 round 7 a ring: 3 is a primitive root, so one cycle
+// visits every unit.
+let ring_at = vec2(RIGHT - 150, TOP + 330);
+let place = |x| ring_at + vec2((x * 2.0 * PI() / 7.0 - PI() / 2.0).cos(), (x * 2.0 * PI() / 7.0 - PI() / 2.0).sin()) * 110.0;
+for x in 0..7 {
+	counting.add(new_circle(place.call(x), 4.0), LINE);
+	counting.add(write_at(`${x}`, place.call(x) * 1.0 + (place.call(x) - ring_at).normalized() * 26.0, #{ style: TEXT, type: new_type_style(PLAIN, 22) }));
+	if x > 0 {
+		let to = modular::reduce(3 * x, 7);
+		counting.add(new_line(place.call(x), place.call(to)), CAPTION);
+	}
+}
+counting.add(write_in("x to 3x, round 7", RIGHT - 250, TOP + 500, 20, CAPTION, PLAIN));
+book.bind("appendix", counting);
+
+// Deduction: the affine_law lock shows evidence of its law, never the law,
+// and unlocks only when the evidence leaves one; evidence:: picks and
+// checks the facts, evidence_notes draws them, result.solution says how.
+let deduced = sheet("appendix");
+deduced.add(subhead("deduction locks", TOP));
+deduced.add(caption("new_lock(...).add(\"law\", \"affine_law\", #{ base, law, seed, kinds, spare }): x to ax + b round the base,", TOP + 50));
+deduced.add(caption("its page the evidence (an Evidence) and the coded text; unlocking finds the one law that fits", TOP + 84));
+let lamps = new_lock("lamps").add("law", "affine_law", #{ base: 7, seed: 11, kinds: ["maps", "stays", "swaps"] });
+let ran = lamps.run(#{ plain_text: symbols(7, "CEBAGFD") });
+assert(lamps.unlock(ran).text("plain_text") == "CEBAGFD", "unlocked from the evidence alone");
+let y = TOP + 150;
+deduced.add(caption("the evidence, illustration(\"evidence_notes\"): pairs as marks, the rest in a voice", y));
+let notes = illustration("evidence_notes", #{ width: 560.0, size: 48.0, note_size: 24.0 }).run(#{ evidence: ran.get("evidence").value(), symbol_set: signs })[0];
+deduced.add(notes.translate_by(vec2(LEFT, y + 40)));
+deduced.add(caption("the coded text, symbol_rows", y + 230));
+let coded = illustration("symbol_rows", #{ per_row: 7, size: 48.0, gap: 22.0 }).run(#{ symbols: ran.get("cipher_text"), symbol_set: signs })[0];
+deduced.add(coded.translate_by(vec2(LEFT, y + 260)));
+deduced.add(caption("refer: \"association\", table: false", y + 360));
+let told = illustration("evidence_notes", #{ refer: "association", table: false, width: 900.0, note_size: 24.0 }).run(#{ evidence: ran.get("evidence").value(), symbol_set: signs })[0];
+deduced.add(told.translate_by(vec2(LEFT, y + 370)));
+y = TOP + 640;
+let solved = ran.solution("law");
+deduced.add(caption("result.solution(\"law\"): its steps, hints from the vaguest, and effort", y));
+for (step, k) in solved.steps {
+	deduced.add(write(`${k + 1}. ${step.rule}`, LEFT, y + 46 + k * 36, 22));
+}
+for (hint, k) in solved.hints {
+	deduced.add(write_in(hint, LEFT + 330, y + 46 + k * 36, 20, CAPTION, PLAIN));
+}
+let effort = solved.effort;
+deduced.add(write(`effort: ${effort.candidates} laws weighed, ${effort.facts} facts, numbers up to ${effort.largest_number}, ${effort.tables} table`, LEFT, y + 46 + 5 * 36 + 10, 22));
+y = TOP + 940;
+deduced.add(caption("evidence::choose(law, laws, #{ kinds, seed, spare }): the fewest true facts that leave only law;", y));
+deduced.add(caption("evidence::holds(fact, law), evidence::fits(evidence, law), evidence::fitting(evidence, laws)", y + 34));
+let shifts = [];
+for b in 0..5 {
+	let t = [];
+	for x in 0..5 { t.push(modular::reduce(x + b, 5)); }
+	shifts.push(t);
+}
+let picked = evidence::choose(shifts[2], shifts, #{ seed: 4, spare: 1 });
+let first = picked.facts[0];
+deduced.add(write(`the shifts round 5: ${picked.facts.len()} facts, the first ${first.fact} ${first.symbols}`, LEFT, y + 90, 22));
+deduced.add(write(`holds of the law: ${evidence::holds(first, shifts[2])}; fits another: ${evidence::fits(picked, shifts[3])}; fitting: ${evidence::fitting(picked, shifts)}`, LEFT, y + 130, 22));
+deduced.add(caption("a lock file's candidates(o, outputs) must find one answer; solution(o, inputs, outputs) says how", y + 190));
+deduced.add(caption("journalbuild NAME --answers writes them all out, answers.md beside each entry's pages", y + 224));
+book.bind("appendix", deduced);
+
+// Clue text: lib/clues says an Evidence fact in a voice, a content file of
+// "kind: template" lines, by the symbols' names or what they stand for.
+import "lib/clues" as clues;
+let clued = sheet("appendix");
+clued.add(subhead("clue text", TOP));
+clued.add(caption("import \"lib/clues\" as clues; clues::phrase(fact, set, #{ voice, refer, seed }): a fact said", TOP + 50));
+clued.add(caption("in a voice, clues::voice(content(\"voice_scholar\")): lines of kind: template", TOP + 84));
+let facts = [#{ fact: "maps", symbols: [0, 3] }, #{ fact: "stays", symbols: [6] }, #{ fact: "swaps", symbols: [1, 4] }, #{ fact: "returns", symbols: [2], times: 3 }];
+let scholar = clues::voice(content("voice_scholar"));
+let crier = clues::voice("maps: hear ye: {x} is now {y}!\nstays: {x} stays put, by order.\nswaps: {x} and {y}, swapped, by order.\nreturns: {x} comes back every {times} days.");
+let y = TOP + 160;
+for (pair, v) in [["the scholar, by name", #{ voice: scholar }], ["the scholar, by association", #{ voice: scholar, refer: "association", seed: 2 }], ["a town crier, a voice of its own", #{ voice: crier }]] {
+	clued.add(caption(pair[0], y));
+	for (f, k) in facts {
+		let said = clues::phrase(f, signs, pair[1]);
+		clued.add(write_block(said, vec2(LEFT + 20, y + 44 + k * 40), 960, #{ style: TEXT, type: new_type_style(PLAIN, 22) }).canvas);
+	}
+	y += 240;
+}
+book.bind("appendix", clued);
+
+// Operation tables: tables:: builds a group's table, disguises it, blanks
+// cells and reads it, in journals and lock files alike; operation_table
+// draws one.
+let tabled = sheet("appendix");
+tabled.add(subhead("operation tables", TOP));
+tabled.add(caption("tables:: builds groups' tables (an OperationTable: how any two symbols combine), disguises and", TOP + 50));
+tabled.add(caption("blanks them, and reads what a reader would; let d3 = tables::dihedral(3), a triangle's turns and flips", TOP + 84));
+let d3 = tables::dihedral(3);
+let table_facts = [
+	["tables::cyclic(5).base", tables::cyclic(5).base],
+	["tables::units(9).base", tables::units(9).base],
+	["tables::identity(d3)", tables::identity(d3)],
+	["tables::inverse(d3, 1)", tables::inverse(d3, 1)],
+	["tables::order(d3, 4)", tables::order(d3, 4)],
+	["tables::is_group(d3)", tables::is_group(d3)],
+	["tables::is_commutative(d3)", tables::is_commutative(d3)],
+	["tables::is_latin(d3)", tables::is_latin(d3)],
+	["tables::generators(d3)", tables::generators(d3)],
+	["tables::subgroups(d3).len()", tables::subgroups(d3).len()],
+];
+let y = TOP + 150;
+for (row, k) in table_facts {
+	tabled.add(write(row[0], LEFT, y + k * 44, 24));
+	tabled.add(write_in(`${row[1]}`, LEFT + 400, y + k * 44, 24, CAPTION, PLAIN));
+}
+// Disguised and blanked, as the operation_table lock makes a page.
+let disguised = tables::relabel(d3, [4, 0, 5, 2, 1, 3]);
+let lost = tables::blank(disguised, [[0, 2], [1, 1], [1, 4], [2, 5], [3, 0], [3, 3], [4, 2], [5, 4], [5, 1], [2, 2]]);
+y = TOP + 620;
+tabled.add(caption("disguised, tables::relabel(d3, [4, 0, 5, 2, 1, 3]); ten cells lost, tables::blank(t, [[0, 2], ...])", y));
+tabled.add(write("tables::identity of the disguise", LEFT, y + 60, 24));
+tabled.add(write_in(`${tables::identity(disguised)}`, LEFT + 560, y + 60, 24, CAPTION, PLAIN));
+tabled.add(write("tables::completions(lost).len()", LEFT, y + 104, 24));
+tabled.add(write_in(`${tables::completions(lost).len()}, one way only`, LEFT + 560, y + 104, 24, CAPTION, PLAIN));
+tabled.add(write("tables::completions(lost, #{ limit: 5 })", LEFT, y + 148, 24));
+tabled.add(write_in(`${tables::completions(lost, #{ limit: 5 }).len()}`, LEFT + 560, y + 148, 24, CAPTION, PLAIN));
+let rows_fill = tables::forced(lost);
+tabled.add(write("tables::forced(lost).filled", LEFT, y + 192, 24));
+tabled.add(write_in(`${rows_fill.filled} by rows and columns alone`, LEFT + 560, y + 192, 24, CAPTION, PLAIN));
+// The illustration, its blanks three ways.
+let ty = TOP + 150;
+tabled.add(write_in("illustration(\"operation_table\")", RIGHT - 340, ty, 22, CAPTION, PLAIN));
+let grid = illustration("operation_table", #{ size: 30.0, cell: 46.0 }).run(#{ table: lost, symbol_set: signs })[0];
+tabled.add(grid.translate_by(vec2(RIGHT - 340, ty + 30)));
+y = TOP + 890;
+for (how, k) in ["empty", "smudged", "torn"] {
+	let x = LEFT + k * 340;
+	tabled.add(write_in(`blanks: "${how}"`, x, y, 22, CAPTION, PLAIN));
+	let drawn = illustration("operation_table", #{ size: 26.0, cell: 40.0, blanks: how, seed: 2 }).run(#{ table: lost, symbol_set: signs })[0];
+	tabled.add(drawn.translate_by(vec2(x, y + 30)));
+}
+book.bind("appendix", tabled);
+
+// Tables as locks: operation_table writes a message as pairs read off a
+// group's table shown with cells lost; the reader fills it first.
+let concord = sheet("appendix");
+concord.add(subhead("table locks", TOP));
+concord.add(caption("new_lock(...).add(\"t\", \"operation_table\", #{ base, group, seed, identity, deeper }): each symbol a pair", TOP + 50));
+concord.add(caption("x then y, read at x's row and y's column of a table the page shows with cells lost", TOP + 84));
+let concord_lock = new_lock("concord").add("t", "operation_table", #{ base: 6, group: "dihedral", seed: 3, identity: true });
+let concord_ran = concord_lock.run(#{ plain_text: symbols(6, "BEAD") });
+// Plain has no raised dot or powers: a.b, r6, r backwards.
+let plainly = |t| { let s = t; s.replace("⁻¹", " backwards"); s.replace("·", "."); s.replace("^", ""); s };
+assert(concord_lock.unlock(concord_ran).text("plain_text") == "BEAD", "filled from the page alone");
+let y = TOP + 150;
+concord.add(caption("the table, illustration(\"operation_table\", #{ blanks: \"smudged\" })", y));
+let concord_grid = illustration("operation_table", #{ size: 30.0, cell: 50.0, blanks: "smudged", seed: 3 }).run(#{ table: concord_ran.get("table").value(), symbol_set: signs })[0];
+concord.add(concord_grid.translate_by(vec2(LEFT, y + 30)));
+concord.add(write_in("the pairs, symbol_rows #{ group: 2 }", LEFT + 480, y + 30, 22, CAPTION, PLAIN));
+let concord_pairs = illustration("symbol_rows", #{ per_row: 4, group: 2, size: 44.0, gap: 8.0, group_gap: 40.0 }).run(#{ symbols: concord_ran.get("pairs"), symbol_set: signs })[0];
+concord.add(concord_pairs.translate_by(vec2(LEFT + 480, y + 40)));
+concord.add(write_in("with identity: true, its evidence says", LEFT + 480, y + 200, 22, CAPTION, PLAIN));
+let concord_said = clues::phrase(concord_ran.get("evidence").value().facts[0], signs);
+concord.add(write_block(concord_said, vec2(LEFT + 480, y + 240), 500, #{ style: TEXT, type: new_type_style(PLAIN, 22) }).canvas);
+y = TOP + 620;
+let concord_how = concord_ran.solution("t");
+concord.add(caption("result.solution(\"t\"): its steps, and effort", y));
+for (step, k) in concord_how.steps {
+	concord.add(write(`${k + 1}. ${step.rule}`, LEFT, y + 46 + k * 36, 22));
+}
+let concord_effort = concord_how.effort;
+concord.add(write(`effort: ${concord_effort.candidates} cells lost, ${concord_effort.facts} shown, ${concord_effort.tables} table`, LEFT, y + 46 + 4 * 36 + 10, 22));
+y = TOP + 900;
+concord.add(caption("deeper: 3 loses three more, each needing combining to be associative to fill", y));
+let deep_lock = new_lock("deep").add("t", "operation_table", #{ base: 6, seed: 6, deeper: 3 });
+let deep_ran = deep_lock.run(#{ plain_text: symbols(6, "BC") });
+let deep_grid = illustration("operation_table", #{ size: 26.0, cell: 40.0, blanks: "torn", seed: 6 }).run(#{ table: deep_ran.get("table").value(), symbol_set: signs })[0];
+concord.add(deep_grid.translate_by(vec2(LEFT, y + 30)));
+let deep_how = deep_ran.solution("t");
+for (step, k) in deep_how.steps {
+	concord.add(write_block(plainly.call(step.text), vec2(LEFT + 360, y + 40 + k * 70), 640, #{ style: TEXT, type: new_type_style(PLAIN, 18) }).canvas);
+}
+book.bind("appendix", concord);
+
+// The seal: seal_turnings writes each symbol as a word of turns and flips
+// of a seal with the symbols round its rim; the one at the top is meant.
+// And clue text for tables' facts.
+let sealed = sheet("appendix");
+sealed.add(subhead("seal turnings, and tables' clues", TOP));
+sealed.add(caption("new_lock(...).add(\"s\", \"seal_turnings\", #{ base, seed, shortest, longest }): each symbol a word of", TOP + 50));
+sealed.add(caption("r (the rim a place clockwise) and f (turned over, the top kept); illustration(\"seal_turnings\") draws them", TOP + 84));
+let seal_lock = new_lock("seal").add("s", "seal_turnings", #{ base: 7, seed: 1 });
+let seal_ran = seal_lock.run(#{ plain_text: symbols(7, "DAGC") });
+assert(seal_lock.unlock(seal_ran).text("plain_text") == "DAGC", "the seal read back");
+let seal_words = seal_ran.get("turnings").value();
+let y = TOP + 150;
+let seal_drawn = illustration("seal_turnings", #{ size: 40.0, mark: 26.0, gap: 34.0 }).run(#{ turnings: seal_words, symbol_set: signs })[0];
+let sb = seal_drawn.bounds();
+sealed.add(seal_drawn.translate_by(vec2(W / 2.0 - (sb.min.x + sb.max.x) / 2.0, y)));
+y = TOP + 540;
+sealed.add(write(`turnings: "${seal_words}"`, LEFT, y, 22));
+let seal_how = seal_ran.solution("s");
+for (step, k) in seal_how.steps {
+	sealed.add(write_block(`${k + 1}. ${plainly.call(step.text)}`, vec2(LEFT, y + 40 + k * 66), 1000, #{ style: TEXT, type: new_type_style(PLAIN, 18) }).canvas);
+}
+y = TOP + 860;
+sealed.add(caption("clues::phrase says tables' facts too: product, identity, undoes, order ({z} a product's third)", y));
+let table_said = [#{ fact: "product", symbols: [1, 2, 4] }, #{ fact: "identity", symbols: [3] }, #{ fact: "undoes", symbols: [5, 6] }, #{ fact: "order", symbols: [2], times: 7 }];
+for (f, k) in table_said {
+	let said = clues::phrase(f, signs, #{ refer: if k % 2 == 0 { "name" } else { "association" } });
+	sealed.add(write_block(said, vec2(LEFT + 20, y + 44 + k * 40), 960, #{ style: TEXT, type: new_type_style(PLAIN, 22) }).canvas);
+}
+book.bind("appendix", sealed);
+
+// Solution text in plain's characters: plain has no ≡, ×, raised dot,
+// arrows or powers.
+let plain_math = |t| {
+	let s = t;
+	for pair in [["≡", "="], ["×", "x"], ["·", "."], ["⁻¹", " inverse"], ["²", " squared"], ["→", "->"], ["≠", "isn't"], ["–", "-"], ["−", "-"], ["…", "..."]] {
+		s.replace(pair[0], pair[1]);
+	}
+	s
+};
+// A lock's solution steps as numbered blocks from y down, each gap apart.
+let steps_from = |page, how, x, y, width, size, gap| {
+	for (step, k) in how.steps {
+		page.add(write_block(`${k + 1}. ${step.rule}: ${plain_math.call(step.text)}`, vec2(x, y + k * gap), width, #{ style: TEXT, type: new_type_style(PLAIN, size) }).canvas);
+	}
+};
+
+// Cycles: permutation:: reckons with rearrangements as tables; cycle_law
+// shows one once and a few of what it did turned k times over, and
+// cycle_ring draws it as its cycles.
+let cycled = sheet("appendix");
+cycled.add(subhead("cycles", TOP));
+cycled.add(caption("permutation:: reckons with rearrangements as tables, t[x] what x becomes; let t = [2, 6, 1, 5, 4, 3, 0]", TOP + 50));
+let t = [2, 6, 1, 5, 4, 3, 0];
+let perm_facts = [
+	["permutation::cycles(t)", permutation::cycles(t)],
+	["permutation::from_cycles(7, [[0, 2, 1], [3, 5]])", permutation::from_cycles(7, [[0, 2, 1], [3, 5]])],
+	["permutation::compose(t, t)", permutation::compose(t, t)],
+	["permutation::power(t, 3)", permutation::power(t, 3)],
+	["permutation::power(t, -1)", permutation::power(t, -1)],
+	["permutation::order(t)", permutation::order(t)],
+	["permutation::inverse(t)", permutation::inverse(t)],
+];
+let y = TOP + 120;
+for (row, k) in perm_facts {
+	cycled.add(write(row[0], LEFT, y + k * 42, 20));
+	cycled.add(write_in(`${row[1]}`, LEFT + 470, y + k * 42, 20, CAPTION, PLAIN));
+}
+cycled.add(write_in("illustration(\"cycle_ring\")", RIGHT - 300, y - 10, 20, CAPTION, PLAIN));
+let ring_of_t = illustration("cycle_ring", #{ size: 36.0 }).run(#{ rearrangement: t, symbol_set: signs })[0];
+cycled.add(ring_of_t.translate_by(vec2(RIGHT - 300, y + 10)));
+y = TOP + 470;
+cycled.add(caption("new_lock(...).add(\"c\", \"cycle_law\", #{ base, seed, k, kinds, spare, steer }): a text rearranged k times over,", y));
+cycled.add(caption("the page showing the rearrangement once and a few of what the turning did, never k", y + 34));
+let cycle_lock = new_lock("turned").add("c", "cycle_law", #{ base: 7, seed: 1 });
+let cycle_ran = cycle_lock.run(#{ plain_text: symbols(7, "CEBAGFD") });
+assert(cycle_lock.unlock(cycle_ran).text("plain_text") == "CEBAGFD", "turned back from the page alone");
+let cycle_drawn = illustration("cycle_ring", #{ size: 36.0 }).run(#{ rearrangement: cycle_ran.get("rearrangement"), symbol_set: signs })[0];
+cycled.add(cycle_drawn.translate_by(vec2(LEFT, y + 80)));
+let cycle_notes = illustration("evidence_notes", #{ width: 520.0, size: 40.0, note_size: 20.0 }).run(#{ evidence: cycle_ran.get("evidence").value(), symbol_set: signs })[0];
+cycled.add(write_in("turned, evidence_notes", LEFT + 420, y + 80, 20, CAPTION, PLAIN));
+cycled.add(cycle_notes.translate_by(vec2(LEFT + 420, y + 110)));
+cycled.add(write_in("the coded text", LEFT + 420, y + 290, 20, CAPTION, PLAIN));
+let cycle_coded = illustration("symbol_rows", #{ per_row: 7, size: 40.0, gap: 18.0 }).run(#{ symbols: cycle_ran.get("cipher_text"), symbol_set: signs })[0];
+cycled.add(cycle_coded.translate_by(vec2(LEFT + 420, y + 320)));
+y = TOP + 900;
+cycled.add(caption("result.solution(\"c\")", y));
+steps_from.call(cycled, cycle_ran.solution("c"), LEFT, y + 40, 1000, 18, 80);
+book.bind("appendix", cycled);
+
+// Counting out and change ringing: a ring counted out by every k-th, and
+// bells rung by a method, each a deduction from what the page gives.
+let rung = sheet("appendix");
+rung.add(subhead("counting out and change ringing", TOP));
+rung.add(caption("new_lock(...).add(\"o\", \"counting_out\", #{ base, seed, k }): a text round a ring, read in the order", TOP + 50));
+rung.add(caption("the places fall as every k-th is counted out; the page gives the first to fall, never k", TOP + 84));
+let out_lock = new_lock("ring").add("o", "counting_out", #{ base: 27, seed: 2 });
+let out_ran = out_lock.run(#{ plain_text: symbols(27, "HUNT THE WREN") });
+assert(out_lock.unlock(out_ran).text("plain_text") == "HUNT THE WREN", "counted out from the page alone");
+let y = TOP + 140;
+let out_drawn = illustration("counting_out", #{ size: 30.0, number_size: 16.0 }).run(#{ ring: out_ran.get("ring") })[0];
+rung.add(write_in("illustration(\"counting_out\")", LEFT, y, 20, CAPTION, PLAIN));
+rung.add(out_drawn.translate_by(vec2(LEFT, y + 30)));
+rung.add(write(`falls: "${out_ran.get("falls").value()}"`, LEFT + 480, y + 40, 22));
+steps_from.call(rung, out_ran.solution("o"), LEFT + 480, y + 90, 520, 18, 100);
+y = TOP + 640;
+rung.add(caption("new_lock(...).add(\"b\", \"change_ringing\", #{ base, seed, most }): bells rung from rounds by a method;", y));
+rung.add(caption("each symbol the bell leading a row the page numbers; illustration(\"change_ringing\") rings it out", y + 34));
+let bell_lock = new_lock("bells").add("b", "change_ringing", #{ base: 5, seed: 1, most: 60 });
+let bell_ran = bell_lock.run(#{ plain_text: symbols(5, "BEAD") });
+assert(bell_lock.unlock(bell_ran).text("plain_text") == "BEAD", "rung back from the page alone");
+let method = bell_ran.get("method").value();
+rung.add(write(`method: "${method}"   rows: "${bell_ran.get("rows").value()}"`, LEFT, y + 90, 22));
+let bells_drawn = illustration("change_ringing", #{ bells: 5, size: 22.0, number_size: 14.0, per_column: 11, line_bell: 1 }).run(#{ method: method, symbol_set: signs })[0];
+rung.add(bells_drawn.translate_by(vec2(LEFT, y + 140)));
+book.bind("appendix", rung);
+
+// Sequences and classes: a running key carried on from its opening
+// terms, and a cover text sorted into two classes by a hidden rule; with
+// clue text for cycles and classes.
+let classed = sheet("appendix");
+classed.add(subhead("sequences, classes, and their clues", TOP));
+classed.add(caption("new_lock(...).add(\"s\", \"sequence_key\", #{ base, rule, seed, spare }): a sequence's terms added on, the page", TOP + 50));
+classed.add(caption("giving its opening and its kind of rule, never the rule", TOP + 84));
+let y = TOP + 150;
+for (rule, k) in [["progression", 27, "LANTERN"], ["powers", 23, "BEACON"], ["recurrence", 27, "CANDLE"]] {
+	let seq_lock = new_lock("seq").add("s", "sequence_key", #{ base: rule[1], rule: rule[0], seed: 1 });
+	let seq_ran = seq_lock.run(#{ plain_text: symbols(rule[1], rule[2]) });
+	assert(seq_lock.unlock(seq_ran).text("plain_text") == rule[2], "carried on from the opening");
+	classed.add(write(`rule: "${rule[0]}", base ${rule[1]}`, LEFT, y + k * 44, 22));
+	classed.add(write_in(`opening ${seq_ran.get("opening").symbols()}, coded "${seq_ran.text("cipher_text")}"`, LEFT + 340, y + k * 44, 20, CAPTION, PLAIN));
+}
+y = TOP + 330;
+classed.add(caption("new_lock(...).add(\"t\", \"two_classes\", #{ base, rule, message_base, seed, spare }): a cover text, each symbol", y));
+classed.add(caption("blessed or cursed, a bit; the page labels a few, and the rule (residues, units, or neither) is the reader's", y + 34));
+let class_lock = new_lock("cover").add("t", "two_classes", #{ base: 11, rule: "residues", seed: 1 });
+let class_ran = class_lock.run(#{ plain_text: symbols(27, "OK") });
+assert(class_lock.unlock(class_ran).text("plain_text") == "OK", "sorted from the labels alone");
+let labels = class_ran.get("evidence").value().facts;
+let said_labels = labels.map(|f| `${f.symbols[0]} is ${if f.times == 1 { "blessed" } else { "cursed" }}`);
+classed.add(write(`labels: ${said_labels.reduce(|a, b| if a == "" { b } else { a + "; " + b }, "")}`, LEFT, y + 90, 20));
+classed.add(write(`cover: ${class_ran.get("cover_text").symbols()}`, LEFT, y + 130, 20));
+steps_from.call(classed, class_ran.solution("t"), LEFT, y + 180, 1000, 18, 60);
+y = TOP + 840;
+classed.add(caption("clues::phrase says cycles and classes too: cycle [a, b, c], class [x] with times its class", y));
+classed.add(caption("(the words for 0 and 1 the classes option: [\"cursed\", \"blessed\"] unless given)", y + 34));
+let more_said = [
+	[#{ fact: "cycle", symbols: [0, 3, 5] }, #{}],
+	[#{ fact: "class", symbols: [2], times: 1 }, #{}],
+	[#{ fact: "class", symbols: [4], times: 0 }, #{ classes: ["unlucky", "lucky"], refer: "association" }],
+];
+for (said, k) in more_said {
+	classed.add(write_block(clues::phrase(said[0], signs, said[1]), vec2(LEFT + 20, y + 90 + k * 44), 960, #{ style: TEXT, type: new_type_style(PLAIN, 22) }).canvas);
+}
+book.bind("appendix", classed);
+
+// Reckoning: an odd calendar's weekdays, a table of powers round a prime,
+// and a loom woven along its diagonal: each with its illustration.
+let reckoned = sheet("appendix");
+reckoned.add(subhead("calendars, powers and looms", TOP));
+reckoned.add(caption("new_lock(...).add(\"c\", \"calendar_reckoning\", #{ base, months, leap, years, seed }): each symbol a date's weekday", TOP + 50));
+let cal_lock = new_lock("days").add("c", "calendar_reckoning", #{ base: 7, seed: 2 });
+let cal_ran = cal_lock.run(#{ plain_text: symbols(7, "BAGGED") });
+assert(cal_lock.unlock(cal_ran).text("plain_text") == "BAGGED", "reckoned from the anchor");
+let y = TOP + 100;
+let leaf_drawn = illustration("calendar_leaf", #{ size: 26.0, number_size: 15.0 }).run(#{
+	months: cal_ran.get("months").value(), anchor: cal_ran.get("anchor").value(), anchor_day: cal_ran.get("anchor_day"), symbol_set: signs,
+})[0];
+reckoned.add(write_in("illustration(\"calendar_leaf\")", LEFT, y, 20, CAPTION, PLAIN));
+reckoned.add(leaf_drawn.translate_by(vec2(LEFT, y + 30)));
+reckoned.add(write_block(`months: "${cal_ran.get("months").value()}"; anchor ${cal_ran.get("anchor").value()}; dates: "${cal_ran.get("dates").value()}"`,
+	vec2(LEFT + 480, y + 40), 520, #{ style: TEXT, type: new_type_style(PLAIN, 20) }).canvas);
+y = TOP + 520;
+reckoned.add(caption("new_lock(...).add(\"i\", \"index_table\", #{ base, message_base, seed, spare }): powers of a hidden root round a prime", y));
+let idx_lock = new_lock("powers").add("i", "index_table", #{ base: 11, seed: 1 });
+let idx_ran = idx_lock.run(#{ plain_text: symbols(27, "HI") });
+assert(idx_lock.unlock(idx_ran).text("plain_text") == "HI", "indexed from the entries shown");
+let pt = illustration("power_table", #{ number_size: 18.0 }).run(#{ powers: idx_ran.get("powers").value() })[0];
+reckoned.add(write_in("illustration(\"power_table\")", LEFT, y + 50, 20, CAPTION, PLAIN));
+reckoned.add(pt.translate_by(vec2(LEFT, y + 80)));
+reckoned.add(write(`coded: ${idx_ran.get("cipher_text").symbols()}`, LEFT, y + 210, 20));
+y = TOP + 800;
+reckoned.add(caption("new_lock(...).add(\"l\", \"residue_loom\", #{ base, rows, columns, seed, spare }): woven along the diagonal", y));
+let loom_lock = new_lock("loom").add("l", "residue_loom", #{ base: 27, rows: 4, columns: 7, seed: 1 });
+let loom_ran = loom_lock.run(#{ plain_text: symbols(27, "LOOM") });
+assert(loom_lock.unlock(loom_ran).text("plain_text") == "LOOM", "read off the cloth");
+let loom_drawn = illustration("residue_loom", #{ rows: 4, columns: 7, cell: 44.0, number_size: 16.0 }).run(#{ loom: loom_ran.get("loom").value() })[0];
+reckoned.add(write_in("illustration(\"residue_loom\")", LEFT, y + 50, 20, CAPTION, PLAIN));
+reckoned.add(loom_drawn.translate_by(vec2(LEFT, y + 80)));
+reckoned.add(write(`rows ${loom_ran.get("rows").symbols()}`, LEFT + 480, y + 120, 20));
+reckoned.add(write(`cols ${loom_ran.get("cols").symbols()}`, LEFT + 480, y + 160, 20));
+book.bind("appendix", reckoned);
+
+// Squares and weaves: a sigil over a planetary square, and cloth woven by
+// a rule with a message knotted against it.
+let woven_sheet = sheet("appendix");
+woven_sheet.add(subhead("squares and weaves", TOP));
+woven_sheet.add(caption("new_lock(...).add(\"m\", \"magic_square\", #{ base, order, seed, spare }): a name as a sigil over a kamea,", TOP + 50));
+woven_sheet.add(caption("most numbers gone; illustration(\"kamea_sigil\") draws the square and the sigil", TOP + 84));
+let kamea_lock = new_lock("kamea").add("m", "magic_square", #{ base: 27, order: 6, seed: 4 });
+let kamea_ran = kamea_lock.run(#{ plain_text: symbols(27, "SORATH") });
+assert(kamea_lock.unlock(kamea_ran).text("plain_text") == "SORATH", "filled and traced");
+let y = TOP + 140;
+let kamea_drawn = illustration("kamea_sigil", #{ cell: 64.0, number_size: 16.0 }).run(#{ square: kamea_ran.get("square").value(), trace: kamea_ran.get("trace").value() })[0];
+woven_sheet.add(kamea_drawn.translate_by(vec2(LEFT, y)));
+woven_sheet.add(write_in("show_square: false", LEFT + 500, y, 20, CAPTION, PLAIN));
+let bare = illustration("kamea_sigil", #{ cell: 40.0, show_square: false }).run(#{ square: kamea_ran.get("square").value(), trace: kamea_ran.get("trace").value() })[0];
+woven_sheet.add(bare.translate_by(vec2(LEFT + 500, y + 30)));
+woven_sheet.add(write(`trace: "${kamea_ran.get("trace").value()}"`, LEFT + 500, y + 300, 20));
+y = TOP + 560;
+woven_sheet.add(caption("new_lock(...).add(\"w\", \"weavers_rule\", #{ base, width, rule, edges, seed, spare }): rows knotted by a rule", y));
+woven_sheet.add(caption("of 256, the message knotted against the rows woven on; illustration(\"knot_rows\") draws them", y + 34));
+let weave_lock = new_lock("weave").add("w", "weavers_rule", #{ base: 27, width: 11, seed: 4 });
+let weave_ran = weave_lock.run(#{ plain_text: symbols(27, "WAKE") });
+assert(weave_lock.unlock(weave_ran).text("plain_text") == "WAKE", "unknotted by the rule");
+let woven_rows = weave_ran.get("weave").value();
+let knot_y = y + 90;
+woven_sheet.add(illustration("knot_rows", #{ gap: 30.0, row_gap: 32.0, number_size: 14.0 }).run(#{ rows: woven_rows })[0].translate_by(vec2(LEFT, knot_y)));
+let n_woven = woven_rows.split(" ").len();
+woven_sheet.add(write_in("the knots, first: rows shown + 1", LEFT + 500, knot_y, 20, CAPTION, PLAIN));
+woven_sheet.add(illustration("knot_rows", #{ gap: 30.0, row_gap: 32.0, number_size: 14.0, first: n_woven + 1 }).run(#{ rows: weave_ran.get("knots").value() })[0].translate_by(vec2(LEFT + 500, knot_y + 30)));
+book.bind("appendix", woven_sheet);
+
+// Candles, lexicons and steering: lights out over two; then what a symbol
+// set's file says of its signs, set.lexicon, and deduction locks steered
+// by it.
+let steered_sheet = sheet("appendix");
+steered_sheet.add(subhead("candles, lexicons and steering", TOP));
+steered_sheet.add(caption("new_lock(...).add(\"v\", \"vigil_candles\", #{ base, board, rows, columns, candles }): a vigil a symbol,", TOP + 50));
+steered_sheet.add(caption("its bits the candles touched; the page shows those left lit; illustration(\"vigil_candles\")", TOP + 84));
+let y = TOP + 130;
+for (board, k) in [#{ base: 27 }, #{ base: 27, board: "ring", candles: 7 }] {
+	let vigil_lock = new_lock("vigil").add("v", "vigil_candles", board);
+	let vigil_ran = vigil_lock.run(#{ plain_text: symbols(27, "WAKE") });
+	assert(vigil_lock.unlock(vigil_ran).text("plain_text") == "WAKE", "untouched back");
+	let first_vigil = vigil_ran.get("vigils").value().split(" ")[0];
+	let drawn = illustration("vigil_candles", #{ board: if "board" in board { board.board } else { "grid" }, gap: 54.0, height: 34.0, number_size: 14.0 }).run(#{ vigil: first_vigil })[0];
+	steered_sheet.add(write_in(if k == 0 { "the first vigil, a 3 by 3 grid" } else { "board: \"ring\", candles: 7" }, LEFT + k * 480, y, 20, CAPTION, PLAIN));
+	steered_sheet.add(drawn.translate_by(vec2(LEFT + k * 480, y + 30)));
+}
+y = TOP + 540;
+steered_sheet.add(caption("set.lexicon: a set file's names, associations and relations (\"relations\": [[\"endures\"]])", y));
+let lex = signs.lexicon;
+steered_sheet.add(write(`signs.lexicon.facts: ${lex.facts.map(|f| `${f.fact} ${f.symbols}, said "${f.word}"`)}`, LEFT, y + 46, 20));
+steered_sheet.add(write(`lexicon::evidence(signs.lexicon).facts.len(): ${lexicon::evidence(lex).facts.len()}; lexicon::named(signs.lexicon, "gate"): ${lexicon::named(lex, "gate")}`, LEFT, y + 86, 20));
+y = TOP + 680;
+steered_sheet.add(caption("steer: true takes a lexicon (lock.source(id, \"lexicon\", set)): only laws keeping it, and the page needn't say it", y));
+let steer_lock = new_lock("steered").add("law", "affine_law", #{ base: 7, seed: 3, steer: true })
+	.source("signs", "lexicon", "seven_signs").connect("signs.value", "law.lexicon");
+let steer_ran = steer_lock.run(#{ "law.plain_text": symbols(7, "CAGE") });
+assert(steer_lock.unlock(steer_ran).text("law.plain_text") == "CAGE", "steered and undone");
+let loose_ran = new_lock("loose").add("law", "affine_law", #{ base: 7, seed: 3 }).run(#{ plain_text: symbols(7, "CAGE") });
+steered_sheet.add(write(`affine_law, steered: ${steer_ran.get("law.evidence").value().facts.len()} facts shown; unsteered: ${loose_ran.get("evidence").value().facts.len()}`, LEFT, y + 46, 20));
+let steer_notes = illustration("evidence_notes", #{ width: 520.0, size: 40.0, note_size: 20.0 }).run(#{ evidence: steer_ran.get("law.evidence").value(), symbol_set: signs })[0];
+steered_sheet.add(steer_notes.translate_by(vec2(LEFT, y + 90)));
+let cyc_steer = new_lock("cyc").add("c", "cycle_law", #{ base: 7, seed: 1, steer: true }).source("signs", "lexicon", "seven_signs").connect("signs.value", "c.lexicon");
+let cyc_ran = cyc_steer.run(#{ "c.plain_text": symbols(7, "CAGE") });
+steered_sheet.add(write(`cycle_law, steered: mountain endures, so the rearrangement keeps it: ${cyc_ran.get("c.rearrangement").symbols()[2] == 2}`, LEFT, y + 260, 20));
+steps_from.call(steered_sheet, steer_ran.solution("law"), LEFT, y + 310, 1000, 18, 50);
+book.bind("appendix", steered_sheet);
+
+// The concordance: a logic grid, concordance:: making and solving it, the
+// lock that hides an order and a legend in one, and its clues drawn.
+let grid_sheet = sheet("appendix");
+grid_sheet.add(subhead("concordance, a logic grid", TOP));
+grid_sheet.add(caption("concordance::make(solution, #{ facets, kinds, seed, spare }): clues leaving one solution;", TOP + 50));
+grid_sheet.add(caption("concordance::solve(c, #{ limit }): every solution, to limit (a Concordance)", TOP + 84));
+let small = concordance::make([[0, 1, 2, 3], [2, 0, 3, 1], [1, 3, 0, 2]], #{ facets: ["place", "sign", "name"], seed: 3 });
+let y = TOP + 140;
+grid_sheet.add(write(`${small.clues.len()} clues; concordance::solve(small): ${concordance::solve(small)}`, LEFT, y, 20));
+grid_sheet.add(write(`without its first clue, concordance::solve(.., #{ limit: 5 }).len(): ${concordance::solve(#{ kind: "Concordance", size: 4, facets: small.facets, clues: small.clues.extract(1) }, #{ limit: 5 }).len()}`, LEFT, y + 40, 20));
+y = TOP + 240;
+grid_sheet.add(caption("new_lock(...).add(\"g\", \"concordance\", #{ base, seed, associations, kinds, spare }): signs, names and", y));
+grid_sheet.add(caption("associations in a row of places, given only as clues; illustration(\"concordance_clues\") writes them in a voice", y + 34));
+let grid_lock = new_lock("shelf").add("g", "concordance", #{ base: 5, seed: 1 });
+let grid_ran = grid_lock.run(#{ order: symbols(5, "DAECB") });
+assert(grid_lock.unlock(grid_ran).text("order") == "DAECB", "the grid filled from its clues alone");
+let clue_lines = illustration("concordance_clues", #{ width: 1000.0, note_size: 20.0, size: 32.0, line_gap: 6.0, row_gap: 2.0 }).run(#{ concordance: grid_ran.get("concordance").value(), symbol_set: signs })[0];
+grid_sheet.add(clue_lines.translate_by(vec2(LEFT, y + 80)));
+let grid_how = grid_ran.solution("g");
+// translate_by moved the clues in place: their bounds are on the page.
+let clue_bottom = clue_lines.bounds().max.y + 40;
+grid_sheet.add(caption("result.solution(\"g\"): its steps, and effort", clue_bottom));
+for (step, k) in grid_how.steps {
+	grid_sheet.add(write(`${k + 1}. ${step.rule}`, LEFT, clue_bottom + 46 + k * 34, 20));
+}
+let grid_effort = grid_how.effort;
+grid_sheet.add(write(`effort: ${grid_effort.facts} clues, ${grid_effort.grids} squares to rule`, LEFT + 420, clue_bottom + 46, 20));
+book.bind("appendix", grid_sheet);
+
+// Hint slips: layout("hint_slips") typesets graded hints as cut-out
+// slips, a solution's hints its flows.
+let slips = #{ title: "Hints for the grid and the turning, one at a time" };
+for (h, k) in grid_how.hints { slips[`hint_${k + 1}`] = plain_math.call(h); }
+for (h, k) in cycle_ran.solution("c").hints { slips[`hint_${k + 6}`] = plain_math.call(h); }
+for page in layout("hint_slips", #{ width: W, height: H, rows: 5 }).typeset(#{
+	name: "hint_slips",
+	flows: slips,
+	roles: #{
+		title: #{ style: HEADING, type: new_type_style(LOCHE, 40) },
+		number: #{ style: CAPTION, type: new_type_style(PLAIN, 22) },
+		hint: #{ style: TEXT, type: new_type_style(PLAIN, 22) },
+		cut: #{ style: CAPTION },
+		fold: #{ style: CAPTION },
+	},
+}) {
+	book.add("appendix", page);
+}
 
 // ---- the title page and the contents, which go first ----
 

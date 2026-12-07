@@ -2750,6 +2750,25 @@ The name of every symbol set, sorted, the journal's and the library's.
 
 Read only: its name; how many symbols it has (symbols are 0 to base - 1); the glyph scale it draws at.
 
+### `set.names, set.associations`
+
+Read only: each symbol's name, and what each stands for, in symbol order. A set of `symbols` (see Symbol set files) names its symbols and gives each its association, split at commas into a list (`"fire, the day"` is `["fire", "the day"]`); in any other set a symbol's name is its glyph's, "" for a blank, and its associations are []. What lib/clues calls symbols by.
+
+```rhai
+let signs = symbol_set("seven_signs");
+signs.names[0];          // "sun"
+signs.associations[0];   // ["beginning", "fire", "origin", "the day"]
+```
+
+### `set.lexicon`
+
+Read only: what the set's file says of its symbols, as a Lexicon (see Value Kinds): its names, associations, and the relations its symbols state (see Symbol set files), each a fact with the word it's said in. A set without symbols has its glyphs' names and no relations. What a deduction lock steered by the set takes (steer: true), and what lexicon::evidence reads.
+
+```rhai
+let signs = symbol_set("seven_signs");   // mountain's relations are [["endures"]]
+signs.lexicon.facts;   // [#{ fact: "stays", symbols: [2], word: "endures" }]
+```
+
 ### `set.glyph(symbol), set.glyph(symbol, options)`
 
 The glyph for a symbol, at the origin with scale set.size: the glyphset's first variant, as glyphset.glyph gives, remembering the symbol it stands for (glyph.symbol). A blank symbol is a blank glyph.
@@ -3196,13 +3215,13 @@ Attaches an illustration, an illustrations/TYPE.rhai file drawing the values wir
 
 ### `lock.source(id, kind, name), lock.source(id, kind, name, options)`
 
-Adds a source: a journal file the chain draws on, its value at port ID.value, which lock.connect wires as a lock's output is. Content is data, so it can feed a lock's input (its value fixed there) or an illustration's; a style, glyphset, layout or symbol set only an illustration's, at an input typed TextStyle, Glyphset, Layout or SymbolSet, made when the illustration draws (text_style(name, options), glyphset(name), layout(name, options), symbol_set(name, options)). Returns the chain.
+Adds a source: a journal file the chain draws on, its value at port ID.value, which lock.connect wires as a lock's output is. Content is data, so it can feed a lock's input (its value fixed there) or an illustration's, and so is a lexicon, a symbol set file's set.lexicon (a JSON set's only), typed Lexicon, for a steered deduction lock's lexicon input; a style, glyphset, layout or symbol set only an illustration's, at an input typed TextStyle, Glyphset, Layout or SymbolSet, made when the illustration draws (text_style(name, options), glyphset(name), layout(name, options), symbol_set(name, options)). Returns the chain.
 
 | argument | what it does | takes |
 |---|---|---|
 | `id` | Its name in the chain. | a string, not empty, with no dot, that no lock, illustration or source in the chain has. |
-| `kind` | What it draws on. | content, style, glyphset, layout or symbolset. |
-| `name` | Which file. | a content, text style, glyphset, layout or symbol set name. |
+| `kind` | What it draws on. | content, style, glyphset, layout, symbolset or lexicon. |
+| `name` | Which file. | a content, text style, glyphset, layout or symbol set name (a lexicon's is its symbol set's). |
 
 | option | default | what it does | takes |
 |---|---|---|---|
@@ -3276,6 +3295,21 @@ What an attached illustration draws of this result's values: an array of canvase
 | argument | what it does | takes |
 |---|---|---|
 | `id` | Which illustration. | an id lock.illustrations() gives, every input of it connected. |
+
+### `result.solution(id)`
+
+How a reader works out the deduction lock `id` (one whose file defines solution, as affine_law does) from what this result shows: what its solution(o, inputs, outputs) gives for that part's values, from a run's result or an unlock's. #{ steps, hints, effort }: steps an array of #{ rule, text }, in order; hints, strings from the vaguest to the answer itself; effort a map of whole numbers, at least candidates (the answers a reader weighs), facts (the evidence used), largest_number (the largest worked by hand) and tables (to draw up). journalbuild --answers writes these out. An error for an id that isn't one of the chain's locks, or a lock that isn't a deduction lock.
+
+| argument | what it does | takes |
+|---|---|---|
+| `id` | Which lock of the chain. | a lock's id, as lock.add gave it. |
+
+```rhai
+let result = new_lock("lamps").add("law", "affine_law", #{ base: 27, key: [5, 8] }).run(#{ plain_text: symbols(27, "HELLO") });
+let s = result.solution("law");
+s.hints[4];                 // "The law takes x to 5x + 8, mod 27."
+s.effort.largest_number;
+```
 
 ### `illustration(name), illustration(name, options)`
 
@@ -3410,6 +3444,21 @@ Lock types: the files in locks/, with the options lock.add gives them and the va
 | `steiner_triples` | Each letter written as points of the Steiner triple system S(2, 3, 13), whose 26 triples are the 26 letters: with points 2 two of its triple's three points, all three with 3, which two and in what order picked by the seed; a space is one point over again. Takes plain_text (base 26 or 27), gives points, in base 13. | options: base (default 27), 26 or 27; points (default 2), 2 or 3; seed (default 0), a whole number. |
 | `steiner_cipher` | A cipher of thirteen symbols by the Steiner triple system: each symbol and the key's symbol under it, the key repeating, are two points of a triple, and the cipher's symbol is the third; a symbol under itself stays as it is. Locking the cipher text with the same key gives the plain text back. Takes plain_text and key, gives cipher_text and key, all base 13. | none. |
 | `star_alignment` | The month some wandering stars next stand in one line, hidden in sightings of where each stood on earlier nights, in a 13-month calendar: each star circles an orbit of its own, a house a month, and the alignment is where every orbit has its first house (the Chinese remainder theorem). A date is a number in base 13: its year's digits, then its month, 0 to 12. Takes alignment, in base 13; gives sightings, #{ periods, sightings: [#{ date, houses }] }, each sighting a year (apart) after the last, the house each star stood in, 0 its first. Unlocking reckons the alignment from the last sighting and checks the others agree. Periods of 13 or a multiple are refused. | options: periods (default [5, 7, 8]), 3 to 5 whole numbers from 2 to 24; sightings (default 2), a whole number from 1 to 12; apart (default 13), months between sightings; seed (default 0), which night before the alignment the last sighting is. |
+| `affine_law` | A deduction lock: a text rewritten by one law over its symbols, x to a·x + b counting round the base, and what the page shows is evidence of the law's workings, never the law (evidence::choose picks the fewest facts that leave it the only law of its family that fits, plus spare). Takes plain_text; gives cipher_text and evidence, an Evidence. Unlocking finds the law from the evidence alone and undoes it, failing unless exactly one law fits; its candidates and solution say how (result.solution). With steer, it also takes lexicon, a Lexicon (a lexicon source), and passes it through: only laws keeping every maps, stays and swaps relation it states are picked, those facts count as known (evidence::choose's known), and the page needn't show them; an error when no law of the family keeps them. | options: base (required), a whole number from 2 to 27; law (default affine): shift (x + b), multiply (a·x) or affine; key (default [], one picked by seed): [a, b], a sharing no factor with the base, not [1, 0]; seed (default 0), which law and which facts; kinds (default ["maps"]), the facts the page may show: maps, stays, swaps, returns; spare (default 0), facts beyond the fewest; steer (default false). Multiply in base 2 is refused. |
+| `operation_table` | A deduction lock: a text written as pairs of symbols, each pair (x, y) standing for x·y, by a table of how the symbols combine that the page shows with cells blank (an OperationTable, a group's, disguised: which symbol is which shuffled by seed). Cells go blank while the rows and columns alone still fill them (each blank the one symbol its row and column lack), then deeper more, each needing associativity, while the table can be filled one way only; a pair's cell is a blank where one can be. Takes plain_text; gives pairs (x then y for each symbol), table, and, with identity, evidence, an Evidence saying which symbol changes nothing. Unlocking fills the table from what the page shows alone (tables::completions) and reads each pair's cell, failing unless one filling fits. | options: base (required), a whole number from 2 to 12; group (default any): cyclic (counting round), units (multiplying round a modulus with base units; none for an odd base over 1), dihedral (a polygon's turnings and flips, an even base of 4 or more) or any of them; seed (default 0), the group, its disguise, the blanks and the pairs; identity (default false); deeper (default 0), blanks past those the rows and columns fill. |
+| `seal_turnings` | A deduction lock: a text written as ways of handling a seal with the base's symbols round its rim, 0 at the top and on clockwise. Each symbol is a word of turns (r: the rim a place clockwise, so the top takes the symbol from the last place) and flips (f: the seal turned over across its top, the top keeping its symbol), done from the seal as it was made; the symbol at the top after it is the one meant. Words are picked by seed, as long as asked. A reader cuts each word short (f·f and r^base are nothing; f·r·f is r backwards) to some turns and at most one flip. Takes plain_text; gives turnings, a String of the words, spaces between. | options: base (required), a whole number from 3 to 13; seed (default 0), the words; shortest (default 4) and longest (default 8), each word's length in letters, shortest at least 1, longest at most 40 and no less than shortest. An error when no word that long brings a symbol to the top. |
+| `cycle_law` | A deduction lock: a text rearranged by one rearrangement of its symbols done k times over, k never said. The page shows the rearrangement once and evidence of the whole turning; a reader splits it into cycles, finds k round each cycle's length from the facts, joins the remainders (the Chinese remainder theorem) and steps each symbol back. The seed picks the rearrangement (past 4 symbols, one whose cycles come round together later than its longest has symbols) and, with k 0, the count. Takes plain_text; gives rearrangement (what each symbol becomes, symbol 0's first), evidence and cipher_text. With steer, takes and passes through lexicon as affine_law does, the whole turning keeping its relations. | options: base (required), a whole number from 2 to 27; seed (default 0); k (default 0, picked by seed), a whole number of at least 0; kinds (default ["maps"]): maps, stays, swaps; spare (default 0); steer (default false). |
+| `counting_out` | A deduction lock: a text laid round a ring so that it reads in the order the places fall as every k-th is counted out from the first, clockwise, the ring closing behind (Josephus's count). The page shows the ring and the first places to fall, the fewest that leave one k of 1 to twice the ring's size; a reader finds k, counts the ring out and reads the symbols as they fell. Takes plain_text; gives ring (the symbols clockwise from the first place) and falls, a String of places from 1, spaces between. | options: base (required), a whole number from 2 to 27; seed (default 0); k (default 0, picked by seed), from 2 to twice the ring's size. |
+| `change_ringing` | A deduction lock: a text rung on bells, a bell to a symbol, from rounds (0 first), each change swapping neighbours except the places the method keeps. The page gives the method in place notation (changes parted by dots, each the places from 1 that stay, x for none: "x.14") and a row number for each symbol; the bell leading that row is the symbol. Row numbers run long: a reader rings until rounds come back and counts round that many. Takes plain_text; gives method and rows, Strings. | options: base (required), the bells, 3 to 8; seed (default 0), the method (one in which every bell leads some row) and the rows; most (default 100), the largest row number. |
+| `sequence_key` | A deduction lock: a text with a sequence's terms added to it, one to a symbol, counting round the base: a running key. The page gives the opening terms, the fewest that leave one rule of its kind (plus spare), and says the kind; a reader finds the rule, carries it on and takes each term off. Takes plain_text; gives opening and cipher_text. | options: base (required), a whole number from 2 to 27; rule (default progression): progression (a, a + d, a + 2d, d sharing no factor with the base), powers (c, cg, cg², a prime base) or recurrence (each p times the last plus q times the one before); seed (default 0); spare (default 0). |
+| `two_classes` | A deduction lock: a text hidden in a cover text whose symbols fall into two classes, a bit apiece (1 blessed, 0 cursed), the text's symbols written in the fewest bits that hold message_base, first bit first. The page labels a few symbols with their class (class facts, the fewest that leave one rule, plus spare) and gives the cover; a reader finds the rule, sorts the cover and reads the bits. Takes plain_text (in message_base); gives evidence and cover_text (in base). | options: base (required), the cover's symbols, 5 to 27, a base where the rule sorts them otherwise than the other three; rule (default residues): residues (the squares counting round the base, blessed), non_residues, units (sharing no factor with the base) or non_units; message_base (default 27); seed (default 0); spare (default 0). |
+| `calendar_reckoning` | A deduction lock: a text as the weekdays of dates in an odd calendar, a week of base days, months of the lengths given, every leap-th year's last month a day longer. The page gives the calendar, one date's weekday (the anchor) and a date for each symbol; a reader counts the days from the anchor and round the week. The weekday the calendar began on is never given. Takes plain_text; gives months (lengths, spaces between), anchor (day/month/year from 1), anchor_day (its weekday) and dates (spaces between). | options: base (required), 3 to 27; months (default [], 4 to 8 of 20 to 36 days picked by seed), lengths 1 to 99; leap (default 0, none); years (default 3), how many years the dates fall in; seed (default 0). |
+| `index_table` | A deduction lock: a text written as powers of a primitive root g counting round a prime p, each symbol in digits base p - 1 (the fewest that hold message_base, the first worth most), each digit k written as g to the power k. The page shows a few entries of g's table of powers (maps facts, power -> number), the fewest that leave one root, plus spare, never g; a reader finds g, fills the table and reads each number's power. Takes plain_text (in message_base); gives powers, an Evidence, and cipher_text (numbers 1 to p - 1, in base p). | options: base (required), the prime p, 3 to 23; message_base (default 27); seed (default 0); spare (default 0). |
+| `residue_loom` | A deduction lock: a text woven into a loom of p rows and q columns, sharing no factor, the numbers 0 to p·q - 1 woven along its wrapping diagonal (each one row down and one column right of the last) from a start never given, so each symbol is a cell, its row and column (the Chinese remainder theorem as cloth). The page shows a few cells' numbers (maps facts, number -> cell, the fewest that leave one start, plus spare); a reader fills the loom in and reads each symbol's cell. Takes plain_text; gives loom, an Evidence, and rows and cols, each symbol's row (base p) and column (base q). | options: base (required), 2 to 27; rows and columns (default 0 both, picked by seed), p and q sharing no factor, p·q at least base; seed (default 0); spare (default 0). |
+| `magic_square` | A deduction lock: a name traced as a sigil over a planetary square (a kamea of order n: 3 Saturn to 9 the Moon), every row, column and long diagonal adding to n(n² + 1)/2. The page shows the square with numbers gone, only while it can still be filled a line at a time (a line missing one number gives it), and the sigil over it; each corner is a number, a symbol (1 is symbol 0). Takes plain_text (at most n² symbols); gives square (rows parted by "/", numbers by spaces, "." for a gone one) and trace (the corners' cells from 0 along the rows, spaces between); kamea_sigil draws them. | options: base (required), 2 to 81; order (default 0, the smallest that holds base), 3 to 9; seed (default 0), the square (built the odd way, the doubly even way or Strachey's, then turned, flipped or complemented) and which numbers go; spare (default 0), numbers kept beyond the fewest. |
+| `weavers_rule` | A deduction lock: a text knotted against cloth woven by an elementary cellular automaton, each knot tied (1) or plain (0) by the three above it. The page shows the first rows, enough to hold all eight cases so one rule of 256 fits, and the text as rows of knots, its symbols in the fewest bits that hold base; a reader finds the rule, weaves on a row for each row of the text, and reads 1 where they differ. Takes plain_text; gives weave and knots, rows of 0 and 1, spaces between. | options: base (required), 2 to 27; width (default 11), 5 to 40; rule (default 0, one picked by seed that weaves a mixed cloth), Wolfram's number; edges (default wrap): wrap or dead; seed (default 0); spare (default 0), rows beyond the fewest. |
+| `vigil_candles` | A deduction lock: a text kept in candles (lights out over two): each symbol a vigil, its bits (the fewest that hold base) which of the first candles were touched, each touch flipping a candle and its neighbours. The page shows the candles left lit; a reader works out which were touched (sums counting round two) and reads the bits. Only boards whose every pattern comes from one set of touches: the 3 by 3 grid and rings of a number of candles three doesn't divide; 4 by 4 and 5 by 5 are refused. Takes plain_text; gives vigils, the candles left lit after each vigil in reading order, 1 lit, spaces between. | options: base (required), 2 to 27; board (default grid): grid (rows and columns, 2 to 6 each, default 3; neighbours beside, above and below) or ring (candles, default 7, 3 to 27; neighbours either side). |
+| `concordance` | A deduction lock: a logic grid. The base's symbols stand in a row of places, symbol s named s and with association s, and the page gives only clues (a Concordance, concordance::make's for order, picked by seed) tying signs, names, associations and places; a reader rules a grid, marks the clues and fills it by elimination, which gives the order and with it which sign is which name: the legend a page in those signs withholds. Takes order, each of the base's symbols once, the first place's first; gives concordance, a Concordance with facets place, sign, name and association; concordance_clues draws it. Unlocking solves it, failing unless one order fits. | options: base (required), 3 to 9; seed (default 0); associations (default true; false leaves that facet out); kinds (default all): same, differ, before, next_to, right_after, either; spare (default 0), clues beyond the fewest. |
 | `shift_cipher` | Every symbol moved shift places along the base, wrapping round (a Caesar cipher). Takes plain_text, gives cipher_text. | options: base (required), a whole number from 2 to 27; shift (required), a whole number, negative moving the other way. |
 | `shift_vigenere` | The key shifted along the alphabet, then used as a Vigenere key; a composite of shift_cipher and vigenere_cipher, base 27. Takes key and plain_text, gives cipher_text and shifted_key. | options: shift (optional, default 3), a whole number. |
 | `star_chart` | An art node: a HuffmanCode drawn as a StarChart, every node a named star, every link carrying its digit, the sky cut into constellations of at most most_stars stars, a page each, every one fitted to its page; neighbouring pages share a star under the same name. The root is Shiathri, a letter's star is named for its letter (the space's, in base 27, Vacii). Unlocking reads only what the pages show: it joins them on their shared names, takes the root as the star no link points to, a leaf's symbol from its name's first letter and each digit from its link. Takes code, gives chart. | options: input_base and output_base (required), the code's (input_base 27 or a base of letters, 2 to 26 but not 10); most_stars (default 9), at least 2; seed (7), the sky's shape; name_seed (11), the names; size_seed (29), the stars' sizes; star_size (22), the biggest star's radius as it's laid out; width and height (1000 and 860), each page's sky; label_size (24), the size each star's number is written at (star_pages' digit_style's), its label given room 1.1 of that across and 1.4 down; label_gap (14), the label's distance from the star, as art::constellations takes it. |
@@ -3436,6 +3485,358 @@ Helper types: the files in helpers/, lock files that transform data between lock
 | `symbols_to_string` | Symbols written out as a string, a letter each: in bases up to 26 the base's first letters, A for 0 (base 10 too, A to J, not digits as symbol_text writes it); in base 27 a space for 0, then A to Z. Takes symbols, in the base; gives text, a String. Unlocking reads the string back, its letters in either case; a character the base hasn't is an error. | options: base (required), a whole number from 2 to 27. |
 | `symbols_to_digits` | Each symbol written as digits in another base, the biggest first, width digits to a symbol (as few as hold every symbol, with width 0): what the symbol_rows illustration draws a text's letters as, in moons or eyes. Takes symbols, in input_base; gives digits, in output_base. Unlocking reads the digits back, width at a time. | options: input_base and output_base (required), whole numbers from 2 to 27; width (default 0), a whole number: 0, or as many digits as it takes at least. |
 
+## Modular Arithmetic
+
+Counting round a base: the arithmetic of a lock's symbols, 0 to n - 1, as a reader does it by hand. The functions are in journals and lock files alike, under `modular::`. They take and give whole numbers, working in larger numbers inside so nothing overflows unnoticed (a result too large is an error); a modulus n is at least 2 unless said, and a number is counted round it first. Unlike rhai's `%`, which keeps the left side's sign (-3 % 7 is -3), they give numbers from 0 to n - 1. Lists stop at a million, and factoring at 10¹².
+
+### `modular::gcd(a, b)`
+
+The greatest common divisor of a and b, at least 0: gcd(0, 0) is 0.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | A number. | a whole number. |
+| `b` | Another. | a whole number. |
+
+### `modular::lcm(a, b)`
+
+The least common multiple of a and b, at least 0: 0 if either is.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | A number. | a whole number. |
+| `b` | Another. | a whole number. |
+
+### `modular::bezout(a, b)`
+
+[g, x, y], where g is gcd(a, b) and a·x + b·y = g: what undoing a multiplication needs.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | A number. | a whole number. |
+| `b` | Another. | a whole number. |
+
+```rhai
+modular::bezout(5, 7);   // [1, 3, -2]: 5·3 + 7·(-2) = 1
+```
+
+### `modular::reduce(a, n)`
+
+a counted round n: from 0 to n - 1, whatever a's sign.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | The number. | a whole number. |
+| `n` | The modulus. | a whole number of at least 1. |
+
+```rhai
+modular::reduce(-3, 7);   // 4
+```
+
+### `modular::inverse(a, n)`
+
+The number that undoes multiplying by a, counting round n: a·inverse ≡ 1. An error when a shares a factor with n ("6 has no inverse mod 27: both divide by 3").
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | The number. | a whole number. |
+| `n` | The modulus. | a whole number of at least 2. |
+
+```rhai
+modular::inverse(5, 7);   // 3: 5 × 3 = 15 ≡ 1
+```
+
+### `modular::power(a, k, n)`
+
+a to the k, counting round n; a negative k is the inverse's power.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | The number. | a whole number. |
+| `k` | The power. | a whole number. |
+| `n` | The modulus. | a whole number of at least 2. |
+
+### `modular::units(n)`
+
+The numbers 1 to n - 1 that share no factor with n, ascending: the multipliers that can be undone.
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | The modulus. | a whole number of at least 2. |
+
+```rhai
+modular::units(12);   // [1, 5, 7, 11]
+```
+
+### `modular::totient(n)`
+
+How many units n has (Euler's φ); totient(1) is 1.
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | The modulus. | a whole number of at least 1. |
+
+### `modular::factors(n)`
+
+n's prime factors, ascending, each as often as it divides n; factors(1) is [].
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | The number. | a whole number from 1 to 10¹². |
+
+```rhai
+modular::factors(360);   // [2, 2, 2, 3, 3, 5]
+```
+
+### `modular::is_prime(n)`
+
+Whether n is prime: true or false, for any n.
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | The number. | a whole number. |
+
+### `modular::order(a, n)`
+
+The fewest times a is multiplied by itself, counting round n, to make 1. An error unless a is a unit ("3 isn't a unit mod 12 (both divide by 3), so it has no order").
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | The number. | a whole number. |
+| `n` | The modulus. | a whole number of at least 2. |
+
+### `modular::primitive_roots(n)`
+
+The units whose powers make every unit, ascending: [] when n has none (it has them only when it's 2, 4, a prime's power or twice an odd prime's).
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | The modulus. | a whole number of at least 2. |
+
+```rhai
+modular::primitive_roots(7);   // [3, 5]
+```
+
+### `modular::residues(n)`
+
+Every x² counting round n, ascending, 0 included.
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | The modulus. | a whole number of at least 2. |
+
+```rhai
+modular::residues(7);   // [0, 1, 2, 4]
+```
+
+### `modular::crt(remainders, moduli)`
+
+The number that leaves each remainder by its modulus (the Chinese remainder theorem): #{ value, modulus }, value the least at least 0 and modulus the lcm of the moduli, every number that fits being value plus a multiple of it. The moduli needn't share no factors; an error when no number fits.
+
+| argument | what it does | takes |
+|---|---|---|
+| `remainders` | What each modulus leaves. | an array of whole numbers, as long as moduli and not empty. |
+| `moduli` | The moduli. | an array of whole numbers of at least 1. |
+
+```rhai
+modular::crt([2, 3], [5, 7]);   // #{ value: 17, modulus: 35 }
+```
+
+## Operation Tables
+
+How a base's symbols combine, as tables: build a group's, disguise it, blank cells, and read what a reader would. Every function takes and gives OperationTables (see Value Kinds), and is the same in journals and lock files. A table is a group's when it has an identity, every symbol has an inverse, it's associative, and it's full; functions that need one say "a group's" and fail on any other, naming the fault.
+
+### `tables::cyclic(n)`
+
+The symbols 0 to n - 1 added counting round n: a·b is (a + b) mod n.
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | How many symbols. | a whole number from 2 to 27. |
+
+### `tables::units(m)`
+
+The numbers below m that share no factor with it, multiplied counting round m, each numbered by its place among them, ascending (mod 5: 1, 2, 3, 4 are symbols 0 to 3). Its base is modular::totient(m), even past 2.
+
+| argument | what it does | takes |
+|---|---|---|
+| `m` | The modulus. | a whole number of at least 3, with at most 27 units. |
+
+### `tables::dihedral(k)`
+
+The turnings and flips of a k-sided polygon, 2k symbols: r^i is symbol i, r^i then f is k + i, a·b being a then b, and f then r is r backwards then f.
+
+| argument | what it does | takes |
+|---|---|---|
+| `k` | The polygon's sides. | a whole number from 2 to 13. |
+
+### `tables::relabel(table, relabelling)`
+
+The table with each symbol x written relabelling[x], its headers in order again: the same group, disguised.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable, blanks and all. |
+| `relabelling` | Each symbol's new one. | an array using each of 0 to base - 1 once. |
+
+### `tables::blank(table, cells)`
+
+The table with cells blanked.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable. |
+| `cells` | The cells, by where they're drawn. | an array of [row, column], each 0 to base - 1. |
+
+```rhai
+tables::blank(tables::cyclic(5), [[1, 2], [3, 3]]);   // 1·2 and 3·3 blank
+```
+
+### `tables::identity(table)`
+
+The symbol that changes nothing, of a group's table.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | a group's OperationTable. |
+
+### `tables::inverse(table, a)`
+
+The symbol that undoes a: a·b is the identity.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | a group's OperationTable. |
+| `a` | The symbol. | a whole number from 0 to base - 1. |
+
+### `tables::order(table, a)`
+
+How many times over a is the identity, the fewest: 1 for the identity.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | a group's OperationTable. |
+| `a` | The symbol. | a whole number from 0 to base - 1. |
+
+### `tables::is_group(table)`
+
+Whether the table is a group's: full, with an identity and inverses, and associative. true or false.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable. |
+
+### `tables::is_commutative(table)`
+
+Whether a·b is b·a wherever both are shown. true or false.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable. |
+
+### `tables::is_latin(table)`
+
+Whether no symbol comes twice in a row or a column, blanks aside. true or false.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable. |
+
+### `tables::generators(table)`
+
+The symbols whose powers make every symbol, ascending: [] when the group isn't cyclic.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | a group's OperationTable. |
+
+### `tables::subgroups(table)`
+
+Every subgroup, each its symbols ascending, smallest first, then by their symbols: the identity alone first, the whole group last.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | a group's OperationTable of at most 16 symbols. |
+
+### `tables::completions(table), tables::completions(table, options)`
+
+Every way to fill the blanks that makes a group's table, up to limit: what a reader could make of the page. [] when none does. A search too long (past two million tries) is an error rather than a slow answer.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable of at most 12 symbols. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.limit` | 2 | The most to find: 2 says whether there's exactly one. | a whole number of at least 0. |
+
+### `tables::forced(table)`
+
+The blanks a reader fills by rows and columns alone, again and again: a blank whose row and column lack one symbol only is that symbol. Gives #{ table, filled }, the table so filled and how many blanks it took; associativity isn't used.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The table. | an OperationTable. |
+
+## Permutations
+
+Rearrangements of a base's symbols, written as tables (table[x] is what x becomes), and what cycle puzzles reckon with: their cycles, composing them, powers and orders. The same in journals and lock files. (lib/permutations is the older library of the same in rhai; scripts import it as perm, so this module is permutation.) A table moves 1 to 1024 symbols, each of 0 to its length - 1 once; an error names what isn't.
+
+### `permutation::cycles(table)`
+
+Its cycles, each from its least symbol, in order of their least symbols; a symbol left where it is is a cycle of one.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The rearrangement. | a table. |
+
+```rhai
+permutation::cycles([2, 0, 1, 3]);   // [[0, 2, 1], [3]]
+```
+
+### `permutation::from_cycles(n, cycles)`
+
+The rearrangement of n symbols with these cycles, each symbol going to the next in its cycle and the last to the first; symbols in none stay. An error when two cycles share a symbol.
+
+| argument | what it does | takes |
+|---|---|---|
+| `n` | How many symbols. | a whole number from 1 to 1024. |
+| `cycles` | The cycles. | an array of arrays of symbols 0 to n - 1. |
+
+### `permutation::compose(a, b)`
+
+a, then b: x goes to b[a[x]].
+
+| argument | what it does | takes |
+|---|---|---|
+| `a` | The first. | a table. |
+| `b` | The second. | a table of a's length. |
+
+### `permutation::power(table, k)`
+
+The rearrangement done k times over; a negative k undoes it that many times, 0 is none.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The rearrangement. | a table. |
+| `k` | How many times. | a whole number. |
+
+### `permutation::order(table)`
+
+How many times over brings every symbol back: its cycles' lengths' least common multiple. An error past the largest whole number.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The rearrangement. | a table. |
+
+### `permutation::inverse(table)`
+
+What undoes it.
+
+| argument | what it does | takes |
+|---|---|---|
+| `table` | The rearrangement. | a table. |
+
 ## Value Kinds
 
 A value kind is a lock value type whose values are plain data, maps of arrays, numbers and strings tagged with kind, so they cross between journals, lock files and the web editor as they are. Each is checked against its shape wherever it goes into or comes out of a lock, with errors naming the field; a kind's value holds only what its drawing shows. Its functions are the same in journals and lock files, and its sketch, if it has one, is how value.sketch, art::sketch and the editor draw it.
@@ -3448,6 +3849,10 @@ The kinds and their data.
 | `Maze` | A maze: #{ kind, width, height, seed, strategy, symbols }: its grid in cells (odd), the seed its corridors come from, the order (LeftHanded or RightHanded) its cells are walked in, and each cell's symbol in that order. | sketch: the corridors, and each cell's symbol as a letter. |
 | `Graph` | Places and the ways between them: #{ kind, nodes, edges }, each node #{ name, glyphs, glyphset } (its name, marked-up text, unique and not empty; the names of glyphs that go with it; and the glyphset they're from, or () for the drawing's own, as graph_map's glyph_style gives it) and each edge #{ from, to, directed, text } (the two different nodes it joins, by index, one way or both, and its text, marked up, "" for none). A .graph content file is one. | sketch: each place a ring for each of its glyphs, or a dot, its name boxed beside it, the ways' lines, arrowheads on the one-way ones, and their texts. |
 | `StarChart` | A sky of named stars over pages, as it's drawn: #{ kind, input_base, output_base, pages }, each page #{ name, stars, links }: its stars #{ name, point, size, label } (where it is, how far its mark reaches, where its label goes, points as [x, y]), and its links [parent, child, digit], indices into its stars. A star on more than one page has the same name on each. | sketch: the pages in a grid, each star a ring, its links, its number at its label and the page's name over it. |
+| `Evidence` | What a page shows of a law over a base's symbols, never the law: #{ kind, base, facts }, each fact #{ fact, symbols, times }. Of a law that rearranges the symbols: `maps` [x, y] (x becomes y), `stays` [x] (x isn't moved), `swaps` [x, y] (each becomes the other, x ≠ y), `returns` [x], times (x is itself again after times turns, the fewest, at least 2), `cycle` [a, b, c] (a becomes b, b c, and c a), or `class` [x], times (x is in class times, 0 or 1: of a law sorting the symbols into two classes, written as a table of 0s and 1s). Of a table of how they combine: `product` [a, b, c] (a·b is c), `identity` [e] (e·x and x·e are x for every x), `undoes` [a, b] (a·b is the identity), or `order` [a], times (a, times over, is the identity, and no fewer, at least 1). times is given only on returns, order and class. A deduction lock (affine_law, operation_table, cycle_law, two_classes, index_table, residue_loom) outputs one; evidence_notes draws it. | sketch: a line of each fact: 2 -> 5, 6 stays, 1 <-> 4, 3 returns after 4, 1.2 = 4, 3 is the identity, 5 undoes 6, 2 has order 7, 1 -> 3 -> 5 -> 1, 4 is in class 1. |
+| `OperationTable` | How a base's symbols combine, as a page draws it: #{ kind, base, order, cells }. order is the headers, rows' and columns' alike, in the order drawn, each symbol 0 to base - 1 once; cells is base rows of base, the cell in row i and column j being order[i]·order[j], a symbol or () for a blank. base is 2 to 27. The operation_table lock outputs one. | sketch: the grid, the headers along the top and down the side, each shown cell's symbol. |
+| `Lexicon` | What a symbol set's file says of its symbols, as a lock can take it: #{ kind, base, names, associations, facts }: each symbol's name and its associations (a list of strings), and the relations the file states, each an Evidence fact with the word it's said in, #{ fact, symbols, word }, of kind maps, stays, swaps, undoes or identity. set.lexicon gives one, as does a lexicon source; a steered deduction lock takes one. | sketch: a line per symbol (its number and name), then a line per relation: red becomes gold. |
+| `Concordance` | A logic grid: #{ kind, size, facets, clues }: size places (2 to 12); facets their names (2 to 5, the places' first: place, sign, name, association); clues, each #{ clue, items }, an item [facet, value] (facet 0's value a place, from 0). same [a, b] (a is b) and differ [a, b] tie items of two facets; before [a, b] (a stands somewhere before b), next_to [a, b] and right_after [a, b] (b just after a) items other than places; either [a, b, c] says a is b or c, b and c of one other facet. The concordance lock outputs one; concordance_clues draws it. | sketch: a line per clue: sign 0 = name 2, name 2 < sign 1. |
 
 ### `huffman::code(symbols, output_base), huffman::code(symbols, output_base, options), huffman::code(symbols, input_base, output_base), huffman::code(symbols, input_base, output_base, options)`
 
@@ -3519,6 +3924,20 @@ Illustrations: the files in illustrations/, with the options lock.attach or illu
 | `styled_text` | Text written in a text style, wrapped into a block: a chain's content in the hand a style source gives it, drawn whole (its pen and hand, its glyphs at its size, its paragraph), the first line a glyph scale down. One canvas. Draws text, a String, in style, a TextStyle. | options: width (900), the block's width. |
 | `trit_message` | Symbols in balanced-ternary marks, row after row under a heading, each shifted to sit round 0 and written in as many trits as its base needs. One canvas. Draws message, symbols in base, in heading_style (the title, in its glyphs at its size, and the rule under it), mark_style (the marks, reaching its glyph scale from their lines, the rows three of them apart) and line_style, TextStyles, each whole. Unwired, red and near-black ink pens, the heading in loche_upper. | options: base (3), the symbols' base, a whole number from 2 to 27; title (MESSAGE), the heading; per_row (36), marks a row; width (1200), the canvas's width; heading_size and mark_size (44 and 30), the unwired heading's and marks' sizes. |
 | `hidden_message` | A secret picked out of a plain text: the secret's letters found in order wherever they come ("secret" in "SECts RETurn"), in either case, its blanks skipped, and the plain text written as a block, the secret's letters in a style of their own; each run of them is one span, blanks between them included, so lines under or through them run on across it. One canvas, width across, the first line a glyph scale down. Draws plain_text and secret, Strings, in plain_style (the text, its pen, glyphs, size and paragraph; its spans too) and secret_style (the secret's letters), TextStyles: plain_style whole, secret_style's pen whole and what its type sets over the plain text's, so the secret keeps the text's glyphs and size unless it gives its own; the text's own marks are written as they are. A secret the text doesn't hold is an error naming the letter it ran out at; a blank secret marks nothing. Unwired, near-black and red ink pens in plain, the secret underlined. | options: width (900), the block's width; placement (first): first, each letter the first that fits after the last, or spread, each the first at or past its share of the text that leaves room for the rest; plain_size (30), the unwired plain text's size; plain_ink and secret_ink (#2b1d12 and #9b2318), the inks of the styles' fallbacks. |
+| `evidence_notes` | An Evidence written out as a reader's notes: each maps fact a row of its two marks, an arrow between, as it was to as it became; every other fact (or all of them, without table) a sentence in a voice (lib/clues, a content file), calling the symbols by their names or what they stand for. Facts keep the evidence's order, rows first. One canvas. Draws evidence in symbol_set (unwired, seven_signs), the marks in the set's own styles or with restyle_set in glyph_style's pen, the notes and arrows in note_style (unwired, an ink pen in plain). An error when the evidence's base isn't the set's. | options: voice (voice_scholar), a content file's name; refer (name): name or association; seed (0), which phrasing; table (true); width (1000), the notes'; size (0, the set's own); note_size (28); row_gap (22); arrow (18), the barbs' length; editor (empty), committing each mark as EDITOR_ROW_0 and EDITOR_ROW_1; restyle_set (false); glyph_ink and note_ink (#2b1d12). |
+| `symbol_legend` | A key to a symbol set: each mark with its name beneath it, and if asked what it stands for and its number (0 first): what a reader needs to number the signs. One canvas, its corner at the first cell's. Draws symbols (which, in order; unwired or [], all of the set's) in symbol_set (unwired, seven_signs), the marks in the set's styles or with restyle_set in glyph_style's pen, the names in name_style (unwired, an ink pen in plain, centred). | options: per_row (7); group (0) and group_gap (30), as symbol_rows's; size (0, the set's own); cell (0: twice the size), each mark's cell across; gap (14) and row_gap (30); names (true); associations (false); numbers (false); name_size (22); editor (empty); restyle_set (false); glyph_ink and name_ink (#2b1d12). |
+| `operation_table` | An OperationTable as a table ruled by hand: the headers along the top and down the side after a double rule, each shown cell's mark, a corner mark (a dot in a ring) for the operation. Blanks are left empty, smudged (a hatched blot) or torn (a ragged hole), each picked by seed. One canvas. Draws table in symbol_set (unwired, seven_signs; an error when the table's base is more than the set's), the marks in the set's own styles or with restyle_set in glyph_style's pen, the rules in line_style's (unwired, ink pens in glyph_ink and line_ink). | options: size (0, the set's own), the marks'; cell (0, 1.5 times size), a cell's side; blanks (empty): empty, smudged or torn; seed (0), the smudges and tears; editor (empty), committing each mark as EDITOR_ROW_COL (the headers' row or column -1); restyle_set (false); glyph_ink and line_ink (#2b1d12). |
+| `seal_turnings` | A seal with its symbols round its rim and a pointer over the top, and under it a word of marks for each of turnings's words: a clockwise arrow for each r, a mirror line with an arrow either side for each f, the words per_row to a row. The seal is centred over the words. One canvas. Draws turnings (a String of r's and f's, words parted by spaces; an error for any other letter) with symbol_set's first signs symbols (unwired, seven_signs), in the set's own styles or with restyle_set in glyph_style's pen, the seal and marks in line_style's. | options: signs (0, the set's base), how many round the rim, from 3 to the set's base; radius (0, from the size and signs); size (0, the set's own), the marks'; mark (30), a turn or flip mark's size; mark_gap (8), between marks; gap (40), between words; row_gap (24); per_row (4), words to a row, at least 1; restyle_set (false); glyph_ink and line_ink (#2b1d12). |
+| `cycle_ring` | A rearrangement drawn as its symbols round a ring, an arrow from each to what it becomes, bowed so two that trade places get an arrow each, a small ring beside one that stays; the cycles' arrows alternate between two inks, so each reads as one. What cycle_law shows. One canvas, the ring's top-left corner at its origin. Draws rearrangement (a lock value of symbols or an array, symbol 0's first) with symbol_set's marks (unwired, seven_signs; an error when it has more than the set), in the set's own styles or with restyle_set in glyph_style's pen, the arrows in line_style and alt_style (unwired, ink pens in line_ink and alt_ink). | options: radius (0, from the size and symbols); size (0, the set's); bend (0.2); editor (empty); restyle_set (false); glyph_ink and line_ink (#2b1d12); alt_ink (#8b1a1a). |
+| `counting_out` | A ring of stones, each with a symbol, as the counting_out lock lays a text out: places numbered from 1 clockwise, a pointer at the first, an arrow inside showing which way the count goes. One canvas, the ring's top-left corner at its origin. Draws ring (a lock value of symbols or an array) with symbol_set's marks (unwired, the letters, base 27), in the set's own styles or with restyle_set in glyph_style's pen; stones, pointer and arrow in line_style, numbers in number_style (unwired, an ink pen in line_ink, plain). | options: radius (0, from the size and stones); size (0, the set's); numbers (true); number_size (20); editor (empty); restyle_set (false); glyph_ink and line_ink (#2b1d12). |
+| `change_ringing` | A method rung out as a ringing table: a row of the bells' marks for each change from rounds, row numbers down the side, and one bell's path drawn through the rows as its blue line. The rows run until rounds come back (shown once more), or rows of them, in columns of per_column. One canvas, its corner at the first row's number. Draws method (place notation, a String) for bells bells (0: symbol_set's base) with symbol_set's marks (unwired, seven_signs), in its own styles or with restyle_set in glyph_style's pen; numbers in number_style (plain), the line in line_style (unwired, an ink pen in line_ink). | options: bells (0); rows (0, until rounds); per_column (0, one column); size, gap and row_gap (0, from the set's size); column_gap (60); line_bell (0), whose path; numbers (true); number_size (18); restyle_set (false); glyph_ink (#2b1d12); line_ink (#8b1a1a). |
+| `calendar_leaf` | A leaf torn from an odd calendar, as calendar_reckoning gives one: the anchor's month ruled out in weeks, the week's marks across the top, the days numbered in their places and the anchor ringed, the month and year above and the months' lengths below (lengths: false leaves them off). One canvas, its corner at the heading. Draws months, anchor ("day/month/year") and anchor_day (a lock value of one symbol, an array or a number), the week the base of symbol_set's marks (unwired, seven_signs), in its own styles or with restyle_set in glyph_style's pen; rules in line_style, the ring in ring_style, numbers and words in number_style (unwired, ink pens in line_ink and ring_ink, plain). | options: leap (0), the lock's; size (0, the set's); cell (0, from the size); lengths (true); number_size (18); editor (empty); restyle_set (false); glyph_ink and line_ink (#2b1d12); ring_ink (#8b1a1a). |
+| `power_table` | A table of a number's powers counting round a prime, as index_table shows one: the powers 0 to p - 2 along the top row, under each what it gives where the evidence says, the rest blank, in rows of per_row columns ruled by hand, each row's two lines labelled power_word and value_word (labels: false leaves them off). One canvas, its corner at the first row's labels. Draws powers (an Evidence of maps facts, power -> number) in number_style, rules in line_style (unwired, ink pens in ink, plain). | options: per_row (0, all in one row); cell (0, from number_size); number_size (20); labels (true); power_word (power); value_word (gives); ink (#2b1d12). |
+| `residue_loom` | A loom's cloth as residue_loom shows it: weft rows crossing warp columns, over and under by turns, a cell at each crossing, the cells shown left open with their numbers in them and the rest woven shut, rows and columns numbered from 0 (labels: false leaves them off). One canvas, its corner at the labels' corner. Draws loom (an Evidence of maps facts, number -> cell, round rows × columns) with the threads in thread_style and the numbers in number_style (unwired, ink pens in thread_ink and ink, plain). | options: rows and columns (0: the squarest split of the evidence's base sharing no factor); cell (0, from number_size); number_size (18); labels (true); thread_ink (#6b4a2b); ink (#2b1d12). |
+| `kamea_sigil` | A sigil over a planetary square, as magic_square gives one: the square ruled out with the numbers it shows, each in its cell's upper left (show_square: false leaves the square off), and one line from cell centre to cell centre, from a small circle to a bar across it, a dot at each corner and a small loop where a cell comes twice running. One canvas, the square's top-left corner at its origin. Draws square and trace (as magic_square writes them), the square in line_style and number_style (unwired, an ink pen in ink, plain), the sigil in sigil_style (unwired, an ink pen in sigil_ink). | options: cell (0, from number_size); number_size (22); show_square (true); dot (0, from the cell); ink (#2b1d12); sigil_ink (#8b1a1a). |
+| `knot_rows` | Rows of knots on threads, as weavers_rule writes them: each row a thread across, each knot tied (1, a heavy knot) or plain (0, a small ring), the warp threads down through them, rows numbered from first down the left (numbers: false leaves them off). One canvas, its corner at the first row's number. Draws rows (rows of 0 and 1, spaces between, a String) in thread_style and knot_style (unwired, ink pens in thread_ink and ink), the numbers in number_style (plain). | options: gap (34); row_gap (40); knot (0, from the gap); numbers (true); first (1); number_size (18); thread_ink (#8a6a4a); ink (#2b1d12). |
+| `vigil_candles` | Candles at a vigil, as vigil_candles leaves them: each a taper with its wick, a flame over the lit ones, in a grid (rows by columns) or round a ring (board ring, the first at the top, clockwise), each numbered from 1 beneath (numbers: false leaves them off). One canvas, its corner at the board's. Draws vigil (one vigil's candles, 1 lit and 0 dark, in reading order, a String) in candle_style, the flames in flame_style and the numbers in number_style (unwired, ink pens in ink and flame_ink, plain). An error when a grid's rows by columns aren't the vigil's candles. | options: board (grid): grid or ring; rows and columns (3); gap (70); radius (0, from the gap and candles); height (46); numbers (true); number_size (16); ink (#2b1d12); flame_ink (#8b1a1a). |
+| `concordance_clues` | A Concordance's clues written out, a numbered clue to a line (wrapped at width), each in a voice (lib/clues: same, at, differ, not_at, before, next_to, right_after, either and either_at), signs drawn as their marks within the line, names the set's names, associations each symbol's first, places words ("third"); other facets "facet 3". One canvas, its corner at the first line's left. Draws concordance with symbol_set's marks (unwired, seven_signs; an error when it has fewer than the concordance's places), in its own styles or with restyle_set in glyph_style's pen; words in note_style (unwired, an ink pen in note_ink, plain). | options: voice (voice_scholar), a content file's name; seed (0), which phrasing; numbered (true); width (1000); size (0: note_size and a half); note_size (28); line_gap (14); row_gap (14), more between clues; restyle_set (false); glyph_ink and note_ink (#2b1d12). |
 | `banded_disc` | A disc of rings within rings, as old diagrams of the heavens draw them, banded as its bands option lists from the outside in: each a map whose kind's key gives where it's drawn as a share of the disc's radius (1 the edge). rule: r, a ruled circle (double: true rules a finer one gap, 0.026, inside); ticks: [inner, outer], count (364) ticks, every every-th (28, 0 for none) reaching to long; solid: [inner, outer], a ring of solid ink; text: r, the inscription, as many whole words of it over and over as go round at size (0.08), in text_style (a TextStyle) at that size; marks: r, a ring of medallions size (0.2) across, the symbols of symbol_set (a SymbolSet) in them, or with none count (the whole set) of its own in order, clockwise from the top; star: r, a star polygon of points (13) joining every step-th (5); eye: r, an eye at the heart r across, looking toward look (a quarter turn, down). Any band takes red (false), to be drawn in blood (but text, in text_style's ink), weight (1), its pen heavier or lighter, and turn (0), to start that share of a turn round; a band naming no kind, or two, or a setting bands don't take, is an error. One canvas, size across and down. Draws inscription (a string; unwired, empty, and the text band is left out), symbols (unwired, none) and symbol_set (unwired, the priests'). With restyle_set, the set's marks are drawn in glyph_style's pen (a TextStyle; unwired, text_style's pen) rather than the set's own styles. | options: size (600); bands (a table of the thirteen: a double rule, the days ticked, a solid ring, the inscription, a double rule, thirteen medallions, a rule, the thirteen-pointed star three ways, a double rule and an eye); seed (0), the eye's; editor (empty), each mark committed to the visual editor as EDITOR_BAND_K; ink and blood; restyle_set (false). |
 
 ```rhai render=graph_map
@@ -3542,6 +3961,97 @@ page.add(hm.run(#{ plain_text: "Lorem ipsum dolor sit amet, consectetur adipisci
 ```
 
 ![hidden_message](images/hidden_message.svg)
+
+```rhai render=evidence_notes
+let shown = #{ kind: "Evidence", base: 7, facts: [#{ fact: "maps", symbols: [2, 5] }, #{ fact: "maps", symbols: [0, 3] }, #{ fact: "stays", symbols: [6] }, #{ fact: "swaps", symbols: [1, 4] }] };
+page.add(illustration("evidence_notes", #{ width: 640.0, size: 40.0, note_size: 22.0 }).run(#{ evidence: shown })[0]);
+```
+
+![evidence_notes](images/evidence_notes.svg)
+
+```rhai render=symbol_legend
+page.add(illustration("symbol_legend", #{ size: 40.0, cell: 96.0, name_size: 16.0, numbers: true }).run()[0]);
+```
+
+![symbol_legend](images/symbol_legend.svg)
+
+```rhai render=operation_table
+let shown = tables::blank(tables::dihedral(3), [[1, 2], [2, 4], [3, 3], [4, 0], [5, 5], [0, 5]]);
+page.add(illustration("operation_table", #{ size: 30.0, cell: 46.0, blanks: "smudged" }).run(#{ table: shown })[0]);
+```
+
+![operation_table](images/operation_table.svg)
+
+```rhai render=seal_turnings
+page.add(illustration("seal_turnings", #{ size: 30.0, mark: 22.0, gap: 26.0 }).run(#{ turnings: "frrrfrfr rrfrr rrfr rfrffrr" })[0]);
+```
+
+![seal_turnings](images/seal_turnings.svg)
+
+```rhai render=cycle_ring
+page.add(illustration("cycle_ring", #{ size: 34.0 }).run(#{ rearrangement: [2, 6, 1, 5, 4, 3, 0] })[0]);
+```
+
+![cycle_ring](images/cycle_ring.svg)
+
+```rhai render=counting_out
+page.add(illustration("counting_out", #{ size: 30.0, number_size: 16.0 }).run(#{ ring: symbols(27, "HUNT THE WREN") })[0]);
+```
+
+![counting_out](images/counting_out.svg)
+
+```rhai render=change_ringing
+page.add(illustration("change_ringing", #{ bells: 5, size: 22.0, number_size: 14.0, per_column: 11, line_bell: 2 }).run(#{ method: "5.1" })[0]);
+```
+
+![change_ringing](images/change_ringing.svg)
+
+```rhai render=calendar_leaf
+page.add(illustration("calendar_leaf", #{ size: 26.0, number_size: 16.0 }).run(#{ months: "31 28 31 30", anchor: "17/2/1", anchor_day: 4 })[0]);
+```
+
+![calendar_leaf](images/calendar_leaf.svg)
+
+```rhai render=power_table
+let shown = #{ kind: "Evidence", base: 11, facts: [#{ fact: "maps", symbols: [1, 2] }, #{ fact: "maps", symbols: [7, 7] }] };
+page.add(illustration("power_table", #{ number_size: 18.0 }).run(#{ powers: shown })[0]);
+```
+
+![power_table](images/power_table.svg)
+
+```rhai render=residue_loom
+let shown = #{ kind: "Evidence", base: 28, facts: [#{ fact: "maps", symbols: [0, 27] }, #{ fact: "maps", symbols: [9, 5] }] };
+page.add(illustration("residue_loom", #{ rows: 4, columns: 7, cell: 40.0, number_size: 16.0 }).run(#{ loom: shown })[0]);
+```
+
+![residue_loom](images/residue_loom.svg)
+
+```rhai render=kamea_sigil
+page.add(illustration("kamea_sigil", #{ cell: 70.0, number_size: 18.0 }).run(#{ square: "8 . ./. 5 ./4 . 2", trace: "0 4 8 6 2" })[0]);
+```
+
+![kamea_sigil](images/kamea_sigil.svg)
+
+```rhai render=knot_rows
+page.add(illustration("knot_rows", #{ gap: 30.0, row_gap: 34.0, number_size: 16.0 }).run(#{ rows: "01110100111 10111000011 11011011001" })[0]);
+```
+
+![knot_rows](images/knot_rows.svg)
+
+```rhai render=vigil_candles
+let candles = illustration("vigil_candles", #{ gap: 56.0, height: 36.0 });
+page.add(candles.run(#{ vigil: "101110010" })[0]);
+page.add(illustration("vigil_candles", #{ board: "ring", gap: 56.0, height: 36.0 }).run(#{ vigil: "1011001" })[0].translate_by(vec2(260, 0)));
+```
+
+![vigil_candles](images/vigil_candles.svg)
+
+```rhai render=concordance_clues
+let grid = concordance::make([[0, 1, 2, 3], [2, 0, 3, 1], [2, 0, 3, 1]], #{ facets: ["place", "sign", "name"], seed: 3 });
+page.add(illustration("concordance_clues", #{ width: 640.0, note_size: 20.0 }).run(#{ concordance: grid })[0]);
+```
+
+![concordance_clues](images/concordance_clues.svg)
 
 ### `graph::parse(text)`
 
@@ -3592,6 +4102,112 @@ for edge in laid.edges {
 ```
 
 ![graph_layout](images/graph_layout.svg)
+
+### `evidence::holds(fact, law)`
+
+Whether a fact is true of a law: true or false. A law is a rearrangement, an array where law[x] is what x becomes, or a table of how symbols combine, an array of rows where law[a][b] is a·b (an OperationTable's cells, full, in symbol order). A fact about the other sort of law is false of it.
+
+| argument | what it does | takes |
+|---|---|---|
+| `fact` | The fact. | a fact of an Evidence. |
+| `law` | The law. | an array of whole numbers, each from 0 to its length - 1; or an array of as many such arrays. |
+
+### `evidence::fits(evidence, law)`
+
+Whether every fact of the evidence holds of the law. An error when the law's length isn't the evidence's base.
+
+| argument | what it does | takes |
+|---|---|---|
+| `evidence` | What's shown. | an Evidence. |
+| `law` | The law. | a table, as evidence::holds takes. |
+
+### `evidence::fitting(evidence, laws)`
+
+The indices of the laws that fit the evidence, ascending: what a deduction lock's candidates count.
+
+| argument | what it does | takes |
+|---|---|---|
+| `evidence` | What's shown. | an Evidence. |
+| `laws` | The laws a reader would weigh. | an array of tables. |
+
+### `evidence::choose(law, laws), evidence::choose(law, laws, options)`
+
+The evidence a page shows of `law`: true facts, chosen by seed, each ruling out at least one of `laws` still standing, until only `law` fits; then spare more. A table's facts are product, identity, undoes and order; a rearrangement's the others; an error names a kind given about the wrong sort. The facts keep the order they were chosen in, a reader's best order. An error when the facts of the kinds allowed run out with other laws still fitting ("3 laws still fit every maps fact; allow other kinds"), when law isn't one of laws, or when two laws are the same.
+
+| argument | what it does | takes |
+|---|---|---|
+| `law` | The law the evidence is of. | a table, as evidence::holds takes. |
+| `laws` | Every law a reader would weigh, law among them. | an array of laws of law's sort, all one length, from 2 to 1024. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.kinds` | ["maps"] | The kinds of fact it may use, all about law's sort. | an array of maps, stays, swaps and returns; or of product, identity, undoes and order. |
+| `options.seed` | 0 | Which facts. | a whole number. |
+| `options.spare` | 0 | How many more true facts to add, past the fewest that single law out. | a whole number of at least 0. |
+| `options.known` | none | What the reader knows already (a steered lock's lexicon::evidence): laws it rules out stand from the start, and its facts are never shown. An error when law doesn't keep them. | an Evidence of law's base. |
+
+```rhai
+let laws = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
+evidence::choose(laws[1], laws);   // #{ kind: "Evidence", base: 3, facts: [#{ fact: "maps", symbols: [..] }] }
+```
+
+### `lexicon::evidence(lexicon), lexicon::evidence(lexicon, options)`
+
+A Lexicon's relations as an Evidence of its base, those of the kinds given: what a law steered by it must keep, for evidence::fits and evidence::choose's known. An error for a lexicon of one symbol.
+
+| argument | what it does | takes |
+|---|---|---|
+| `lexicon` | The lexicon. | a Lexicon. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.kinds` | all | The kinds of relation to take. | an array of maps, stays, swaps, undoes and identity. |
+
+### `lexicon::named(lexicon, name)`
+
+The number of the symbol of that name; an error naming every symbol when there's none.
+
+| argument | what it does | takes |
+|---|---|---|
+| `lexicon` | The lexicon. | a Lexicon. |
+| `name` | The name. | a string. |
+
+```rhai
+let lex = symbol_set("seven_signs").lexicon;
+lexicon::named(lex, "gate");   // 3
+```
+
+### `concordance::solve(concordance), concordance::solve(concordance, options)`
+
+The ways a Concordance's clues can be met, at most limit: each a list per facet of what stands at each place, place 0's first (facet 0's is 0, 1, 2, ...). One, for a puzzle with one answer; a native search, quick to 9 places and 4 facets.
+
+| argument | what it does | takes |
+|---|---|---|
+| `concordance` | The grid. | a Concordance. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.limit` | 2 | The most to find: 2 says whether there's exactly one. | a whole number of at least 1. |
+
+### `concordance::make(solution), concordance::make(solution, options)`
+
+A Concordance whose clues leave one solution, this: true clues of the kinds given, added in an order the seed shuffles until one solution is left, then each that can go taken away; then spare more. An error when every true clue of the kinds together leaves more than one.
+
+| argument | what it does | takes |
+|---|---|---|
+| `solution` | What stands at each place, a list per facet, the places' first. | 2 to 5 arrays of 2 to 12 whole numbers, each holding 0 to its length - 1 once, the first in order. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.facets` | place, sign, name, association, colour, as many as there are | The facets' names. | an array of strings, one per facet. |
+| `options.kinds` | all | The kinds of clue it may use. | an array of same, differ, before, next_to, right_after and either. |
+| `options.seed` | 0 | Which clues. | a whole number. |
+| `options.spare` | 0 | How many more true clues to add. | a whole number of at least 0. |
+
+```rhai
+let grid = concordance::make([[0, 1, 2], [2, 0, 1], [1, 2, 0]], #{ facets: ["place", "sign", "name"] });
+concordance::solve(grid);   // [[[0, 1, 2], [2, 0, 1], [1, 2, 0]]]
+```
 
 ### `art::sketch(value)`
 
@@ -3697,7 +4313,7 @@ Any script, an entry or a lock, layout, illustration or chain file, imports shar
 
 ### Lock files
 
-A lock file, locks/TYPE.rhai, defines functions that lock and unlock run, and can call rhai's standard library, the functions below, new_maze and value kinds' functions (huffman::code, stars::layout, stars::split), but nothing unseeded and nothing to draw with; see the library's locks/README.md. o, in each, is the lock's options, checked against their types first.
+A lock file, locks/TYPE.rhai, defines functions that lock and unlock run, and can call rhai's standard library, the functions below, new_maze, modular:: and permutation::, and value kinds' functions (huffman::code, stars::layout, stars::split, evidence::, tables::, lexicon::, concordance::), but nothing unseeded and nothing to draw with; see the library's locks/README.md. o, in each, is the lock's options, checked against their types first.
 
 #### `fn options()`
 
@@ -3736,6 +4352,24 @@ Gives the inputs it recovers: #{ NAME: value }; passed-through ones needn't be.
 |---|---|---|
 | `o` | The options. | a map. |
 | `outputs` | The output values. | a map of output names to values. |
+#### `fn candidates(o, outputs)`
+
+Optional, and only in a deduction lock: one whose page shows evidence and never the key, the reader working the key out (affine_law). Every answer that fits what the outputs show, as an array (each answer as the file likes it: affine_law's are [a, b]). Called whenever the lock locks, examples included: unless it gives exactly one, locking fails ("2 answers fit what its page shows: [3, 2], [5, 6]; change its seed or allow more evidence"), so a page can't be printed with two answers. It should read only what a reader knows (the options the fiction states, such as the base and the law's family) and never the secret ones (seed, key). A composite lock file can't define it.
+
+| argument | what it does | takes |
+|---|---|---|
+| `o` | The options. | a map. |
+| `outputs` | What locking gave. | a map of output names to values. |
+
+#### `fn solution(o, inputs, outputs)`
+
+Optional, beside candidates: how a reader works the lock out, for result.solution and journalbuild --answers, and checked in its examples. Gives #{ steps, hints, effort }: steps an array of #{ rule, text } (rule a few words, text a sentence); hints an array of strings, the vaguest first and the answer last; effort a map of whole numbers with at least candidates, facts, largest_number and tables. A composite lock file can't define it.
+
+| argument | what it does | takes |
+|---|---|---|
+| `o` | The options. | a map. |
+| `inputs`, `outputs` | The lock's values, as lock and unlock take them. | maps of names to values. |
+
 
 #### `fn examples()`
 
@@ -3781,7 +4415,7 @@ The chain: #{ sources, locks, connect, fixed, illustrations }.
 
 | option | default | what it does | takes |
 |---|---|---|---|
-| `sources` | none | Journal files it draws on, as lock.source adds them; connect and illustrations' inputs take ID.value. | a map of ids to #{ type, name, options, base }: type content, style, glyphset or layout. |
+| `sources` | none | Journal files it draws on, as lock.source adds them; connect and illustrations' inputs take ID.value. | a map of ids to #{ type, name, options, base }: type content, style, glyphset, layout, symbolset or lexicon. |
 | `locks` | required | Each lock. | a map of ids to #{ type, options }, options able to use o. |
 | `connect` | none | The wiring. | an array of [output, input] pairs, as lock.connect takes them. |
 | `fixed` | none | Values for inputs, as lock.set_input sets them. | a map of ID.NAME to values. |
@@ -3942,9 +4576,11 @@ symbolsets/NAME.json or symbolsets/NAME.rhai: a symbol set, loaded by symbol_set
 | key | default | what it does | takes |
 |---|---|---|---|
 | `description` | none | What it's for, as the web editor lists it. | a string. |
-| `glyphset` | required | The glyphset its glyphs come from. | a glyphset's name. |
+| `glyphset` | required, but with symbols only where a symbol gives none | The glyphset its glyphs come from; with symbols, the one a symbol uses unless it gives its own. | a glyphset's name. |
 | `glyphs` | all the glyphset's own, in order | The glyphs' names in symbol order, so the base is how many there are; null is a blank symbol, set as a space. | an array of 1 to 1024 glyph names (the glyphset's own, not its fallbacks') and nulls. |
 | `glyph`, `count` | none | In place of glyphs, one glyph that many times: for a scripted set whose script draws a mark in the glyph's box. | a glyph's name, and a whole number from 1 to 1024. |
+| `symbols` | none | In place of glyphs (or glyph and count), the symbols in order, each named, drawn from a glyphset of its own if it gives one, and standing for the things its association lists (set.names, set.associations). A set may mix glyphsets: each glyph keeps its own glyphset's size and padding. Only one of symbols, glyphs and glyph is given. | an array of 1 to 1024 maps of `name` (required, a string, each different), `glyph` (required: a glyph of its glyphset, or null for a blank), `glyphset` (optional), `association` (optional, a string of comma-separated things) and `relations` (optional: what the symbol is to others, set.lexicon's facts, a list of [word, other], other a symbol's name, or [word] for a word about the symbol alone; a word is the set's own (words) or one every set knows: becomes and follows (maps: the symbol becomes the other), opposes and mirrors (swaps), endures and keeps (stays), unmakes (undoes), and the kinds' own names, maps, stays, swaps, undoes and identity. An error for an unknown word or name, an other given to stays or identity or missing from the rest, a symbol swapped with itself, or one mapped two ways). |
+| `words` | none | With symbols, the set's own words for kinds of relation. | a map of words to maps, stays, swaps, undoes or identity. |
 | `style` | required in a simple set | A styles/ file whose pen, hand and size draw the glyphs (its `size` and `color` are the set's options). A scripted set's hand is only this, its inks being its script's. | a text style's name. |
 | `size` | the style's | The glyph scale it draws at. | a positive number. |
 
@@ -3953,7 +4589,7 @@ A scripted set defines:
 | function | gives |
 |---|---|
 | `options()` | Optional: `#{ NAME: default }`, its options, as an illustration's. |
-| `symbols(o)` | The map above, `#{ glyphset, glyphs or glyph and count, style, size }`, with the options `o` given: so its base can follow them. One of style and size must give a size. |
+| `symbols(o)` | The map above, `#{ glyphset, glyphs, symbols, or glyph and count, style, size }`, with the options `o` given: so its base can follow them. One of style and size must give a size. |
 | `draw(o, symbol, glyph)` | A canvas for each non-blank symbol: `symbol` the whole number, `glyph` its glyph as placed (position, scale, rotation, skew). Text keeps clear of the glyph's outline, not of what's drawn: pick a glyph whose box covers it. |
 
 ### Style files
@@ -4017,6 +4653,7 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `letters`, `plain_letters`, `old_letters`, `fine_letters` | Space then A to Z (a to z in `old_letters`'s eldritch glyphs), base 27: in loche capitals and a heavy pen, plain and easy to read, an old drying hand, and a fine pen for small marks. |
 | `ternary` | A balanced-ternary glyph for each base-27 symbol, 0 to 13 as they are, 14 to 26 as -13 to -1. |
 | `priests`, `four_divine` | The thirteen black priests' digits (base 13), the four divine's (base 4), in a heavy pen. |
+| `seven_signs` | Seven named signs, each standing for things (sun, moon, mountain, gate, memory, union, life), from the archangels' seals and the four divine's digits, in a heavy pen: a set of symbols with names and associations; mountain endures (a relation: it stays), which steers locks given its lexicon. |
 | `dread_stars` | Five stars that aren't right (art::star: an eye in lashes, a spiral, a thing that weeps, a burst of needles, a banded disc), inked in blood and ink. Options: ink, blood, seed, reach. |
 | `moons` | The moon in its phases, d / phases of the way through its month, dark side hatched. Options: phases (8), ink. |
 | `gazes` | Eyes (art::eye) each looking a way: 3 ways left, ahead and right; 5, ahead, up, right, down and left; 9, ahead then up and clockwise round the compass. Options: ways (9), ink, iris, seed. |
@@ -4105,18 +4742,21 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 
 | file | what it is |
 |---|---|
-| `locks/doublering`, `keyed_doublering`, `huffman`, `huffman_apply`, `huffman_encode`, `maze_lock`, `shift_cipher`, `shift_vigenere`, `star_chart`, `substitution_cipher`, `vigenere_cipher`, `rail_fence`, `columnar_transposition`, `book_cipher`, `circular_maze_lock`, `steiner_triples`, `steiner_cipher`, `star_alignment`, `knights_tour`, `turning_grille`, `scytale`, `morse_code`, `baconian`, `autokey`, `homophonic`, `straddling_checkerboard`, `trifid`, `chaocipher` | Lock types (see Locks for each's options). |
+| `locks/doublering`, `keyed_doublering`, `huffman`, `huffman_apply`, `huffman_encode`, `maze_lock`, `shift_cipher`, `shift_vigenere`, `star_chart`, `substitution_cipher`, `vigenere_cipher`, `rail_fence`, `columnar_transposition`, `book_cipher`, `circular_maze_lock`, `steiner_triples`, `steiner_cipher`, `star_alignment`, `knights_tour`, `turning_grille`, `scytale`, `morse_code`, `baconian`, `autokey`, `homophonic`, `straddling_checkerboard`, `trifid`, `chaocipher`, `affine_law`, `operation_table`, `seal_turnings`, `cycle_law`, `counting_out`, `change_ringing`, `sequence_key`, `two_classes`, `calendar_reckoning`, `index_table`, `residue_loom`, `magic_square`, `weavers_rule`, `vigil_candles`, `concordance` | Lock types (see Locks for each's options). |
 | `helpers/merge_alpha`, `split_symbols`, `string_to_symbols`, `symbols_to_string`, `symbols_to_digits` | Helper types, lock files that join, cut and convert values between locks. |
-| `illustrations/eye`, `graph_map`, `modular_maze`, `hidden_message`, `joined_symbol_ring`, `maze_glyphs`, `rearranged_symbol_ring`, `star_pages`, `styled_text`, `symbol_ring`, `trit_message`, `circular_maze`, `orrery`, `serpent`, `sigil`, `spider_web`, `star_sightings`, `steiner_wheels`, `symbol_rows` | Illustrations (see Value Kinds for what each draws). |
+| `illustrations/eye`, `graph_map`, `modular_maze`, `hidden_message`, `joined_symbol_ring`, `maze_glyphs`, `rearranged_symbol_ring`, `star_pages`, `styled_text`, `symbol_ring`, `trit_message`, `circular_maze`, `orrery`, `serpent`, `sigil`, `spider_web`, `star_sightings`, `steiner_wheels`, `symbol_rows`, `evidence_notes`, `symbol_legend`, `operation_table`, `seal_turnings`, `cycle_ring`, `counting_out`, `change_ringing`, `calendar_leaf`, `power_table`, `residue_loom`, `kamea_sigil`, `knot_rows`, `vigil_candles`, `concordance_clues` | Illustrations (see Value Kinds for what each draws). |
 | `chains/moonlit_maze` | A chain: a secret locked under a key (vigenere_cipher), the cipher text hidden along a circular maze's one way (circular_maze_lock, drawn by circular_maze), and the key as the moons' phases, two a letter (symbols_to_digits, symbol_rows with the moons set). |
 | `chains/raven_sky` | A chain: a message locked with a text's Huffman code, and the code drawn as a sky of named stars cut into constellations, a page each: the pages are the key. |
 | `layouts/bordered_title` | A title page: the title, a flourish and the credits centred in a ruled frame, inside a border of ornamental bands. |
 | `layouts/captioned_figure` | A figure filling the page, with its caption centred beneath it. |
 | `layouts/two_column_article` | An article in two columns, opening with a heading, a drop cap and a captioned illustration, the body running on over as many pages as it takes. |
+| `layouts/hint_slips` | Graded hints as slips to cut out and hand over one at a time, the vaguest first: each slip ruled round, its number over a fold rule and its hint beneath, shrunk to fit; columns by rows of them a page, a heading over the first. Flows hint_1, hint_2, ... (up to 24) and title; roles title, number, hint, cut and fold; options width (1400), height (1080), columns (2), rows (3), gap (36) and word (Hint). A solution's hints, numbered, are its flows. |
 | `styles/plain_hand` | Easy-reading text in plain, written with an ink pen by a hand a little unsteady. |
 | `styles/heavy_glyphs`, `fine_glyphs`, `old_hand` | The pens the symbol sets' glyphs are drawn in: heavy rough ink in loche capitals; a fine ink pen in them, for small marks; a watcher's old drying hand in the eldritch glyphs. |
 | `styles/copper_heading` | Headings in copper, centred, with a broad calligraphy nib at a constant pressure; strong text gone over twice. |
 | `content/lorem` | Lorem ipsum, a paragraph of it. |
+| `content/voice_scholar` | A scholar's voice for clues (lib/clues): lines of `kind: template`, three or four phrasings of each kind of fact and of a concordance's clues. |
+| `lib/clues` | Clue text: voice(text) reads a voice's lines into a map of each kind of fact's templates (maps, stays, swaps, returns, product, identity, undoes, order, cycle and class; and a concordance's clues, same, at, differ, not_at, before, next_to, right_after, either and either_at; {x}, {y}, {z}, {times} and {class} in them), and phrase(fact, set, o) says an Evidence fact in it, naming the symbols by their names or (refer: "association") what they stand for; o: voice (voice_scholar's), refer ("name"), seed (0), classes (the words for class 0 and 1, ["cursed", "blessed"]). The phrasing is picked by sum, not a random stream, so it moves no ink. |
 | `lib/huffman` | Reading and writing text with a Huffman code given as its tree. |
 | `lib/names` | Names for stars and constellations, made from syllables. |
 | `lib/permutations` | Permutations of a base's symbols, as tables, for the substitution and doublering locks. |
@@ -4148,6 +4788,7 @@ Runs a journal's entries, each on its own, with the visual editor's edits (edits
 | `--scale S` | 1 | Scales output images, brushes included; Darkly work scales with output size, so 0.25 renders much faster. | a positive number. |
 | `--supersample K` | 3 | Renders Darkly output K times larger and filters it back down, smoothing thin, aliased strokes; memory grows with K squared. Stops short of K where a render would pass 8192 pixels across or down. | a number of at least 1; 1 turns it off. |
 | `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. | a flag. |
+| `--answers` | off | Also writes each entry's answer key, answers.md, beside its renders: every chain it ran (lock.run), what each was given and shows, and each deduction lock's solution: its steps, its hints from the vaguest, and its effort. | a flag. |
 | `--strict-glyphs` | off | Fails an entry before rendering it if any of its characters had no glyph, rather than drawing it as X and warning. | a flag. |
 | `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on procedural parchment; light inks are drawn dark, and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |
 | `--pdf` | off | Puts each entry's pages in one PDF, ENTRY.pdf, a page each at 150 canvas units to the inch, rather than writing images; on parchment with --parchment; with --stitch N, N pages side by side to a PDF page. | a flag. |

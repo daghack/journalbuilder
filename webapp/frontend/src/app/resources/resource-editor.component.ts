@@ -10,10 +10,10 @@ import { ResourceEditorService } from './resource-editor.service';
 
 /** What each kind's file defines, for the hint under its preview. */
 const DEFINES: Record<string, string> = {
-  locks: 'A lock file defines options() (option types: integer(3), one_of([...], default)…), inputs(o) and outputs(o) (name → type), lock(o, inputs), unlock(o, outputs), and optionally check(o) and examples(), which are run here.',
+  locks: 'A lock file defines options() (option types: integer(3), one_of([...], default)…), inputs(o) and outputs(o) (name → type), lock(o, inputs), unlock(o, outputs), and optionally check(o) and examples(), which are run here. A deduction lock, whose page shows evidence and never its key, also defines candidates(o, outputs) (every answer that fits; it must find exactly one) and solution(o, inputs, outputs) (#{ steps, hints, effort }, for the answer key).',
   illustrations: 'An illustration file defines inputs(o) (the values it draws, name → type) and render(o, i) (a canvas, or an array of them), and optionally options() (defaults) and example() (inputs to preview with). It runs in the journal\'s engine, so it can draw.',
   layouts: 'A layout file defines page(n, info) (page n\'s tree of boxes; info.options are its options), and optionally options() (defaults), page_size(o) and example() (what to typeset to preview it).',
-  symbolsets: 'A symbol set is a glyphset\'s glyphs as the symbols of a lock. As a .json file: glyphset, glyphs (names in symbol order, null a blank; all of them if left out) and a style, whose pen and size draw them. As a .rhai file: symbols(o) giving the same, and draw(o, symbol, glyph), a canvas for each symbol.',
+  symbolsets: 'A symbol set is a glyphset\'s glyphs as the symbols of a lock. As a .json file: glyphset, glyphs (names in symbol order, null a blank; all of them if left out) and a style, whose pen and size draw them; or symbols, each { name, glyph, glyphset, association }, named, from a glyphset of its own if it gives one, and standing for the things its association lists. As a .rhai file: symbols(o) giving the same, and draw(o, symbol, glyph), a canvas for each symbol.',
   lib: 'A helper file defines functions any script imports: import "lib/name" as name; then name::f(x). A helper runs in the engine of the script importing it.',
 };
 

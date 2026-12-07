@@ -1,0 +1,13 @@
+# The zealot's voice, for the Verdant Litany's clues: kind: template.
+maps: what was {x} the Green made {y}, and it was good.
+maps: I saw {x} go down into the earth and {y} come up from it.
+maps: {x} is consumed, and {y} is what it becomes.
+stays: {x} the Green does not touch, for {x} is already its own.
+stays: {x} keeps its lamp; it is not moved.
+stays: of {x} the Green says only: remain.
+swaps: {x} and {y} are wed, each the other's bride.
+swaps: as {x} goes to {y}, so {y} returns to {x}.
+swaps: {x} and {y} trade their lamps, and neither weeps.
+returns: {times} times {x} is eaten, and {times} times it grows back as it was.
+returns: {x} goes round the {times} lamps and comes home.
+returns: after {times} turnings {x} is {x} again: so the root keeps faith.

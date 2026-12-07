@@ -377,6 +377,29 @@ impl Font {
     pub fn joins(&self) -> bool {
         self.glyphs.joins
     }
+    /// A font of other fonts' glyphs, each under a key of its own: for each
+    /// `(key, font, glyph)`, `font`'s `glyph`, every variant, padded as
+    /// `font` pads it. A symbol set's symbols can so come from several
+    /// glyphsets, each keyed by its name. It joins nothing and falls back to
+    /// nothing; a space is `space_width` wide.
+    pub fn composed(name: &str, entries: &[(String, Font, String)], space_width: f32) -> Result<Font, String> {
+        let mut glyphs = BTreeMap::new();
+        let mut padding = BTreeMap::new();
+        for (key, font, glyph) in entries {
+            let bases = font.glyphs.glyphs.get(glyph).ok_or_else(|| format!("glyphset '{}' has no glyph '{}'", font.name(), glyph))?;
+            glyphs.insert(key.clone(), bases.clone());
+            padding.insert(key.clone(), font.character_padding + font.glyphs.padding.get(glyph).copied().unwrap_or(0.0));
+        }
+        Ok(Font {
+            glyphs: Rc::new(Glyphs { name: name.to_string(), glyphs, padding, joins: false }),
+            character_padding: 0.0,
+            space_width,
+            skew: 0.0,
+            fallback: None,
+            mapping: Mapping::Characters,
+            joined: false,
+        })
+    }
     /// This font and then its fallbacks, in order.
     fn chain(&self) -> impl Iterator<Item = &Font> {
         std::iter::successors(Some(self), |font| font.fallback.as_deref())

@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(library.check_chain("sourced"), Ok(0));
         for (chain, want) in [
             (SOURCED.replace("\"lorem\", base: 27", "\"nope\""), "there's no content named 'nope'"),
-            (SOURCED.replace("type: \"style\"", "type: \"font\""), "has type 'font'; a source is content, style, glyphset, layout or symbolset"),
+            (SOURCED.replace("type: \"style\"", "type: \"font\""), "has type 'font'; a source is content, style, glyphset, layout, symbolset or lexicon"),
             (SOURCED.replace("[[\"secret.value\", \"shift.plain_text\"]]", "[[\"hand.value\", \"shift.plain_text\"]]"), "can't connect hand.value (TextStyle) to shift.plain_text (Base27Symbol)"),
             (SOURCED.replace("base: 27 }", "base: 40 }"), "has base 40"),
         ] {
