@@ -5,7 +5,7 @@
 // plain figures for numbers). Everything else a page does with its leaf
 // is lib/leaves' (place, clear, ribbon).
 // import "lib/leaves" as leaves;
-// import "lib/book" as book;
+// import "lib/night_almanac" as book;
 //
 //   let leaf = book::leaf("wheel", 14);
 //   leaves::place(leaf, figure.translate_by(at), 6);

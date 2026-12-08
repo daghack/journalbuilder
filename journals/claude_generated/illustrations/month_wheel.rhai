@@ -29,7 +29,7 @@ import "lib/plates" as plates;
 import "lib/chance" as chance;
 import "lib/shapes" as shapes;
 import "lib/engraving" as engraving;
-import "lib/book" as book;
+import "lib/night_almanac" as book;
 
 fn options() {
 	#{
