@@ -11,7 +11,7 @@
 // tilt (in radians), each triangle a little uneven. A canvas for each
 // seal, so a page can keep its writing off each one; the first cell's
 // corner is the canvases' origin. Unwired, the sets are fine_priests,
-// fine_letters in red and fine_ternary (this journal's symbolsets: the
+// fine_letters in red and fine_ternary (the journal's symbolsets: the
 // library's priests and ternary, in a fine pen). With editor, each mark is
 // committed to the visual editor as EDITOR_cN_pointK / letter / number.
 
