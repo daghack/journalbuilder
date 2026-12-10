@@ -7,6 +7,7 @@ use image::RgbaImage;
 use rayon::prelude::*;
 
 use super::parchment::{self, Sheet};
+use super::water::{Water, Wetted};
 use super::paths::trim_decimals;
 use super::canvas::{Frame, StrokeColor};
 use super::compose::{self, Placed};
@@ -60,16 +61,29 @@ pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render
     let mut progress = pages_progress(entry, "Rendering", only);
     // Each canvas comes back from the GPU, and is saved, while the next
     // one's strokes are drawn.
-    let mut previous: Option<(String, darkly::Rendered)> = None;
-    let save = |(filename, rendered): (String, darkly::Rendered)| -> Result<(), String> {
-        darkly::block_on(rendered.image())?.save(&filename).map_err(|e| write_error(&filename, e))
+    // With water on the page, where the canvas's pixels are, which of the
+    // page's canvases it is, and the water.
+    type Wet<'a> = Option<((i64, i64), usize, &'a [Water])>;
+    let mut previous: Option<(String, darkly::Rendered, Wet)> = None;
+    let scale = render.scale;
+    let save = |(filename, rendered, wet): (String, darkly::Rendered, Wet)| -> Result<(), String> {
+        let mut image = darkly::block_on(rendered.image())?;
+        if let Some((at, n, waters)) = wet {
+            // Each canvas's ink is wetted; the water's own mark goes on the
+            // first, under the rest.
+            let mut ink = Placed { image, at };
+            Wetted::over(waters, scale, &ink).ink(&mut ink, n == 0);
+            image = ink.image;
+        }
+        image.save(&filename).map_err(|e| write_error(&filename, e))
     };
     for (i, page) in entry.selected_pages(only) {
-        for (label, canvas) in page.rendered_canvases() {
+        for (n, (label, canvas)) in page.rendered_canvases().enumerate() {
             progress.start(&format!("{} {}", page.label(i), label));
             let filename = format!("{}/darkly_{}_{}.png", dir, page.label(i), label);
             let rendered = darkly::block_on(darkly::render_started(&canvas, engine, render.scale, render.supersample, &mut |_| {}))?;
-            if let Some(before) = previous.replace((filename, rendered)) {
+            let wet = (!page.waters().is_empty()).then(|| (canvas.render_origin(render.scale), n, page.waters()));
+            if let Some(before) = previous.replace((filename, rendered, wet)) {
                 save(before)?;
             }
         }
@@ -281,6 +295,7 @@ pub struct StartedPage {
     label: String,
     scale: f32,
     parchment: bool,
+    waters: Vec<crate::journal::water::Water>,
 }
 
 /// `page_image_async` up to its strokes being drawn: the rest comes back
@@ -301,20 +316,23 @@ pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, r
         let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
-    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment })
+    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment, waters: page.waters().to_vec() })
 }
 
 impl StartedPage {
     /// The page's image, once its canvases are back, `None` if nothing is
     /// drawn. Fails if the GPU does.
     pub async fn image(self, engine: &mut DarklyEngine) -> Result<Option<RgbaImage>, String> {
-        let StartedPage { canvases, frame, label, scale, parchment } = self;
+        let StartedPage { canvases, frame, label, scale, parchment, waters } = self;
         let mut layers = Vec::new();
         for (at, rendered) in canvases {
             layers.push(Placed { at, image: rendered.image().await? });
         }
-        let Some(ink) = compose::flatten(layers) else { return Ok(None) };
+        let Some(mut ink) = compose::flatten(layers) else { return Ok(None) };
         if !parchment {
+            if !waters.is_empty() {
+                Wetted::over(&waters, scale, &ink).ink(&mut ink, true);
+            }
             return Ok(Some(ink.image));
         }
         // A tile or typeset page is a sheet as big as its frame; other pages get
@@ -332,6 +350,17 @@ impl StartedPage {
             }
         };
         let sheet = Sheet { corner, size, scale, seed: stable_hash(&label) };
+        if !waters.is_empty() {
+            let extent = (corner.0, corner.1, corner.0 + size.0 as i64, corner.1 + size.1 as i64);
+            let wet = Wetted::new(&waters, scale, extent);
+            wet.ink(&mut ink, false);
+            parchment::soak(&mut ink, &sheet);
+            let mut paper = Placed { image: parchment::paint(&sheet), at: corner };
+            wet.paper(&mut paper);
+            compose::draw(&mut paper, &ink, compose::ink_on_paper);
+            wet.light(&mut paper);
+            return Ok(Some(paper.image));
+        }
         if std::env::var_os("JOURNAL_CPU_PIXELS").is_none()
             && let Some(page) = crate::journal::gpu_pixels::on_parchment(engine, &ink, &sheet).await? {
             return Ok(Some(page));
