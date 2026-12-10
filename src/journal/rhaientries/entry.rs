@@ -123,6 +123,9 @@ pub struct Page {
     /// `--crop`).
     #[rhai_type(skip)]
     pub(super) crop: Option<Aabb>,
+    /// Water damage done to it (`page.add(water)`), worked on its pixels.
+    #[rhai_type(skip)]
+    pub(super) waters: Vec<crate::journal::water::Water>,
 }
 
 impl Default for Page {
@@ -134,6 +137,7 @@ impl Default for Page {
             margin: None,
             size: None,
             crop: None,
+            waters: Vec::new(),
         }
     }
 }
@@ -149,6 +153,16 @@ impl Page {
         }
         self.canvases.push(canvas);
         Ok(self.clone())
+    }
+    /// `page.add(water)`: the water damage goes on the page, over all its
+    /// canvases, and the page is returned.
+    pub fn add_water(&mut self, water: crate::journal::water::Water) -> Page {
+        self.waters.push(water);
+        self.clone()
+    }
+    /// The water damage done to it.
+    pub fn waters(&self) -> &[crate::journal::water::Water] {
+        &self.waters
     }
     pub fn canvases(&self) -> &Vec<CanvasData> {
         &self.canvases
@@ -390,6 +404,8 @@ impl Page {
                     // Each tile is framed to its part of the page.
                     size: None,
                     crop: None,
+                    // The water lies where it is on the whole page.
+                    waters: self.waters.clone(),
                 };
                 for (i, canvas) in &seeded {
                     let mut part = canvas.clone();
@@ -419,6 +435,7 @@ impl Page {
     fn build_extra(builder: &mut TypeBuilder<Self>) {
         builder
             .with_fn("add", Self::add_canvas)
+            .with_fn("add", Self::add_water)
             .with_fn("new_page", Self::default)
             .with_fn("new_page", |ctx: NativeCallContext, options: Map| apply_props(&ctx, "new_page", Page::default(), options, &PAGE_PROPS))
             .with_get_set("name", Self::get_name, Self::set_name)
@@ -436,4 +453,60 @@ pub(super) fn register(engine: &mut Engine) {
     engine
         .build_type::<Entry>()
         .build_type::<Page>();
+    engine
+        .register_type_with_name::<crate::journal::water::Water>("WaterDamage")
+        .register_fn("new_water_damage", |region: super::Path| new_water_damage(region, Map::new()))
+        .register_fn("new_water_damage", new_water_damage);
+}
+
+const WATER_OPTIONS: [&str; 14] = ["seed", "edge", "rings", "ring_gap", "stain", "lift", "bleed", "halo", "runs", "run_length", "cockle", "tide", "wet_ink", "tolerance"];
+
+/// `new_water_damage(region[, options])`: water damage over a closed region.
+fn new_water_damage(region: super::Path, options: Map) -> Result<crate::journal::water::Water, Box<EvalAltResult>> {
+    use super::options::{check_keys, number};
+    const CALLER: &str = "new_water_damage";
+    check_keys(CALLER, &options, &WATER_OPTIONS)?;
+    let tolerance = number(CALLER, &options, "tolerance")?.unwrap_or(0.5);
+    if !(tolerance > 0.0) {
+        return Err(format!("{}: 'tolerance' must be positive, got {}", CALLER, tolerance).into());
+    }
+    let outlines: Vec<Vec<parry2d::math::Vec2>> = region.borrow().flattened(tolerance).into_iter()
+        .map(|(points, _)| points).filter(|p| p.len() >= 3).collect();
+    if outlines.is_empty() {
+        return Err(format!("{}: the region encloses nothing", CALLER).into());
+    }
+    let mut water = crate::journal::water::Water::new(outlines);
+    let at_least_zero = |key: &str, into: &mut f32| -> Result<(), Box<EvalAltResult>> {
+        if let Some(v) = number(CALLER, &options, key)? {
+            if !(v >= 0.0) { return Err(format!("{}: '{}' must be at least 0, got {}", CALLER, key, v).into()); }
+            *into = v;
+        }
+        Ok(())
+    };
+    at_least_zero("edge", &mut water.edge)?;
+    at_least_zero("ring_gap", &mut water.ring_gap)?;
+    at_least_zero("stain", &mut water.stain)?;
+    at_least_zero("lift", &mut water.lift)?;
+    at_least_zero("bleed", &mut water.bleed)?;
+    at_least_zero("halo", &mut water.halo)?;
+    at_least_zero("runs", &mut water.runs)?;
+    at_least_zero("run_length", &mut water.run_length)?;
+    at_least_zero("cockle", &mut water.cockle)?;
+    let whole = |key: &str| -> Result<Option<u32>, Box<EvalAltResult>> {
+        match number(CALLER, &options, key)? {
+            Some(v) if v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f32 => Ok(Some(v as u32)),
+            Some(v) => Err(format!("{}: '{}' must be a whole number of at least 0, got {}", CALLER, key, v).into()),
+            None => Ok(None),
+        }
+    };
+    if let Some(v) = whole("seed")? { water.seed = v; }
+    if let Some(v) = whole("rings")? { water.rings = v; }
+    for (key, into) in [("tide", &mut water.tide), ("wet_ink", &mut water.wet_ink)] {
+        if let Some(c) = options.get(key) {
+            let c = c.clone().into_string().map_err(|t| -> Box<EvalAltResult> { format!("{}: '{}' should be a colour, got {}", CALLER, key, t).into() })?;
+            let rgba = crate::journal::canvas::parse_color(&c).map_err(|e| -> Box<EvalAltResult> { format!("{}: {}", CALLER, e).into() })?;
+            *into = [rgba[0], rgba[1], rgba[2]];
+        }
+    }
+    Ok(water)
 }

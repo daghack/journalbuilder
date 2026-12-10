@@ -14,6 +14,7 @@ pub mod gpu_pixels;
 pub mod image_paint;
 pub mod symbol;
 pub mod parchment;
+pub mod water;
 pub mod paths;
 pub mod tube;
 pub mod path_ops;

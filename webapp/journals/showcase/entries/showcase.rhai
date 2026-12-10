@@ -121,7 +121,8 @@
 //             vigil_candles, set.lexicon, lexicon::, and steer on
 //             affine_law and cycle_law by a lexicon source; concordance,
 //             a logic grid, concordance::, its lock and
-//             concordance_clues; and hint slips, layout("hint_slips")
+//             concordance_clues; and hint slips, layout("hint_slips");
+//             and water damage, new_water_damage and page.add(water)
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -5088,6 +5089,28 @@ for page in layout("hint_slips", #{ width: W, height: H, rows: 5 }).typeset(#{
 }) {
 	book.add("appendix", page);
 }
+
+// Water damage: done to a page's pixels once its ink is drawn, so it shows
+// in Darkly renders (best on parchment) and not in SVG. A spill over the
+// text, the foot of the page flooded, and drops on a drawing.
+let wet_sheet = sheet("appendix");
+wet_sheet.add(subhead("water damage", TOP));
+wet_sheet.add(caption("new_water_damage(region, #{ seed, edge, rings, ring_gap, stain, lift, bleed, halo, runs, run_length,", TOP + 50));
+wet_sheet.add(caption("cockle, tide, wet_ink }), page.add(water): drawn on the page's pixels, so not in SVG", TOP + 84));
+let wet_text = #{ style: TEXT, type: new_type_style(PLAIN, 26), paragraph: #{ line_height: 1.5 } };
+wet_sheet.add(write_block(LOREM + LOREM + LOREM, vec2(LEFT, TOP + 170), RIGHT - LEFT, wet_text).canvas);
+let wet_disc = new_circle(vec2(840, 1180), 150);
+wet_sheet.add(wet_disc, LINE).add(wet_disc.hatch(9.0, #{ angle: 0.6 }), pen(INK)).add(new_star(vec2(840, 1180), 90, 36, 7), pen(RED));
+wet_sheet.add(write_block(LOREM.sub_string(0, 230), vec2(LEFT, 1080), 520, wet_text).canvas);
+wet_sheet.add(write("a spill: new_circle, seed: 3", LEFT, TOP + 130, 20));
+wet_sheet.add(write("drops: rings: 1 and 0, edge: 8", 700, 960, 20));
+wet_sheet.add(write("the foot flooded: new_rectangle, rings: 3, ring_gap: 55, runs: 0.8", LEFT, 1350, 20));
+wet_sheet.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
+book.add("appendix", new_page(#{ size: vec2(W, H) }).add(wet_sheet)
+	.add(new_water_damage(new_circle(vec2(560, 560), 230), #{ seed: 3 }))
+	.add(new_water_damage(new_circle(vec2(760, 1110), 60), #{ seed: 12, rings: 1, ring_gap: 16, edge: 8 }))
+	.add(new_water_damage(new_circle(vec2(930, 1260), 40), #{ seed: 14, rings: 0, edge: 6 }))
+	.add(new_water_damage(new_rectangle(vec2(W / 2, H - 40), W + 200, 640), #{ seed: 7, rings: 3, ring_gap: 55, edge: 22, runs: 0.8, run_length: 70 })));
 
 // ---- the title page and the contents, which go first ----
 

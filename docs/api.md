@@ -98,6 +98,48 @@ Adds a copy of the canvas, as it is now, to the page, and returns the page, so n
 |---|---|---|
 | `canvas` | The canvas to render on the page; later changes to it don't reach the page. | a canvas whose name, or index without one, no other canvas on the page has. |
 
+### `page.add(water)`
+
+Puts water damage on the page, over every canvas on it, and returns the page. Several can be added; each is done in turn. See new_water_damage.
+
+| argument | what it does | takes |
+|---|---|---|
+| `water` | The water damage. | a WaterDamage, from new_water_damage. |
+
+### `new_water_damage(region), new_water_damage(region, options)`
+
+Water damage where a page lay wet in a region, to add to a page (page.add(water)). It's worked on the page's pixels once Darkly has drawn its ink, so it shows in Darkly renders (each canvas's image, and pages on parchment, in PDFs and stitched) but not in SVG output (--svg). Within the region, its edge roughened into lobes and fibres by noise of its own, the ink lifts in patches, browns as iron gall does, softens and spreads into the paper in a hairy halo along its fibres, and runs downhill in streaks; the paper cockles, carrying the ink a little with it and, on parchment, catching the light. At the edge, what the water carried dried into a tide line, sharp outside and fading in, darker where there was ink nearby to carry, with fainter, broken lines inside it where the water dried back, and a faint mottled stain between. On parchment the stain darkens the paper; on a canvas's own image it's drawn into the bottom canvas, under the ink. Everything is measured in canvas units, so it looks the same at any --scale.
+
+| argument | what it does | takes |
+|---|---|---|
+| `region` | Where it was wet, in the page's canvas units. Its subpaths are taken as closed shapes; where they overlap, or one is traced twice, it's still inside (nonzero). | a path enclosing something, all its points finite. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise roughens the edge and places the patches, rings and runs. | a whole number of at least 0. |
+| `options.edge` | 14 | How far the edge wanders from the region's outline, in and out, in canvas units: 0 follows it (but for the paper's grain). | a number of at least 0. |
+| `options.rings` | 2 | How many fainter tide lines lie inside the rim, where the water dried back. | a whole number of at least 0. |
+| `options.ring_gap` | 30 | About how far apart the rim and the rings are, in canvas units. | a number of at least 0. |
+| `options.stain` | 1 | How dark the water's own mark is: rim, rings and the stain inside. | a number of at least 0. |
+| `options.lift` | 0.4 | How much of the ink lifts where it's soaked, at most (in patches), 0 to 1. | a number of at least 0. |
+| `options.bleed` | 1.6 | How far the ink spreads into the paper, in canvas units; its halo spreads four times as far. | a number of at least 0. |
+| `options.halo` | 0.6 | How strong the spread ink's halo is. | a number of at least 0. |
+| `options.runs` | 0.4 | How much ink runs downhill, in streaks, 0 for none. | a number of at least 0. |
+| `options.run_length` | 40 | About how far it runs, in canvas units. | a number of at least 0. |
+| `options.cockle` | 1 | How much the wet paper buckles: how far it moves the ink, and how much light it catches. 0 for flat. | a number of at least 0. |
+| `options.tide` | #997852 | The colour of what the water left; the paper is darkened toward it. | a CSS colour (its alpha is ignored). |
+| `options.wet_ink` | #543824 | The colour wet ink browns toward. | a CSS colour (its alpha is ignored). |
+| `options.tolerance` | 0.5 | How closely the region's curves are followed, in canvas units. | a positive number. |
+
+```rhai
+// A spill across the text, the foot of the page flooded, and a drop.
+let leaf = new_page(#{ name: "drowned", size: vec2(1200, 1600) }).add(text);
+leaf.add(new_water_damage(new_circle(vec2(700, 820), 300), #{ seed: 3 }));
+leaf.add(new_water_damage(new_rectangle(vec2(600, 1500), 1400, 700), #{ seed: 7, rings: 3, ring_gap: 55, edge: 22, runs: 0.8, run_length: 70 }));
+leaf.add(new_water_damage(new_circle(vec2(950, 1250), 55), #{ seed: 14, rings: 0, edge: 6 }));
+journal_entry.add(leaf);
+```
+
 ### `page.name = text`
 
 The page's name in output files.
@@ -4787,7 +4829,7 @@ Runs a journal's entries, each on its own, with the visual editor's edits (edits
 | `--page P,...` | every page | Renders only these pages of each entry built; other pages' existing output is kept. | page indices (from 0) or names, separated by commas, as --page 0,maze. |
 | `--scale S` | 1 | Scales output images, brushes included; Darkly work scales with output size, so 0.25 renders much faster. | a positive number. |
 | `--supersample K` | 3 | Renders Darkly output K times larger and filters it back down, smoothing thin, aliased strokes; memory grows with K squared. Stops short of K where a render would pass 8192 pixels across or down. | a number of at least 1; 1 turns it off. |
-| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. | a flag. |
+| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. Water damage (new_water_damage) isn't drawn in it. | a flag. |
 | `--answers` | off | Also writes each entry's answer key, answers.md, beside its renders: every chain it ran (lock.run), what each was given and shows, and each deduction lock's solution: its steps, its hints from the vaguest, and its effort. | a flag. |
 | `--strict-glyphs` | off | Fails an entry before rendering it if any of its characters had no glyph, rather than drawing it as X and warning. | a flag. |
 | `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on procedural parchment; light inks are drawn dark, and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |
