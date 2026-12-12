@@ -921,6 +921,11 @@ impl Canvas {
             None => (px(self.bounds.mins.x), px(self.bounds.mins.y)),
         }
     }
+    /// The whole page's region, if this is framed to it or to a tile of it,
+    /// or else what its strokes cover.
+    pub fn region(&self) -> bounding_volume::Aabb {
+        self.frame.map_or(self.bounds, |frame| frame.page)
+    }
     pub fn has_strokes(&self) -> bool {
         !self.strokes.is_empty()
     }

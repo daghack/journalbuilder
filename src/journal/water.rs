@@ -54,25 +54,25 @@ impl Water {
     }
 }
 
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+pub(super) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 /// The noise a patch is made from: layers by what they're for.
-struct Noise {
+pub(super) struct Noise {
     layers: Vec<Perlin>,
 }
 
 impl Noise {
-    fn new(seed: u32) -> Self {
+    pub(super) fn new(seed: u32) -> Self {
         Noise { layers: (0..16).map(|k| Perlin::new(seed.wrapping_mul(7919).wrapping_add(k * 104_729))).collect() }
     }
     fn at(&self, layer: usize, x: f32, y: f32) -> f32 {
         self.layers[layer].get([x as f64, y as f64]) as f32
     }
     /// Fractal noise of `octaves`, about -1 to 1, at `p / size`.
-    fn fbm(&self, layer: usize, p: Vec2, size: f32, octaves: u32) -> f32 {
+    pub(super) fn fbm(&self, layer: usize, p: Vec2, size: f32, octaves: u32) -> f32 {
         let (mut sum, mut amp, mut freq, mut norm) = (0.0, 1.0, 1.0 / size, 0.0);
         for o in 0..octaves {
             sum += amp * self.at(layer, p.x * freq + o as f32 * 17.3, p.y * freq - o as f32 * 9.1);
@@ -147,26 +147,27 @@ fn edt_1d(f: &[f64], out: &mut [f64]) {
 
 /// Distance, in pixels, from each pixel to the nearest pixel where `source`
 /// is true.
-fn distance(source: &[bool], w: usize, h: usize) -> Vec<f32> {
+pub(super) fn distance(source: &[bool], w: usize, h: usize) -> Vec<f32> {
     const FAR: f64 = 1e10;
-    let grid: Vec<f64> = source.iter().map(|&s| if s { 0.0 } else { FAR }).collect();
     // Columns (stored transposed), then rows.
     let mut cols = vec![0.0f64; w * h];
     cols.par_chunks_mut(h).enumerate().for_each(|(x, col)| {
-        let f: Vec<f64> = (0..h).map(|y| grid[y * w + x]).collect();
+        let f: Vec<f64> = (0..h).map(|y| if source[y * w + x] { 0.0 } else { FAR }).collect();
         edt_1d(&f, col);
     });
-    let mut rows = vec![0.0f64; w * h];
+    let mut rows = vec![0.0f32; w * h];
     rows.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         let f: Vec<f64> = (0..w).map(|x| cols[x * h + y]).collect();
-        edt_1d(&f, row);
+        let mut squared = vec![0.0f64; w];
+        edt_1d(&f, &mut squared);
+        for (v, d) in row.iter_mut().zip(squared) { *v = d.sqrt() as f32; }
     });
-    rows.into_iter().map(|d| d.sqrt() as f32).collect()
+    rows
 }
 
 /// Which pixels' centres are inside the outlines (nonzero winding, so an
 /// outline traced twice over is still inside).
-fn rasterize(outlines: &[Vec<Vec2>], x0: i64, y0: i64, w: usize, h: usize, scale: f32) -> Vec<bool> {
+pub(super) fn rasterize(outlines: &[Vec<Vec2>], x0: i64, y0: i64, w: usize, h: usize, scale: f32) -> Vec<bool> {
     let mut inside = vec![false; w * h];
     inside.par_chunks_mut(w).enumerate().for_each(|(row, cells)| {
         let y = ((y0 + row as i64) as f32 + 0.5) / scale;
@@ -301,8 +302,8 @@ fn premultiplied(ink: &Placed, m: &Maps) -> Vec<[f32; 4]> {
 }
 
 /// A bilinear sample of `grid` at pixel position (x, y).
-fn sample(grid: &[[f32; 4]], w: usize, h: usize, x: f32, y: f32) -> [f32; 4] {
-    let (x, y) = (x.clamp(0.0, w as f32 - 1.001), y.clamp(0.0, h as f32 - 1.001));
+pub(super) fn sample(grid: &[[f32; 4]], w: usize, h: usize, x: f32, y: f32) -> [f32; 4] {
+    let (x, y) = (x.clamp(0.0, (w as f32 - 1.001).max(0.0)), y.clamp(0.0, (h as f32 - 1.001).max(0.0)));
     let (ix, iy) = (x.floor() as usize, y.floor() as usize);
     let (fx, fy) = (x - ix as f32, y - iy as f32);
     let at = |cx: usize, cy: usize| grid[cy.min(h - 1) * w + cx.min(w - 1)];
@@ -337,7 +338,7 @@ fn box_rows(grid: &mut [[f32; 4]], w: usize, r: usize) {
 }
 
 /// `grid` blurred about `sigma` pixels (three boxes each way).
-fn blur(grid: &[[f32; 4]], w: usize, h: usize, sigma: f32) -> Vec<[f32; 4]> {
+pub(super) fn blur(grid: &[[f32; 4]], w: usize, h: usize, sigma: f32) -> Vec<[f32; 4]> {
     let r = ((((12.0 * sigma * sigma / 3.0) + 1.0).sqrt() - 1.0) / 2.0).round().max(0.0) as usize;
     let mut out = grid.to_vec();
     for _ in 0..3 { box_rows(&mut out, w, r); }
@@ -433,7 +434,7 @@ fn stain_colour(tide: [f32; 3], mark: f32) -> [f32; 4] {
 }
 
 /// `bottom` with `top` laid under it (premultiplied).
-fn under(top: [f32; 4], bottom: [f32; 4]) -> [f32; 4] {
+pub(super) fn under(top: [f32; 4], bottom: [f32; 4]) -> [f32; 4] {
     let k = 1.0 - top[3].clamp(0.0, 1.0);
     std::array::from_fn(|i| top[i] + bottom[i] * k)
 }
@@ -451,21 +452,6 @@ fn stain_paper(paper: &mut Placed, water: &Water, m: &Maps) {
                 // Multiplied toward the tide's colour, and a little toward its hue.
                 let to = v * (1.0 - s * (1.0 - water.tide[k] / 0.75).clamp(0.0, 1.0));
                 px[k] = (to.clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
-        }
-    });
-}
-
-/// The cockled paper catching the light, on the finished page in place.
-fn light(page: &mut Placed, m: &Maps) {
-    let width = page.image.width() as usize;
-    let at = page.at;
-    page.image.par_chunks_mut(width * 4).enumerate().for_each(|(row, pixels)| {
-        for (col, px) in pixels.chunks_mut(4).enumerate() {
-            let Some(i) = m.index(at.0 + col as i64, at.1 + row as i64) else { continue };
-            let l = m.light[i];
-            for v in px.iter_mut().take(3) {
-                *v = ((*v as f32 / 255.0 * l).clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
     });
@@ -501,11 +487,10 @@ impl Wetted {
             stain_paper(paper, water, m);
         }
     }
-    /// The cockled paper catching the light, on the finished page.
-    pub fn light(&self, page: &mut Placed) {
-        for (_, m) in &self.patches {
-            light(page, m);
-        }
+    /// How the cockled paper catches the light at a pixel of the page: 1
+    /// for flat.
+    pub fn light_at(&self, x: i64, y: i64) -> f32 {
+        self.patches.iter().filter_map(|(_, m)| m.index(x, y).map(|i| m.light[i])).product()
     }
 }
 

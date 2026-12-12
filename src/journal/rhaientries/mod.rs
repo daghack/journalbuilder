@@ -4,6 +4,7 @@ mod book;
 mod brushes;
 mod canvas;
 mod content;
+mod damage;
 mod edits;
 mod entry;
 mod functional;
@@ -263,6 +264,7 @@ impl JournalEngine {
         style::register(&mut engine);
         vec::register(&mut engine);
         entry::register(&mut engine);
+        damage::register(&mut engine);
 
         // palette(name): the journal's colour of that name, from its
         // journal.json.

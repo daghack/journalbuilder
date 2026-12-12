@@ -4,10 +4,11 @@
 
 use ::darkly::engine::DarklyEngine;
 use image::RgbaImage;
+use parry2d::bounding_volume::{Aabb, BoundingVolume};
 use rayon::prelude::*;
 
 use super::parchment::{self, Sheet};
-use super::water::{Water, Wetted};
+use super::damage::{self, Effect};
 use super::paths::trim_decimals;
 use super::canvas::{Frame, StrokeColor};
 use super::compose::{self, Placed};
@@ -61,29 +62,29 @@ pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render
     let mut progress = pages_progress(entry, "Rendering", only);
     // Each canvas comes back from the GPU, and is saved, while the next
     // one's strokes are drawn.
-    // With water on the page, where the canvas's pixels are, which of the
-    // page's canvases it is, and the water.
-    type Wet<'a> = Option<((i64, i64), usize, &'a [Water])>;
-    let mut previous: Option<(String, darkly::Rendered, Wet)> = None;
+    // With anything having happened to the page, where the canvas's pixels
+    // are, which of the page's canvases it is, what happened, and the page's
+    // region.
+    type Damaged<'a> = Option<((i64, i64), usize, &'a [Effect], Aabb)>;
+    let mut previous: Option<(String, darkly::Rendered, Damaged)> = None;
     let scale = render.scale;
-    let save = |(filename, rendered, wet): (String, darkly::Rendered, Wet)| -> Result<(), String> {
+    let save = |(filename, rendered, damaged): (String, darkly::Rendered, Damaged)| -> Result<(), String> {
         let mut image = darkly::block_on(rendered.image())?;
-        if let Some((at, n, waters)) = wet {
-            // Each canvas's ink is wetted; the water's own mark goes on the
-            // first, under the rest.
-            let mut ink = Placed { image, at };
-            Wetted::over(waters, scale, &ink).ink(&mut ink, n == 0);
-            image = ink.image;
+        if let Some((at, n, effects, region)) = damaged {
+            // It happens to each canvas's ink; what marks the paper goes on
+            // the first, under the rest.
+            image = damage::on_ink(effects, &Placed { image, at }, region, scale, n == 0);
         }
         image.save(&filename).map_err(|e| write_error(&filename, e))
     };
     for (i, page) in entry.selected_pages(only) {
+        let region = if page.effects().is_empty() { None } else { page.region() };
         for (n, (label, canvas)) in page.rendered_canvases().enumerate() {
             progress.start(&format!("{} {}", page.label(i), label));
             let filename = format!("{}/darkly_{}_{}.png", dir, page.label(i), label);
             let rendered = darkly::block_on(darkly::render_started(&canvas, engine, render.scale, render.supersample, &mut |_| {}))?;
-            let wet = (!page.waters().is_empty()).then(|| (canvas.render_origin(render.scale), n, page.waters()));
-            if let Some(before) = previous.replace((filename, rendered, wet)) {
+            let damaged = region.map(|region| (canvas.render_origin(render.scale), n, page.effects(), region));
+            if let Some(before) = previous.replace((filename, rendered, damaged)) {
                 save(before)?;
             }
         }
@@ -295,7 +296,9 @@ pub struct StartedPage {
     label: String,
     scale: f32,
     parchment: bool,
-    waters: Vec<crate::journal::water::Water>,
+    effects: Vec<Effect>,
+    /// The whole page's region, which a tile is part of.
+    region: Aabb,
 }
 
 /// `page_image_async` up to its strokes being drawn: the rest comes back
@@ -305,6 +308,7 @@ pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, r
     let scale = render.scale;
     let mut started = Vec::new();
     let mut frame = None;
+    let mut region = Aabb::new_invalid();
     let canvases: Vec<_> = page.rendered_canvases().collect();
     let count = canvases.len();
     for (n, (_, mut canvas)) in canvases.into_iter().enumerate() {
@@ -312,26 +316,27 @@ pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, r
             canvas.recolor(StrokeColor::as_ink_on_paper);
         }
         frame = frame.or(canvas.frame().copied());
+        region.merge(&canvas.region());
         let mut canvas_progress = |done: f32| progress((n as f32 + done) / count as f32);
         let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
-    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment, waters: page.waters().to_vec() })
+    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment, effects: page.effects().to_vec(), region })
 }
 
 impl StartedPage {
     /// The page's image, once its canvases are back, `None` if nothing is
     /// drawn. Fails if the GPU does.
     pub async fn image(self, engine: &mut DarklyEngine) -> Result<Option<RgbaImage>, String> {
-        let StartedPage { canvases, frame, label, scale, parchment, waters } = self;
+        let StartedPage { canvases, frame, label, scale, parchment, effects, region } = self;
         let mut layers = Vec::new();
         for (at, rendered) in canvases {
             layers.push(Placed { at, image: rendered.image().await? });
         }
-        let Some(mut ink) = compose::flatten(layers) else { return Ok(None) };
+        let Some(ink) = compose::flatten(layers) else { return Ok(None) };
         if !parchment {
-            if !waters.is_empty() {
-                Wetted::over(&waters, scale, &ink).ink(&mut ink, true);
+            if !effects.is_empty() {
+                return Ok(Some(damage::on_ink(&effects, &ink, region, scale, true)));
             }
             return Ok(Some(ink.image));
         }
@@ -350,16 +355,8 @@ impl StartedPage {
             }
         };
         let sheet = Sheet { corner, size, scale, seed: stable_hash(&label) };
-        if !waters.is_empty() {
-            let extent = (corner.0, corner.1, corner.0 + size.0 as i64, corner.1 + size.1 as i64);
-            let wet = Wetted::new(&waters, scale, extent);
-            wet.ink(&mut ink, false);
-            parchment::soak(&mut ink, &sheet);
-            let mut paper = Placed { image: parchment::paint(&sheet), at: corner };
-            wet.paper(&mut paper);
-            compose::draw(&mut paper, &ink, compose::ink_on_paper);
-            wet.light(&mut paper);
-            return Ok(Some(paper.image));
+        if !effects.is_empty() {
+            return Ok(Some(damage::on_parchment(&effects, &ink, &sheet, region)));
         }
         if std::env::var_os("JOURNAL_CPU_PIXELS").is_none()
             && let Some(page) = crate::journal::gpu_pixels::on_parchment(engine, &ink, &sheet).await? {

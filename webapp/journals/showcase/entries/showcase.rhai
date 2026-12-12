@@ -122,7 +122,9 @@
 //             affine_law and cycle_law by a lexicon source; concordance,
 //             a logic grid, concordance::, its lock and
 //             concordance_clues; and hint slips, layout("hint_slips");
-//             and water damage, new_water_damage and page.add(water)
+//             water damage, new_water_damage and page.add(effect); and
+//             what else can happen to a page: new_fire_damage, new_fold,
+//             new_crumple, new_tear and new_sun_fading
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -5111,6 +5113,76 @@ book.add("appendix", new_page(#{ size: vec2(W, H) }).add(wet_sheet)
 	.add(new_water_damage(new_circle(vec2(760, 1110), 60), #{ seed: 12, rings: 1, ring_gap: 16, edge: 8 }))
 	.add(new_water_damage(new_circle(vec2(930, 1260), 40), #{ seed: 14, rings: 0, edge: 6 }))
 	.add(new_water_damage(new_rectangle(vec2(W / 2, H - 40), W + 200, 640), #{ seed: 7, rings: 3, ring_gap: 55, edge: 22, runs: 0.8, run_length: 70 })));
+
+// What else can happen to a page, worked on its pixels as water is, a page
+// each: fire, folds, crumpling, tears and the sun. The same text and
+// drawing are on each.
+let damaged = |title, calls, labels, effects| {
+	let art = sheet("appendix");
+	art.add(subhead(title, TOP));
+	for (line, k) in calls { art.add(caption(line, TOP + 50 + k * 34)); }
+	let hand = #{ style: TEXT, type: new_type_style(PLAIN, 26), paragraph: #{ line_height: 1.5 } };
+	art.add(write_block(LOREM + LOREM + LOREM, vec2(LEFT, TOP + 190), RIGHT - LEFT, hand).canvas);
+	art.add(write_block(LOREM.sub_string(0, 230), vec2(LEFT, 1080), 520, hand).canvas);
+	let disc = new_circle(vec2(860, 1130), 150);
+	art.add(disc, LINE).add(disc.hatch(9.0, #{ angle: 0.6 }), pen(INK)).add(new_star(vec2(860, 1130), 90, 36, 7), pen(RED));
+	for label in labels { art.add(write(label[0], label[1], label[2], 20)); }
+	art.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
+	let page = new_page(#{ size: vec2(W, H) }).add(art);
+	for effect in effects { page.add(effect); }
+	book.add("appendix", page);
+};
+
+// Fire: a corner burnt off, and a hole burnt through the text.
+damaged.call("fire", [
+	"new_fire_damage(region, #{ seed, edge, char, brown, pinholes, soot, curl }), page.add(effect):",
+	"what's burnt away is transparent",
+], [
+	["a hole: new_circle, edge: 18, brown: 26, soot: 0.8", LEFT, 1030],
+	["a corner: a circle off the page, seed: 4", LEFT, 1400],
+], [
+	new_fire_damage(new_circle(vec2(420, 690), 60), #{ seed: 9, edge: 18, brown: 26, soot: 0.8 }),
+	new_fire_damage(new_circle(vec2(W + 20, H + 20), 400), #{ seed: 4 }),
+]);
+
+// Folds: in three and across, all in one path so they wear through where
+// they cross; and one more, the other way.
+let creases = new_line(vec2(0, 530), vec2(W, 538)).append(new_line(vec2(0, 1072), vec2(W, 1064))).append(new_line(vec2(604, 0), vec2(597, H)));
+damaged.call("folds", [
+	"new_fold(lines, #{ seed, valley, depth, reach, wear, grime }): flaked and dirty along each crease,",
+	"each side catching the light; folds of one path wear through where they cross",
+], [
+	["three lines in one path, wear: 1.2, grime: 0.9", LEFT, 1030],
+	["a corner turned down: valley: false, reach: 60", LEFT, 1400],
+], [
+	new_fold(creases, #{ seed: 5, wear: 1.2, grime: 0.9 }),
+	new_fold(new_line(vec2(W, 1330), vec2(930, H)), #{ seed: 8, valley: false, reach: 60 }),
+]);
+
+damaged.call("crumpled", [
+	"new_crumple(#{ seed, depth, size, wear, grime }): the whole page balled up and flattened out",
+], [["new_crumple(#{ seed: 2 })", LEFT, 1030]], [new_crumple(#{ seed: 2 })]);
+
+// Tears: closed subpaths go, open ones rip from their start.
+damaged.call("tears", [
+	"new_tear(path, #{ seed, edge, peel, gap, lift }): a closed subpath is torn away, an open one is",
+	"ripped along from its start",
+], [
+	["a rip, gap: 12", LEFT, 1030],
+	["a corner: a closed polyline off the page, seed: 3", LEFT, 1400],
+], [
+	new_tear(new_polyline([vec2(W + 60, 1290), vec2(1090, 1330), vec2(1010, 1450), vec2(880, 1500), vec2(820, H + 60), vec2(W + 60, H + 60)], #{ closed: true }), #{ seed: 3 }),
+	new_tear(new_polyline([vec2(-10, 800), vec2(130, 770), vec2(260, 812), vec2(400, 790), vec2(470, 830)]), #{ seed: 6, gap: 12 }),
+]);
+
+// The sun: a key and a card left lying on the page.
+let key = new_circle(vec2(0, 0), 78).union(new_rectangle(vec2(210, 0), 300, 26)).union(new_rectangle(vec2(318, 34), 24, 60)).union(new_rectangle(vec2(350, 28), 20, 46))
+	.subtract(new_circle(vec2(-4, 0), 46)).rotated(vec2(0, 0), 0.5).translated(vec2(560, 560));
+let card = new_rectangle(vec2(330, 1190), 330, 210).rotated(vec2(330, 1190), -0.13);
+damaged.call("sun fading", [
+	"new_sun_fading(#{ seed, covered, fade, bleach, angle, drift, dust }): the whole page fades, but where",
+	"something lay on it",
+], [["covered: a key and a card, in one path", LEFT, 1030]], [new_sun_fading(#{ covered: key.append(card), seed: 2 })]);
 
 // ---- the title page and the contents, which go first ----
 
