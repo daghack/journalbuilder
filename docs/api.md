@@ -98,17 +98,17 @@ Adds a copy of the canvas, as it is now, to the page, and returns the page, so n
 |---|---|---|
 | `canvas` | The canvas to render on the page; later changes to it don't reach the page. | a canvas whose name, or index without one, no other canvas on the page has. |
 
-### `page.add(water)`
+### `page.add(effect)`
 
-Puts water damage on the page, over every canvas on it, and returns the page. Several can be added; each is done in turn. See new_water_damage.
+Something happens to the page, over every canvas on it, once they're drawn; returns the page. Effects happen in the order they're added, each to the page as the last left it (a page folded, then torn, is torn across its folds), and several of a kind can be added. They're worked on the page's pixels once Darkly has drawn its ink, so they show in Darkly renders (each canvas's image, and pages on parchment, in PDFs and stitched) but not in SVG output (--svg). On parchment they mark the ink and the paper, and change how the paper catches the light; what's burnt, torn or worn away is transparent, in PNGs and PDFs. On a canvas's own image there's no paper: its ink changes, and what would mark the paper is drawn into the bottom canvas, under the ink. Everything is measured in canvas units, so it looks the same at any --scale, and a split page's tiles each have their part of what happened to the whole.
 
 | argument | what it does | takes |
 |---|---|---|
-| `water` | The water damage. | a WaterDamage, from new_water_damage. |
+| `effect` | What happens to it. | a PageEffect, from new_water_damage, new_fire_damage, new_fold, new_crumple, new_tear or new_sun_fading. |
 
 ### `new_water_damage(region), new_water_damage(region, options)`
 
-Water damage where a page lay wet in a region, to add to a page (page.add(water)). It's worked on the page's pixels once Darkly has drawn its ink, so it shows in Darkly renders (each canvas's image, and pages on parchment, in PDFs and stitched) but not in SVG output (--svg). Within the region, its edge roughened into lobes and fibres by noise of its own, the ink lifts in patches, browns as iron gall does, softens and spreads into the paper in a hairy halo along its fibres, and runs downhill in streaks; the paper cockles, carrying the ink a little with it and, on parchment, catching the light. At the edge, what the water carried dried into a tide line, sharp outside and fading in, darker where there was ink nearby to carry, with fainter, broken lines inside it where the water dried back, and a faint mottled stain between. On parchment the stain darkens the paper; on a canvas's own image it's drawn into the bottom canvas, under the ink. Everything is measured in canvas units, so it looks the same at any --scale.
+Water damage where a page lay wet in a region, to add to a page (page.add(effect)), where it shows. Within the region, its edge roughened into lobes and fibres by noise of its own, the ink lifts in patches, browns as iron gall does, softens and spreads into the paper in a hairy halo along its fibres, and runs downhill in streaks; the paper cockles, carrying the ink a little with it and, on parchment, catching the light. At the edge, what the water carried dried into a tide line, sharp outside and fading in, darker where there was ink nearby to carry, with fainter, broken lines inside it where the water dried back, and a faint mottled stain between.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -138,6 +138,121 @@ leaf.add(new_water_damage(new_circle(vec2(700, 820), 300), #{ seed: 3 }));
 leaf.add(new_water_damage(new_rectangle(vec2(600, 1500), 1400, 700), #{ seed: 7, rings: 3, ring_gap: 55, edge: 22, runs: 0.8, run_length: 70 }));
 leaf.add(new_water_damage(new_circle(vec2(950, 1250), 55), #{ seed: 14, rings: 0, edge: 6 }));
 journal_entry.add(leaf);
+```
+
+### `new_fire_damage(region), new_fire_damage(region, options)`
+
+A region of a page burnt away, to add to the page (page.add(effect)), where it shows. The fire eats past the region's outline in round bites of its own, and there's nothing left inside. Its edge is black, uneven and crumbling, gone to grey ash here and there, and curls, catching the light; beyond it the paper is toasted brown, then scorched, fainter for a long way, and its ink goes to rust and thins. Sparks burn small holes near it, and smoke stains the page above it.
+
+| argument | what it does | takes |
+|---|---|---|
+| `region` | What burnt, in the page's canvas units; it can run off the page, to burn an edge or a corner. Its subpaths are taken as closed shapes (nonzero, as new_water_damage's). | a path enclosing something, all its points finite. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise eats the edge and places the sparks, ash and scorching. | a whole number of at least 0. |
+| `options.edge` | 26 | How deep the bites the fire takes past the outline are, and how far short of it it stops between them, in canvas units: 0 follows it. | a number of at least 0. |
+| `options.char` | 9 | About how wide the black edge is, in canvas units. | a number of at least 0. |
+| `options.brown` | 38 | About how far the toasted brown reaches past it, in canvas units; the faint scorch goes several times as far. | a number of at least 0. |
+| `options.pinholes` | 1 | How many sparks burnt through near it: 0 for none, 2 for twice as many. | a number of at least 0. |
+| `options.soot` | 0.5 | How dark the smoke above it is, 0 for none. | a number of at least 0. |
+| `options.curl` | 1 | How much the edge curls and catches the light, 0 for flat. | a number of at least 0. |
+| `options.tolerance` | 0.5 | How closely the region's curves are followed, in canvas units. | a positive number. |
+
+```rhai
+// A corner burnt off, and a hole burnt through the text.
+let leaf = new_page(#{ name: "burnt", size: vec2(1200, 1600) }).add(text);
+leaf.add(new_fire_damage(new_circle(vec2(1200, 1600), 380), #{ seed: 4 }));
+leaf.add(new_fire_damage(new_circle(vec2(330, 620), 60), #{ seed: 9, edge: 18, brown: 26, soot: 0.8 }));
+journal_entry.add(leaf);
+```
+
+### `new_fold(lines), new_fold(lines, options)`
+
+A page folded along lines and opened out again, to add to the page (page.add(effect)), where it shows. Beside each fold the paper still stands a little from flat, so either side catches the light its own way. Along the crease the surface is rubbed off in flakes, the ink with it, leaving pale fibre, and dirt has worked in beside it. Where folds of the same path cross, paper worn enough has gone right through.
+
+| argument | what it does | takes |
+|---|---|---|
+| `lines` | Where it's folded, in the page's canvas units: along each subpath, from its start to its end, so a fold across the whole page runs from edge to edge. Put folds that cross in one path (path.append) for them to wear through where they do. | a path with a line in it, all its points finite. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise wanders the crease off true and places its wear and dirt. | a whole number of at least 0. |
+| `options.valley` | true | Folded toward the reader, the crease at the bottom of a valley; false for away, the crease a ridge. Which side is light and which dark changes with it. | a boolean. |
+| `options.depth` | 1 | How far from flat the paper still stands: how strongly the light changes across it. 0 for pressed flat. | a number of at least 0. |
+| `options.reach` | 150 | How far from the crease the paper bends back to flat, in canvas units. | a positive number. |
+| `options.wear` | 0.6 | How much of the surface is rubbed off along it, 0 for none. From about 0.5, crossing folds wear through. | a number of at least 0. |
+| `options.grime` | 0.6 | How much dirt has worked in, 0 for none. | a number of at least 0. |
+| `options.tolerance` | 0.5 | How closely the lines' curves are followed, in canvas units. | a positive number. |
+
+```rhai
+// A letter folded in three and then across, and carried a long time.
+let folds = new_line(vec2(0, 530), vec2(1200, 538))
+	.append(new_line(vec2(0, 1072), vec2(1200, 1064)))
+	.append(new_line(vec2(604, 0), vec2(597, 1600)));
+journal_entry.add(new_page(#{ name: "letter", size: vec2(1200, 1600) }).add(text)
+	.add(new_fold(folds, #{ seed: 5, wear: 1.3, grime: 1 })));
+```
+
+### `new_crumple(), new_crumple(options)`
+
+The whole page balled up and flattened out again, to add to the page (page.add(effect)), where it shows. It's folded over and over at random and opened out, so each crease turns a corner where it meets an earlier one, up on one side and down on the other: ridges, worn pale, and valleys, dirty, with the facets between catching the light.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Where it creases. | a whole number of at least 0. |
+| `options.depth` | 1 | How far from flat it still is: how strongly the facets' light differs. | a number of at least 0. |
+| `options.size` | 260 | About how big the big facets are, in canvas units; smaller ones lie among them. | a positive number. |
+| `options.wear` | 0.6 | How much ink is rubbed off along the ridges, 0 for none. | a number of at least 0. |
+| `options.grime` | 0.6 | How much dirt is in the valleys, 0 for none. | a number of at least 0. |
+
+```rhai
+journal_entry.add(new_page(#{ name: "thrown_away", size: vec2(1200, 1600) }).add(text).add(new_crumple(#{ seed: 2 })));
+```
+
+### `new_tear(path), new_tear(path, options)`
+
+Paper torn, to add to the page (page.add(effect)), where it shows: a piece torn away inside each closed subpath, and a rip along each open one, widest at its start and closing to nothing at its end. The torn edge is ragged, the paper's surface peeled back from it unevenly to show the pale, matted fibre inside, its ink gone, and lifts a little, catching the light.
+
+| argument | what it does | takes |
+|---|---|---|
+| `path` | What's torn, in the page's canvas units. A closed subpath can run off the page, to tear off an edge or a corner; start an open one off the page for a rip in from its edge. | a path, all its points finite. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise roughens the edge and peels the surface. | a whole number of at least 0. |
+| `options.edge` | 7 | How far the torn edge wanders from the path, in canvas units. | a number of at least 0. |
+| `options.peel` | 9 | About how wide the bare strip along the edge is at its widest, in canvas units; 0 for a clean tear. | a number of at least 0. |
+| `options.gap` | 9 | How far open a rip is at its start, in canvas units. | a number of at least 0. |
+| `options.lift` | 1 | How much the edge lifts and catches the light, 0 for flat. | a number of at least 0. |
+| `options.tolerance` | 0.5 | How closely the path's curves are followed, in canvas units. | a positive number. |
+
+```rhai
+// A corner torn off, and a rip in from the left edge.
+let corner = new_polyline([vec2(820, -60), vec2(880, 90), vec2(1010, 190), vec2(1090, 330), vec2(1260, 400), vec2(1260, -60)], #{ closed: true });
+let rip = new_polyline([vec2(-10, 800), vec2(130, 770), vec2(260, 812), vec2(400, 790), vec2(470, 830)]);
+journal_entry.add(new_page(#{ name: "torn", size: vec2(1200, 1600) }).add(text).add(new_tear(corner.append(rip), #{ seed: 3 })));
+```
+
+### `new_sun_fading(), new_sun_fading(options)`
+
+The whole page left in the sun, to add to the page (page.add(effect)), where it shows. Its ink fades to a thin brown, the faintest first, and the paper bleaches toward bone, a little more on the side the light came from. Where something lay on it, the ink and the paper's colour are kept, leaving its silhouette, its edges softened as the shadows moved through the day, with dust along them.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise makes the fading uneven and places the dust. | a whole number of at least 0. |
+| `options.covered` | none | What lay on the page, in its canvas units. Its subpaths are taken as closed shapes (nonzero, as new_water_damage's). | a path enclosing something, or () for nothing. |
+| `options.fade` | 0.65 | How much of the ink goes, 0 for none to 1 for nearly all. | a number of at least 0. |
+| `options.bleach` | 0.6 | How far the paper bleaches, 0 to 1. | a number of at least 0. |
+| `options.angle` | -0.9 | Which way the light came from, in radians clockwise from the right: -0.9 is the top right. | a number, in radians. |
+| `options.drift` | 7 | How far the shadows moved, in canvas units: how soft the silhouette's edges are. | a number of at least 0. |
+| `options.dust` | 0.6 | How much dust gathered along the edges, 0 for none. | a number of at least 0. |
+| `options.tolerance` | 0.5 | How closely the covering shapes' curves are followed, in canvas units. | a positive number. |
+
+```rhai
+// A card left lying on a page in a window.
+let card = new_rectangle(vec2(330, 1270), 330, 220).rotated(vec2(330, 1270), -0.13);
+journal_entry.add(new_page(#{ name: "window", size: vec2(1200, 1600) }).add(text).add(new_sun_fading(#{ covered: card, seed: 2 })));
 ```
 
 ### `page.name = text`
@@ -4829,7 +4944,7 @@ Runs a journal's entries, each on its own, with the visual editor's edits (edits
 | `--page P,...` | every page | Renders only these pages of each entry built; other pages' existing output is kept. | page indices (from 0) or names, separated by commas, as --page 0,maze. |
 | `--scale S` | 1 | Scales output images, brushes included; Darkly work scales with output size, so 0.25 renders much faster. | a positive number. |
 | `--supersample K` | 3 | Renders Darkly output K times larger and filters it back down, smoothing thin, aliased strokes; memory grows with K squared. Stops short of K where a render would pass 8192 pixels across or down. | a number of at least 1; 1 turns it off. |
-| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. Water damage (new_water_damage) isn't drawn in it. | a flag. |
+| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. What's happened to a page (page.add(effect): water, fire, folds, tears, the sun) isn't drawn in it. | a flag. |
 | `--answers` | off | Also writes each entry's answer key, answers.md, beside its renders: every chain it ran (lock.run), what each was given and shows, and each deduction lock's solution: its steps, its hints from the vaguest, and its effort. | a flag. |
 | `--strict-glyphs` | off | Fails an entry before rendering it if any of its characters had no glyph, rather than drawing it as X and warning. | a flag. |
 | `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on procedural parchment; light inks are drawn dark, and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |
