@@ -1,6 +1,11 @@
 name: Starfield
 description: Points of light pinned to the page, which the stroke uncovers, more of them and brighter the harder it's pressed; strokes over the same place show the same points. Stars in a light ink, stipple in a dark one.
 tags: ["svg:dotted"]
+defaults:
+  brush_size: 16.0
+  max_pressure: 0.45
+  min_pressure: 0.45
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

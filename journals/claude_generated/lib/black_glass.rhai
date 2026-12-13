@@ -52,7 +52,7 @@ fn hexagon(c, r, turn) { shapes::closed(hexagon_points(c, r, turn)) }
 // Hers: the cursive, in blue-black, a steady small pen.
 fn her_hand(size) {
 	#{
-		style: new_style(new_brush_style(ink(), "Rough Ink", size * 0.032, #{
+		style: new_style(new_brush_style(ink(), "Rough Ink", #{ brush_size: size * 0.032,
 			min_pressure: 0.4, max_pressure: 0.74, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.04, ink_load: 0.28, redip_every: 70,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.025, glyph_position_jitter: [size * 0.015, size * 0.025], glyph_scale_jitter: 0.03, baseline_wander: size * 0.08 })),
 		type: new_type_style(glyphset("ayan"), size, #{ glyph_tracking: 0.0 }),
@@ -62,7 +62,7 @@ fn her_hand(size) {
 // The other hand: the same cursive, looser and wetter, in lake-water teal.
 fn ghost_hand(size) {
 	#{
-		style: new_style(new_brush_style(ghost_ink(), "Ink Pen", size * 0.05, #{
+		style: new_style(new_brush_style(ghost_ink(), "Ink Pen", #{ brush_size: size * 0.05,
 			min_pressure: 0.3, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.35, color_jitter: 0.08,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [size * 0.03, size * 0.04], glyph_scale_jitter: 0.06, baseline_wander: size * 0.14 })),
 		type: new_type_style(glyphset("ayan"), size, #{ glyph_tracking: 0.04 }),
@@ -75,7 +75,7 @@ fn label_hand_in(size, colour) { leaves::figures_hand(size, colour) }
 // A child's: plain capitals, big and wandering, in faded pencil-brown.
 fn child_hand(size) {
 	#{
-		style: new_style(new_brush_style("#4a4038", "Rough Ink", size * 0.045, #{ min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant", color_jitter: 0.06 }),
+		style: new_style(new_brush_style("#4a4038", "Rough Ink", #{ brush_size: size * 0.045, min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant", color_jitter: 0.06 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.09, glyph_position_jitter: [size * 0.05, size * 0.08], glyph_scale_jitter: 0.12, baseline_wander: size * 0.2 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.12 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.35, line_start_jitter: size * 0.3 }),
@@ -85,7 +85,7 @@ fn child_hand(size) {
 fn aurel_hand(size) {
 	let set = glyphset("ayan", #{ skew: 0.22 });
 	#{
-		style: new_style(new_brush_style("#2a1d16", "Iron Gall Quill", size * 0.072, #{
+		style: new_style(new_brush_style("#2a1d16", "Iron Gall Quill", #{ brush_size: size * 0.072,
 			min_pressure: 0.5, max_pressure: 0.92, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.05, ink_load: 0.25, redip_every: 90,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.02, glyph_position_jitter: [size * 0.02, size * 0.03], glyph_scale_jitter: 0.04, baseline_wander: size * 0.1 })),
 		type: new_type_style(set, size, #{ glyph_tracking: 0.02 }),
@@ -211,8 +211,8 @@ fn flake(ch, c, r, turn) {
 fn flake_ink(f, colour, w) {
 	let c = new_canvas();
 	let lines = new_path().append(f.segs.map(|s| new_line(s[0], s[1])));
-	c.add(lines, new_style(new_brush_style(colour, "Ink Pen", w, #{ min_pressure: 0.55, max_pressure: 0.8, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, w * 0.6)));
-	for p in f.plates { c.add(shapes::closed(p), new_style(new_brush_style(colour, "Ink Pen", w, #{ min_pressure: 0.6, max_pressure: 0.8, pressure_profile: "constant" }), inks::hand(1, 0.0, 0.0))); c.add(inks::solid(shapes::closed(p), 1.2), inks::fill(colour, 1.2)); }
+	c.add(lines, new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: w, min_pressure: 0.55, max_pressure: 0.8, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, w * 0.6)));
+	for p in f.plates { c.add(shapes::closed(p), new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: w, min_pressure: 0.6, max_pressure: 0.8, pressure_profile: "constant" }), inks::hand(1, 0.0, 0.0))); c.add(inks::solid(shapes::closed(p), 1.2), inks::fill(colour, 1.2)); }
 	c
 }
 
@@ -276,9 +276,8 @@ fn braille_column(word, base, pitch, gap, seed) {
 fn black_ice(region, holes, colour, o) {
 	let c = new_canvas();
 	let gap = o.gap ?? 2.3;
-	let lines = region.hatch(gap, #{ angle: [o.angle ?? 0.0], roughness: gap * 0.12 });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
-	c.add(lines, new_style(new_brush_style(colour, "Rough Ink", gap / (o.weight ?? 2.0), #{ min_pressure: 0.78, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
+	let lines = region.hatch(gap, #{ angle: [o.angle ?? 0.0], roughness: gap * 0.12, holes: holes });
+	c.add(lines, new_style(new_brush_style(colour, "Rough Ink", #{ brush_size: gap / (o.weight ?? 2.0), min_pressure: 0.78, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
 	c
 }
 
@@ -433,14 +432,13 @@ fn dark_about(region, holes, centre, squash, radii, widths, colour, gap) { let c
 // The same in lines at `angle` (PI() / 2.0 for upright grain).
 fn dark_about(region, holes, centre, squash, radii, widths, colour, gap, angle) {
 	let c = new_canvas();
-	let base = region.hatch(gap, #{ angle: [angle], roughness: gap * 0.12 });
-	if !holes.is_empty { base.erase_inside(holes, #{ fill_rule: "nonzero" }); }
+	let base = region.hatch(gap, #{ angle: [angle], roughness: gap * 0.12, holes: holes });
 	for k in 0..=radii.len() {
 		let lines = base.copy();
 		if k < radii.len() { lines.erase_outside(shapes::closed(shapes::ellipse_points(centre, radii[k], radii[k] * squash, 72)), #{ fill_rule: "nonzero" }); }
 		if k > 0 { lines.erase_inside(shapes::closed(shapes::ellipse_points(centre, radii[k - 1], radii[k - 1] * squash, 72)), #{ fill_rule: "nonzero" }); }
 		if lines.is_empty { continue; }
-		c.add(lines, new_style(new_brush_style(colour, "Rough Ink", widths[k], #{ min_pressure: 0.78, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
+		c.add(lines, new_style(new_brush_style(colour, "Rough Ink", #{ brush_size: widths[k], min_pressure: 0.78, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
 	}
 	c
 }

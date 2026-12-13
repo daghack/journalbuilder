@@ -203,7 +203,7 @@ fn symbols(o) {
 // symbol is the whole number, glyph the glyph it stands for, placed.
 fn draw(o, symbol, glyph) {
 \tlet r = glyph.scale / 2.0;
-\tlet pen = new_style(new_brush_style(o.ink, "Ink Pen", 1.6), new_handwriting_style());
+\tlet pen = new_style(new_brush_style(o.ink, "Ink Pen", #{ brush_size: 1.6 }), new_handwriting_style());
 \tlet c = new_canvas();
 \tif symbol == 0 { c.add(new_circle(glyph.position, r), pen); }
 \telse if symbol == 1 { c.add(new_line(glyph.position - vec2(r, r), glyph.position + vec2(r, r)), pen).add(new_line(glyph.position - vec2(r, -r), glyph.position + vec2(r, -r)), pen); }

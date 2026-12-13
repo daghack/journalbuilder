@@ -1,5 +1,10 @@
 name: Smudge
 description: "A fingertip dragged through the pigment already on the canvas. Pulls it along the stroke and leaves nothing of its own."
+defaults:
+  brush_size: 20.0
+  max_pressure: 0.9
+  min_pressure: 0.6
+  pressure_profile: taper
 nodes:
   pen_input:
     type: pen_input

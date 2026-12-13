@@ -10,7 +10,7 @@
 let size = 80.0;
 let hand = #{
 	type: new_type_style(glyphset("lang"), size),
-	style: new_style(new_brush_style("rgba(25, 20, 15, 0.92)", "Calligraphy", 2.3, #{ min_pressure: 0.52, max_pressure: 0.91, pressure_profile: "constant" }), new_handwriting_style()),
+	style: new_style(new_brush_style("rgba(25, 20, 15, 0.92)", "Calligraphy", #{ brush_size: 2.3, min_pressure: 0.52, max_pressure: 0.91, pressure_profile: "constant" }), new_handwriting_style()),
 };
 let leading = size * 0.4 * 2.4;   // the book's baselines are 2.4 x-heights apart
 

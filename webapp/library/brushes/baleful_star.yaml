@@ -1,5 +1,10 @@
 name: Baleful Star
 description: Stars that mean harm, eight needles each, four long and four short, washed in a sheen that slides through an oil-slick's colours from heart to tip and differs star to star, with a thin glare about them.
+defaults:
+  brush_size: 20.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

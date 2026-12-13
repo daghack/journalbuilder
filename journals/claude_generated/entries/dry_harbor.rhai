@@ -29,7 +29,6 @@ import "lib/chance" as chance;
 import "lib/dry_harbor" as book;
 import "lib/dry_harbor_art" as pics;
 import "lib/dry_harbor_story" as story;
-import "lib/labyrinth" as maze;
 
 // A leaf for the k-th day of the book (from 1): the head filled in from the
 // day's tide, `heading` lettered at its top, and the day's line at its
@@ -229,8 +228,8 @@ let cloth_ink = "#1d3334";
 let whole = new_rectangle(vec2(600, 800), 1200, 1600);
 cover.add(book::solid(whole, cloth_ink, 5.0));
 cover.add(whole.hatch(4.0, #{ angle: [0.0, PI() / 2.0], roughness: 1.5 }), book::hair("#2b4748", 0.7));
-let gilt = new_style(new_brush_style(book::paint("gilt"), "Rough Ink", 3.0, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", pressure_wander: 0.2 }), book::hand(1, 0.0, 0.6));
-let gilt_fine = new_style(new_brush_style(book::paint("gilt"), "Ink Pen", 1.8, #{ min_pressure: 0.6, max_pressure: 0.8, pressure_profile: "constant" }), book::hand(1, 0.0, 0.3));
+let gilt = new_style(new_brush_style(book::paint("gilt"), "Rough Ink", #{ brush_size: 3.0, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", pressure_wander: 0.2 }), book::hand(1, 0.0, 0.6));
+let gilt_fine = new_style(new_brush_style(book::paint("gilt"), "Ink Pen", #{ brush_size: 1.8, min_pressure: 0.6, max_pressure: 0.8, pressure_profile: "constant" }), book::hand(1, 0.0, 0.3));
 // a ruled border, stamped
 cover.add(new_rectangle(vec2(600, 800), 1060, 1460), gilt_fine).add(new_rectangle(vec2(600, 800), 1036, 1436), gilt_fine);
 // brass corners, and their rivets
@@ -280,7 +279,7 @@ cover.add(book::centred("from the 1st of September", vec2(600, 1118), book::keep
 cover.add(write_line("Kept by", vec2(400, 1172), book::keeper(26.0)));
 cover.add(book::smear(vec2(510, 1168), 180.0, 7));
 // the salt the tide left, in a line across
-let salt = new_style(new_brush_style(book::paint("salt"), "Rough Watercolor", 5.0, #{ min_pressure: 0.2, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.5 }), book::hand(1, 0.0, 3.0));
+let salt = new_style(new_brush_style(book::paint("salt"), "Rough Watercolor", #{ brush_size: 5.0, min_pressure: 0.2, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.5 }), book::hand(1, 0.0, 3.0));
 for j in 0..3 {
 	let pts = [];
 	for k in 0..=30 { pts.push(vec2(-20 + k * 42.0, 1330 + j * 16 + 14.0 * (k * 0.7 + j).sin() + 8.0 * (k * 1.9).cos())); }
@@ -371,7 +370,7 @@ pip.add(write_line("HI P", vec2(1030, 1470), book::pip(44.0)));
 leaf.figures.add(pip);
 // a line in her marks
 let marks_hand = #{
-	style: new_style(new_brush_style("#1c0e06", "Rough Ink", 1.8, #{ min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, baseline_wander: 2.0 })),
+	style: new_style(new_brush_style("#1c0e06", "Rough Ink", #{ brush_size: 1.8, min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, baseline_wander: 2.0 })),
 	type: new_type_style(glyphset("dry_harbor_marks"), 30.0, #{ glyph_tracking: 0.12 }),
 	paragraph: new_paragraph_style(#{ layout: "words" }),
 };
@@ -578,13 +577,13 @@ let way = cm.way;
 let size = cm.size;
 let cols = cm.cols;
 let corn = new_canvas();
-let walls = maze::walls(m, 18.0);
+let walls = m.walls(#{ thick: 18.0 });
 corn.add(book::tint(walls, book::grass_tint(), #{ gap: 9.0, inset: 2.0 }));
 let tufts = new_path();
 for (cl, c) in m.cells {
 	for s in 0..4 {
 		let side = cl.sides[s];
-		if m.open[c][s] || (side.to >= 0 && side.to < c) { continue; }
+		if cl.open[s] || (side.to >= 0 && side.to < c) { continue; }
 		for t in [0.0, 0.34, 0.67] { tufts.append(pics::corn_above(side.a + (side.b - side.a) * t, 10.0, c * 13 + s * 3 + (t * 3.0).floor().to_int())); }
 	}
 }
@@ -935,7 +934,7 @@ book::jot(leaf, "Every mark on the harbor, on the buoys and the bollards and the
 book::jot(leaf, "I keep it turned to the A.", vec2(930, 380), 220, book::keeper(23.0), #{ turn: 0.04 });
 // what she hid, in the marks, in fresher ink
 let hand = #{
-	style: new_style(new_brush_style(fresh, "Rough Ink", 2.4, #{ min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.15 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: [1.5, 2.0], baseline_wander: 3.0 })),
+	style: new_style(new_brush_style(fresh, "Rough Ink", #{ brush_size: 2.4, min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.15 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: [1.5, 2.0], baseline_wander: 3.0 })),
 	type: new_type_style(marks, 46.0, #{ glyph_tracking: 0.12 }),
 	paragraph: new_paragraph_style(#{ layout: "words", line_height: 1.6 }),
 };
@@ -974,7 +973,7 @@ let depths = story::soundings();
 let trace = [];
 for (d, i) in depths { trace.push(vec2(gx + i * cw, gy + (26 - d) * ch_)); }
 let violet = "#3e2a6a";
-chart.add(new_polyline(trace), new_style(new_brush_style(violet, "Ink Pen", 2.2, #{ min_pressure: 0.6, max_pressure: 0.7, pressure_profile: "constant", pressure_wander: 0.2 }), book::hand(1, 0.0, 1.0)));
+chart.add(new_polyline(trace), new_style(new_brush_style(violet, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.6, max_pressure: 0.7, pressure_profile: "constant", pressure_wander: 0.2 }), book::hand(1, 0.0, 1.0)));
 let dots = new_path();
 for q in trace { dots.append(new_circle(q, 3.2)); }
 chart.add(book::solid(dots, violet, 1.2));
@@ -1057,7 +1056,7 @@ for j in 1..12 {
 // the waterline: down a fathom a sheet
 let pts = [];
 for j in 0..=12 { pts.push(vec2(gx + j * cw, gy + j * rh)); }
-grid.add(new_polyline(pts), new_style(new_brush_style(book::red(), "Ink Pen", 2.4, #{ min_pressure: 0.7, max_pressure: 0.7, pressure_profile: "constant" }), book::hand(1, 0.0, 1.0)));
+grid.add(new_polyline(pts), new_style(new_brush_style(book::red(), "Ink Pen", #{ brush_size: 2.4, min_pressure: 0.7, max_pressure: 0.7, pressure_profile: "constant" }), book::hand(1, 0.0, 1.0)));
 for j in 0..12 { grid.add(book::ring_round(vec2(gx + j * cw + cw / 2.0, gy + j * rh + rh / 2.0), 15.0, 17.0, j), book::ballpoint(1.4)); }
 leaf.figures.add(grid);
 leaf.avoid.add_region(new_rectangle(vec2(gx + 13 * cw - 20, gy + 6 * rh), 26 * cw + 120, 12 * rh + 70), #{});
@@ -1079,7 +1078,7 @@ journal_entry.add(book::bind(leaf));
 seed(1014);
 let leaf = book::sheet("keeper", 1014, #{ stains: 0 });
 let marks_hand = #{
-	style: new_style(new_brush_style(book::sepia(), "Rough Ink", 1.4, #{ min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, baseline_wander: 1.5 })),
+	style: new_style(new_brush_style(book::sepia(), "Rough Ink", #{ brush_size: 1.4, min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, baseline_wander: 1.5 })),
 	type: new_type_style(glyphset("dry_harbor_marks"), 17.0, #{ glyph_tracking: 0.1 }),
 	paragraph: new_paragraph_style(#{ layout: "words" }),
 };
@@ -1108,7 +1107,7 @@ for k in 0..90 {
 	let at = vec2(130 + 940 * chance::of(1014, k, 5), 910 + 80 * chance::of(1014, k, 6));
 	grass.append(new_polyline([at + vec2(-4, 0), at + vec2(-1, -10), at, at + vec2(2, -12), at + vec2(5, 0)]));
 }
-night.add(grass, new_style(new_brush_style(book::paint("salt"), "Ink Pen", 1.0, #{ min_pressure: 0.4, max_pressure: 0.6 }), book::hand(1, 0.0, 0.4)));
+night.add(grass, new_style(new_brush_style(book::paint("salt"), "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.4, max_pressure: 0.6 }), book::hand(1, 0.0, 0.4)));
 night.add(frame, book::line(book::sepia(), 3.0));
 leaf.figures.add(night);
 leaf.avoid.add_region(frame.copy().offset(12.0), #{});

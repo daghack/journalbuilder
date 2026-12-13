@@ -1,5 +1,7 @@
 name: Smooth Watercolor
 description: Wet pigment that pools and blends into what is already on the canvas, with a soft, even edge.
+defaults:
+  brush_size: 12.0
 nodes:
   pen_input:
     type: pen_input

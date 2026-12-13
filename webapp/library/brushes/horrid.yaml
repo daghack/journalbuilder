@@ -1,5 +1,7 @@
 name: Horrid
 description: A black thing with its hackles up. The stroke is a solid dark, ragged at the edge, and out of it on both sides stand fine spines of every length and lean, close as hackles, most short, a few very long, so that its outline is never where the eye expects it.
+defaults:
+  brush_size: 10.0
 nodes:
   brush_settings:
     type: brush_settings

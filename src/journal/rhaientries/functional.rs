@@ -64,7 +64,7 @@ mod tests {
             let squares = (0..4).map(|k| k * k);
             let odd = (1..=9).filter(|k| k % 2 == 1);
             let sum = (1..=4).reduce(|s, k| s + k, 0);
-            let pen = new_brush_style("black", "Ink Pen", 1.0);
+            let pen = new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 });
             let wide = pen.changed(#{ brush_size: 3.0 });
             `${squares}` == "[0, 1, 4, 9]" && odd.len() == 5 && sum == 10
                 && true.to_int() == 1 && false.to_int() == 0

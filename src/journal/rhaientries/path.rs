@@ -73,7 +73,7 @@ use rhai::{Dynamic, Engine, EvalAltResult, FnPtr, Map, NativeCallContext};
 use super::RhaiResult;
 use std::rc::Rc;
 
-use super::options::{as_number, check_keys, float, number, positive};
+use super::options::{as_number, check_keys, float, number, positive, Settings};
 use super::canvas::bounds_map;
 use super::random::SharedRng;
 use super::{avoid, random, Canvas, CanvasData, Path, Style, Vec2};
@@ -195,6 +195,250 @@ impl PathText {
         self.styled.finish(engine, &mut canvas)?;
         Ok(Canvas::new(canvas))
     }
+    /// The glyphs placed, the text's from its first, each drawn in the
+    /// style `style_of` gives it by its place in the text.
+    pub(super) fn draw_each(&self, engine: &Engine, mut placed: Vec<Symbol>, style_of: impl Fn(usize) -> RhaiResult<Style>) -> RhaiResult<Canvas> {
+        let mut canvas = {
+            let mut stream = self.stream.borrow_mut();
+            let mut canvas = CanvasData::new(random::split(&mut stream));
+            let tree = if self.styled.has_rules() { self.avoid.now() } else { None };
+            self.jitter.apply(&mut placed, &mut *stream);
+            for (k, glyph) in placed.iter().enumerate() {
+                let style = style_of(k)?;
+                self.styled.draw_row(self.caller, &mut canvas, std::slice::from_ref(glyph), k, &style, tree.as_deref(), self.clearance, &mut stream)?;
+            }
+            canvas
+        };
+        self.styled.finish(engine, &mut canvas)?;
+        Ok(Canvas::new(canvas))
+    }
+}
+
+/// What `path.write_along` takes, besides a style, a type and a paragraph.
+const ALONG_KEYS: [&str; 7] = ["avoid", "scale_along", "offset", "flip", "toward", "stop_at", "from"];
+
+/// `path`'s subpaths as lines of points, each `offset` off it to its
+/// glyphs' up (their left, going along), and with `flip` run backward, the
+/// last subpath first.
+fn along_lines(path: &StrokePath, offset: f32, flip: bool) -> Vec<Vec<PVec>> {
+    let mut lines: Vec<Vec<PVec>> = path.flattened(0.05).into_iter().map(|(mut points, closed)| {
+        if closed && points.len() > 1 && points.first() != points.last() {
+            points.push(points[0]);
+        }
+        points
+    }).filter(|points| points.len() >= 2).collect();
+    if flip {
+        lines.reverse();
+        for line in &mut lines {
+            line.reverse();
+        }
+    }
+    if offset != 0.0 {
+        for line in &mut lines {
+            let n = line.len();
+            *line = (0..n).map(|i| {
+                // The way along here, from the points either side.
+                let d = line[(i + 1).min(n - 1)] - line[i.saturating_sub(1)];
+                let len = d.length();
+                if len < 1e-6 { line[i] } else { line[i] + PVec::new(d.y, -d.x) / len * offset }
+            }).collect();
+        }
+    }
+    lines
+}
+
+fn line_length(points: &[PVec]) -> f32 {
+    points.windows(2).map(|w| (w[1] - w[0]).length()).sum()
+}
+
+/// The points of `points` from `from` along it on.
+fn line_from(points: &[PVec], from: f32) -> Vec<PVec> {
+    let mut done = 0.0;
+    for (i, w) in points.windows(2).enumerate() {
+        let step = (w[1] - w[0]).length();
+        if done + step > from {
+            let f = ((from - done) / step.max(1e-9)).clamp(0.0, 1.0);
+            let mut out = vec![w[0] + (w[1] - w[0]) * f];
+            out.extend_from_slice(&points[i + 1..]);
+            return out;
+        }
+        done += step;
+    }
+    Vec::new()
+}
+
+/// How far along `points` the point nearest `p` is.
+fn distance_along(points: &[PVec], p: PVec) -> f32 {
+    let (mut done, mut best, mut at) = (0.0, f32::INFINITY, 0.0);
+    for w in points.windows(2) {
+        let d = w[1] - w[0];
+        let step = d.length();
+        let f = if step < 1e-9 { 0.0 } else { ((p - w[0]).dot(d) / (step * step)).clamp(0.0, 1.0) };
+        let near = (w[0] + d * f - p).length();
+        if near < best {
+            (best, at) = (near, done + step * f);
+        }
+        done += step;
+    }
+    at
+}
+
+fn along_path(points: &[PVec]) -> StrokePath {
+    let mut line = StrokePath::new().move_to(points[0].x, points[0].y);
+    for p in &points[1..] {
+        line = line.line_to(p.x, p.y);
+    }
+    line
+}
+
+/// `path.write_along(text, settings)`: the text written once along the
+/// path's subpaths in order, glyphs turned to it, giving `#{ canvas, rest,
+/// length }`: what didn't fit, and how far along the path the text ends.
+fn write_along(ctx: &NativeCallContext, path: &Path, msg: &FlowText, settings: Map, text: &TextSource) -> RhaiResult<Map> {
+    const CALLER: &str = "path.write_along";
+    let set = PathText::parse_words(CALLER, msg, settings, text, &ALONG_KEYS)?;
+    let size = set.size(CALLER)?;
+    let o = &set.options;
+    let flip = match o.get("flip") {
+        None => false,
+        Some(v) => v.as_bool().map_err(|_| format!("{}: 'flip' should be true or false, got {}", CALLER, v.type_name()))?,
+    };
+    let offset = number(CALLER, o, "offset")?.unwrap_or(0.0) as f32;
+    let from = number(CALLER, o, "from")?.unwrap_or(0.0).max(0.0) as f32;
+    let stop_at = match o.get("stop_at").map(|v| v.to_string()).as_deref() {
+        None | Some("glyph") => 0,
+        Some("word") => 1,
+        Some("sentence") => 2,
+        Some(other) => return Err(format!("{}: 'stop_at' should be \"glyph\", \"word\" or \"sentence\", got '{}'", CALLER, other).into()),
+    };
+    if stop_at == 2 && matches!(msg, FlowText::Symbols(_)) {
+        return Err(format!("{}: a symbol set's text has no sentences to stop at", CALLER).into());
+    }
+    let scale_along = match o.get("scale_along") {
+        None => None,
+        Some(v) => Some(v.clone().try_cast::<FnPtr>().ok_or_else(|| format!("{}: 'scale_along' should be a function |d| giving a glyph's scale by how far along the path it is, got {}", CALLER, v.type_name()))?),
+    };
+    let toward = match o.get("toward") {
+        None => None,
+        Some(v) => Some(Style::given(&format!("{}'s 'toward'", CALLER), v, &set.style)?),
+    };
+    let tree = set.avoid.now();
+    let failed: std::cell::RefCell<Option<Box<EvalAltResult>>> = std::cell::RefCell::new(None);
+    let total = set.symbols.len();
+    // The lines from `from` on, and how far along the path each starts.
+    let mut lines: Vec<(Vec<PVec>, f32)> = Vec::new();
+    let mut done = 0.0;
+    for whole in along_lines(&path.get(), offset, flip) {
+        let length = line_length(&whole);
+        let (base, points) = if done + length <= from {
+            done += length;
+            continue;
+        } else if done < from {
+            (from, line_from(&whole, from - done))
+        } else {
+            (done, whole)
+        };
+        done += length;
+        if points.len() >= 2 {
+            lines.push((points, base));
+        }
+    }
+    let mut way = StrokePath::new();
+    for (points, _) in &lines {
+        way.append(along_path(points));
+    }
+    let field = |d: f32| -> f32 {
+        let Some(f) = &scale_along else { return 1.0 };
+        if failed.borrow().is_some() {
+            return 1.0;
+        }
+        match f.call_within_context::<Dynamic>(ctx, (Dynamic::from_float((from + d) as rhai::FLOAT),)) {
+            Ok(k) => match k.as_float().ok().or_else(|| k.as_int().ok().map(|i| i as rhai::FLOAT)) {
+                Some(k) if k > 0.0 && k.is_finite() => k as f32,
+                _ => {
+                    *failed.borrow_mut() = Some(format!("{}: 'scale_along' should give a positive number all along the path, got {} at {}", CALLER, k, from + d).into());
+                    1.0
+                }
+            },
+            Err(e) => {
+                *failed.borrow_mut() = Some(e);
+                1.0
+            }
+        }
+    };
+    let args = SymbolPlacementArgs {
+        avoid: tree.as_deref(),
+        padding: set.avoid.padding(),
+        spacing: set.spacing,
+        angle: set.angle,
+        scale_at: scale_along.as_ref().map(|_| ScaleField(&field)),
+        ..SymbolPlacementArgs::new(size)
+    };
+    let (mut placed, rest) = if lines.is_empty() { (Vec::new(), set.symbols.clone()) } else { place_text(set.symbols.clone(), &way, &args, &set.mode) };
+    if let Some(e) = failed.into_inner() {
+        return Err(e);
+    }
+    // Cut back to the last whole word or sentence, unless it all fit.
+    if !rest.is_empty() && stop_at > 0 {
+        let chars: Vec<char> = msg.text().chars().collect();
+        let ends = |i: usize| match stop_at {
+            1 => !set.symbols[i].is_blank() && set.symbols.get(i + 1).is_none_or(|g| g.is_blank()),
+            _ => chars.get(i).is_some_and(|c| matches!(c, '.' | '!' | '?')),
+        };
+        let keep = (0..placed.len()).rev().find(|&i| ends(i)).map_or(0, |i| i + 1);
+        placed.truncate(keep);
+    }
+    let kept = placed.len();
+    // Where the last glyph ends: its middle, and as far again as it reaches.
+    let length = match (0..kept).rev().find(|&i| !placed[i].is_blank()) {
+        Some(i) => {
+            let g = &placed[i];
+            let at: PVec = g.position().into();
+            let (_, along) = lines.iter().map(|(points, base)| {
+                let d = distance_along(points, at);
+                (line_from(points, d).first().map_or(f32::INFINITY, |p| (*p - at).length()), base + d)
+            }).fold((f32::INFINITY, from), |best, x| if x.0 < best.0 { x } else { best });
+            along + g.outline(1.0).reach()
+        }
+        None => from,
+    };
+    let rest: Dynamic = match msg {
+        FlowText::Symbols(symbols) => {
+            Dynamic::from(SymbolText { set: symbols.set.clone(), symbols: symbols.symbols[kept.min(symbols.symbols.len())..].to_vec() })
+        }
+        _ => {
+            let chars: Vec<char> = msg.text().chars().collect();
+            Dynamic::from(chars[chars.len() - (total - kept).min(chars.len())..].iter().collect::<String>().trim_start().to_string())
+        }
+    };
+    // A glyph set smaller or larger is written with its pen as much finer
+    // or broader.
+    let factors: Option<Vec<f32>> = scale_along.as_ref().map(|_| {
+        placed.iter().zip(&set.symbols).map(|(g, unset)| g.scale() / (size * unset.scale()).max(1e-9)).collect()
+    });
+    let canvas = if toward.is_some() || factors.is_some() {
+        let last = kept.saturating_sub(1).max(1) as f64;
+        let pen = |style: &Style| style.get("brush_size").as_float().unwrap_or(1.2);
+        let brush = pen(&set.style);
+        set.draw_each(ctx.engine(), placed, |k| {
+            let mut style = match &toward {
+                Some(toward) => super::blend::settings(&set.style, toward, k as f64 / last)?,
+                None => set.style.clone(),
+            };
+            if let Some(factors) = &factors {
+                let size = if toward.is_some() { pen(&style) } else { brush };
+                style.set(CALLER, "brush_size", &Dynamic::from_float(size * factors[k] as rhai::FLOAT))?;
+            }
+            Ok(style)
+        })?
+    } else {
+        set.draw(ctx.engine(), placed, 0)?
+    };
+    let mut out = Map::new();
+    out.insert("canvas".into(), Dynamic::from(canvas));
+    out.insert("rest".into(), rest);
+    out.insert("length".into(), Dynamic::from_float(length as rhai::FLOAT));
+    Ok(out)
 }
 
 fn fill_with_text(path: &mut Path, msg: &FlowText, settings: Map, text: &TextSource, engine: &Engine) -> RhaiResult<Vec<Dynamic>> {
@@ -826,6 +1070,9 @@ pub(super) fn register(engine: &mut Engine, text: TextSource) {
         .register_fn("line_to", |path: &mut Path, pos: Vec2| -> Path {
             update_path(path, |p| p.line_to(pos.x as f32, pos.y as f32))
         })
+        .register_fn("write_along", { let t = t1.clone(); move |ctx: NativeCallContext, path: &mut Path, text: &str, settings: Map| write_along(&ctx, path, &plain(text), settings, &t) })
+        .register_fn("write_along", { let t = t1.clone(); move |ctx: NativeCallContext, path: &mut Path, text: Markdown, settings: Map| write_along(&ctx, path, &FlowText::Marked(text), settings, &t) })
+        .register_fn("write_along", { let t = t1.clone(); move |ctx: NativeCallContext, path: &mut Path, text: SymbolText, settings: Map| write_along(&ctx, path, &FlowText::Symbols(text), settings, &t) })
         .register_fn("fill_with_text", move |ctx: NativeCallContext, path: &mut Path, text: &str, settings: Map| fill_with_text(path, &plain(text), settings, &t1, ctx.engine()))
         .register_fn("fill_with_text", move |ctx: NativeCallContext, path: &mut Path, text: Markdown, settings: Map| fill_with_text(path, &FlowText::Marked(text), settings, &t1m, ctx.engine()))
         .register_fn("fill_with_text", move |ctx: NativeCallContext, path: &mut Path, text: SymbolText, settings: Map| fill_with_text(path, &FlowText::Symbols(text), settings, &t1s, ctx.engine()))
@@ -960,7 +1207,7 @@ pub(super) fn plain(text: &str) -> FlowText {
     FlowText::Plain(text.to_string())
 }
 
-const HATCH_KEYS: [&str; 5] = ["angle", "roughness", "bow", "inset", "fill_rule"];
+const HATCH_KEYS: [&str; 7] = ["angle", "roughness", "bow", "inset", "fill_rule", "grid", "holes"];
 
 /// A hatching option that's a number, or a function giving one at each
 /// point.
@@ -998,10 +1245,34 @@ struct ScriptHatch {
     bow: f32,
     inset: f32,
     fill_rule: FillRule,
+    grid: Option<PVec>,
+    holes: Option<StrokePath>,
 }
 
-/// `path.hatch(spacing[, #{ angle, roughness, bow, inset, fill_rule }])`;
-/// see the module docs.
+/// The `grid` option: true for lines on the lattice through the page's
+/// corner, a point for the lattice through it, false for none.
+pub(super) fn grid_option(caller: &str, options: &Map) -> RhaiResult<Option<PVec>> {
+    match options.get("grid") {
+        None => Ok(None),
+        Some(g) => match (g.as_bool(), g.read_lock::<Vec2>()) {
+            (Ok(on), _) => Ok(on.then_some(PVec::ZERO)),
+            (_, Some(origin)) => Ok(Some(PVec::new(origin.x as f32, origin.y as f32))),
+            _ => Err(format!("{}: 'grid' should be true, false or a vec2 the lattice runs through, got {}", caller, g.type_name()).into()),
+        },
+    }
+}
+
+/// The `holes` option: a path left bare.
+pub(super) fn holes_option(caller: &str, options: &Map) -> RhaiResult<Option<StrokePath>> {
+    match options.get("holes") {
+        None => Ok(None),
+        Some(h) => h.read_lock::<Path>().map(|p| Some(p.get()))
+            .ok_or_else(|| format!("{}: 'holes' should be a path, the shapes left bare, got {}", caller, h.type_name()).into()),
+    }
+}
+
+/// `path.hatch(spacing[, #{ angle, roughness, bow, inset, fill_rule, grid,
+/// holes }])`; see the module docs.
 fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch> {
     const CALLER: &str = "hatch";
     check_keys(CALLER, &options, &HATCH_KEYS)?;
@@ -1035,6 +1306,10 @@ fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch> {
         }
     };
     let fill_rule = fill_rule(CALLER, options)?;
+    let grid = grid_option(CALLER, options)?;
+    if grid.is_some() && (matches!(spacing, PerPoint::Function(_)) || angles.iter().any(|a| matches!(a, PerPoint::Function(_)))) {
+        return Err(format!("{}: 'grid' lays straight lines on a lattice, so it needs the spacing and angles to be numbers", CALLER).into());
+    }
     Ok(ScriptHatch {
         spacing,
         angles,
@@ -1042,6 +1317,8 @@ fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch> {
         bow: at_least_zero("bow")?,
         inset: at_least_zero("inset")?,
         fill_rule,
+        grid,
+        holes: holes_option(CALLER, options)?,
     })
 }
 
@@ -1124,6 +1401,7 @@ fn hatch(ctx: &NativeCallContext, path: &StrokePath, options: &ScriptHatch, rng:
                     bow: options.bow,
                     inset: options.inset,
                     fill_rule: options.fill_rule,
+                    grid: options.grid,
                 };
                 crate::journal::hatch::hatch(path, &straight, &mut *rng.borrow_mut())
             }
@@ -1141,6 +1419,9 @@ fn hatch(ctx: &NativeCallContext, path: &StrokePath, options: &ScriptHatch, rng:
         };
         hatching.append(layer);
     }
+    if let Some(holes) = &options.holes {
+        hatching = clip(&hatching, holes, FillRule::NonZero, Keep::Outside);
+    }
     Ok(hatching)
 }
 
@@ -1156,7 +1437,7 @@ mod tests {
     }
 
     fn eval<T: Clone + 'static>(script: &str) -> T {
-        let setup = r#"let style = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());"#;
+        let setup = r#"let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());"#;
         engine().engine.eval::<T>(&format!("{}\n{}", setup, script)).expect("script should evaluate")
     }
 
@@ -1201,7 +1482,7 @@ mod tests {
     #[test]
     fn ternary_marks_digits_along_a_path() {
         let ok: bool = eval(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let stem = new_line(vec2(0, 0), vec2(0, 30));
             let hooks = stem.fit_text(balanced_ternary("+0-"), #{ style: ink });
             let spaced = stem.fill_with_text(balanced_ternary("+0-+0-+"), #{ style: ink, type: #{ glyph_scale: 10 }, width: 4 });
@@ -1211,7 +1492,7 @@ mod tests {
         "#);
         assert!(ok);
         let e = engine();
-        let ink = r#"let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style()); let stem = new_line(vec2(0, 0), vec2(0, 9));"#;
+        let ink = r#"let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()); let stem = new_line(vec2(0, 0), vec2(0, 9));"#;
         for (script, want) in [
             ("stem.fit_text(balanced_ternary(5), #{ style: ink, marks: \"thorns\" })", "unknown option 'marks'"),
             ("stem.fill_with_text(balanced_ternary(5), #{ style: ink, type: #{ glyph_scale: 10 } })", "a digit 10 long doesn't fit"),
@@ -1256,6 +1537,20 @@ mod tests {
         let single = lines("3.0, #{ angle: 0.3 }");
         assert_eq!(lines("3.0, #{ angle: [0.3, 1.9] }"), 2 * single);
         assert_eq!(lines("3.0, #{ angle: 0.3, roughness: 0.0 }"), single);
+    }
+
+    /// Every shape in `holes` is left bare, where they overlap too, as
+    /// erase_inside leaves them with fill_rule nonzero.
+    #[test]
+    fn hatch_holes_are_bare_where_they_overlap() {
+        let path: super::super::Path = eval(
+            "let holes = new_circle(vec2(-4.0, 0.0), 8.0); holes.append(new_circle(vec2(4.0, 0.0), 8.0)); \
+             new_rectangle(vec2(0.0, 0.0), 60.0, 60.0).hatch(1.0, #{ angle: 0.0, holes: holes })");
+        for (points, _) in path.get().flattened(0.1) {
+            for p in &points {
+                assert!((*p - super::PVec::new(-4.0, 0.0)).length() > 7.9 && (*p - super::PVec::new(4.0, 0.0)).length() > 7.9, "ink at {:?}, inside a hole", p);
+            }
+        }
     }
 
     #[test]

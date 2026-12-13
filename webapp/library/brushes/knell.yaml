@@ -1,5 +1,10 @@
 name: Knell
 description: A bell nobody rang, tolling along the stroke. Each toll spreads in rings that fade as they widen and cross the last toll's rings, and the heart of every one is eaten out.
+defaults:
+  brush_size: 30.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

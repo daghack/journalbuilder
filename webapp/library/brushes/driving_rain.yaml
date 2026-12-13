@@ -1,5 +1,10 @@
 name: Driving Rain
 description: A stroke drawn as rain, slanting hairlines of every length driven before the wind, some heavy and some barely there, for a storm's sky and a night nobody should be out in.
+defaults:
+  brush_size: 16.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

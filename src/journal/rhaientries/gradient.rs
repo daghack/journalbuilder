@@ -270,7 +270,7 @@ mod tests {
         let e = engine();
         let ok: bool = e.engine.eval(r#"
             let g = new_gradient(["red", "blue"]);
-            let style = new_style(new_brush_style(g, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style());
+            let style = new_style(new_brush_style(g, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style());
             let back = style.color;
             style.color = "gold";
             let solid = style.color == "gold";
@@ -295,7 +295,7 @@ mod tests {
             (r#"new_gradient(["red", "blue"], #{ vertical: true, radius: 3 })"#, "'vertical' runs down each path"),
             (r#"new_gradient(["red", "blue"], #{ from: [0], to: vec2(1.0, 0.0) })"#, "'from' should be a vec or [x, y]"),
             (r#"new_gradient(["red", "blue"], #{ from: "here", to: vec2(1.0, 0.0) })"#, "'from' should be a vec or [x, y]"),
-            (r#"new_brush_style(3, "Ink Pen", 1.6)"#, "expected a colour string, a gradient or image paint"),
+            (r#"new_brush_style(3, "Ink Pen", #{ brush_size: 1.6 })"#, "expected a colour string, a gradient or image paint"),
         ] {
             let err = fails(&format!("let ok = 1;\n{};", script));
             assert!(err.contains(want) && err.contains("line 2"), "{}: {}", want, err);

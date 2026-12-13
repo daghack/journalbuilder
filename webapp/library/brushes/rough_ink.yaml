@@ -1,5 +1,7 @@
 name: Rough Ink
 description: An ink nib whose edge is reshaped at random every dab, producing line work that looks bitten rather than printed.
+defaults:
+  brush_size: 2.0
 nodes:
   brush_settings:
     type: brush_settings

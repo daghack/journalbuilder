@@ -4,10 +4,10 @@ import { IMAGE_TYPES, kindOf, nameOf, pathOf, splitPath } from '../journal/journ
 import { JournalStore } from '../services/journal-store.service';
 import { LibraryService } from '../services/library.service';
 import { ShellService } from '../shell/shell.service';
-import { checkFonts, parseFont, serializeFont, serializeFonts, withOption, type Font, type FontsFile, type Glyph } from './font-file';
+import { checkFonts, parseFont, partNameProblem, serializeFont, serializeFonts, wholeOf, withOption, type Font, type FontsFile, type Glyph, type Parts } from './font-file';
 import * as edit from './glyph-edit';
 import type { PointRef, SegmentRef } from './glyph-edit';
-import { drawnData, drawnGlyphs, linkedTo, placePath, placementAffine, withPlacement, type Drawn, type GlyphLink, type Reference } from './glyph-link';
+import { drawnData, drawnGlyphs, linkAdded, linkedTo, placePath, placementAffine, withPlacement, type Drawn, type GlyphLink, type Reference } from './glyph-link';
 import { formatPath, inkExtent, parsePath, type GlyphPath, type Segment } from './glyph-path';
 
 /** How long edits pause before the journal is given them. */
@@ -109,12 +109,48 @@ export class FontEditorService {
     if (!glyph) return 0;
     return glyph.link ? (this.drawn().get(glyph.link.from)?.paths?.length ?? 1) : glyph.variants.length;
   });
-  /** The path data drawn on: the variant shown, or a linked glyph's own strokes. */
+  /** The part picked to draw on, by name, when the glyph shown is in parts (see `activePart`). */
+  readonly part = signal<string | null>(null);
+  /** The parts of the variant shown (or a linked glyph's own strokes), by name, sorted; none if it isn't in parts. */
+  readonly partNames = computed<string[]>(() => {
+    const parts = this.shownParts();
+    return parts ? Object.keys(parts).sort() : [];
+  });
+  /** The part drawn on: the one picked, or the first; null for a glyph not in parts. */
+  readonly activePart = computed<string | null>(() => {
+    const names = this.partNames();
+    const picked = this.part();
+    return picked !== null && names.includes(picked) ? picked : (names[0] ?? null);
+  });
+  /** The variant shown's parts, or a linked glyph's own; null if it isn't in parts. */
+  private readonly shownParts = computed<Parts | null>(() => {
+    const selection = this.selection();
+    const glyph = this.glyph();
+    if (!selection || !glyph) return null;
+    return glyph.link ? (glyph.link.addParts ?? null) : (glyph.parts?.[selection.variant] ?? null);
+  });
+  /** The variant shown's other parts, as drawn: shown behind the one drawn on. */
+  readonly otherParts = computed<{ name: string; path: GlyphPath }[]>(() => {
+    const parts = this.shownParts();
+    const active = this.activePart();
+    if (!parts) return [];
+    return Object.keys(parts).sort().filter((name) => name !== active).flatMap((name) => {
+      try {
+        return [{ name, path: parsePath(parts[name]) }];
+      } catch {
+        return [];
+      }
+    });
+  });
+  /** The path data drawn on: the variant shown (or its part picked), or a linked glyph's own strokes (or their part). */
   readonly variant = computed<string | null>(() => {
     const selection = this.selection();
     const glyph = this.glyph();
     if (!selection || !glyph) return null;
-    if (glyph.link) return glyph.link.add ?? '';
+    const parts = this.shownParts();
+    const active = this.activePart();
+    if (parts && active !== null) return parts[active] ?? '';
+    if (glyph.link) return linkAdded(glyph.link);
     return glyph.variants[selection.variant] ?? null;
   });
   /** A linked glyph's parent's variant shown, as its link places it; null for a glyph of its own. */
@@ -495,11 +531,61 @@ export class FontEditorService {
   setVariantText(d: string, coalesce: string | null = null) {
     const selection = this.selection();
     if (!selection) return;
+    const part = this.activePart();
     this.updateGlyph((glyph) => {
+      if (part !== null) return withParts(glyph, selection.variant, (parts) => ({ ...parts, [part]: d }));
       if (!glyph.link) return { ...glyph, variants: glyph.variants.map((v, i) => (i === selection.variant ? d : v)) };
       const { add: _, ...link } = glyph.link;
       return { ...glyph, link: d.trim() ? { ...link, add: d } : link };
     }, coalesce);
+  }
+
+  // ---- parts ----
+
+  /**
+   * Give the variant shown (or a linked glyph's own strokes) a new, empty
+   * part, `name`, and draw on it; a variant not yet in parts keeps what it
+   * has as the part "glyph".
+   */
+  addPart(name: string): string | null {
+    const selection = this.selection();
+    const glyph = this.glyph();
+    if (!selection || !glyph) return null;
+    const problem = partNameProblem(name);
+    if (problem) return problem;
+    if (this.partNames().includes(name)) return `it already has a part '${name}'`;
+    const current = this.shownParts() ?? (glyph.link ? (glyph.link.add?.trim() ? { glyph: glyph.link.add } : {}) : { glyph: glyph.variants[selection.variant] ?? '' });
+    this.updateGlyph((g) => withParts(g, selection.variant, () => ({ ...current, [name]: '' })));
+    this.part.set(name);
+    return null;
+  }
+
+  /** Rename the part drawn on. */
+  renamePart(name: string): string | null {
+    const selection = this.selection();
+    const old = this.activePart();
+    if (!selection || old === null || name === old) return null;
+    const problem = partNameProblem(name);
+    if (problem) return problem;
+    if (this.partNames().includes(name)) return `it already has a part '${name}'`;
+    this.updateGlyph((g) => withParts(g, selection.variant, (parts) => {
+      const { [old]: d, ...rest } = parts;
+      return { ...rest, [name]: d };
+    }));
+    this.part.set(name);
+    return null;
+  }
+
+  /** Delete the part drawn on; a variant left with the part "glyph" alone is drawn as path data again. */
+  deletePart() {
+    const selection = this.selection();
+    const old = this.activePart();
+    if (!selection || old === null) return;
+    this.updateGlyph((g) => withParts(g, selection.variant, (parts) => {
+      const { [old]: _, ...rest } = parts;
+      return rest;
+    }));
+    this.part.set(null);
   }
 
   setOption(key: string, raw: string | undefined) {
@@ -561,7 +647,11 @@ export class FontEditorService {
     if (font.glyphs.some((g) => g.key === key)) return `${font.name} already has '${key}'`;
     const copy: Glyph = linked
       ? { key, variants: [], list: false, link: { from: glyph.key } }
-      : { key, variants: glyph.variants.slice(), list: glyph.list, ...(glyph.link ? { link: { ...glyph.link } } : {}) };
+      : {
+        key, variants: glyph.variants.slice(), list: glyph.list,
+        ...(glyph.parts ? { parts: glyph.parts.map((p) => (p ? { ...p } : null)) } : {}),
+        ...(glyph.link ? { link: { ...glyph.link, ...(glyph.link.addParts ? { addParts: { ...glyph.link.addParts } } : {}) } } : {}),
+      };
     const at = this.selection()!.glyph + 1;
     this.updateFont((f) => ({ ...f, glyphs: [...f.glyphs.slice(0, at), copy, ...f.glyphs.slice(at)] }));
     this.select(at, 0);
@@ -638,7 +728,10 @@ export class FontEditorService {
     const selection = this.selection();
     const glyph = this.glyph();
     if (!selection || !glyph || glyph.link) return;
-    this.updateGlyph((g) => ({ ...g, list: true, variants: [...g.variants, g.variants[selection.variant]] }));
+    this.updateGlyph((g) => ({
+      ...g, list: true, variants: [...g.variants, g.variants[selection.variant]],
+      ...(g.parts ? { parts: [...g.parts, g.parts[selection.variant] ? { ...g.parts[selection.variant]! } : null] } : {}),
+    }));
     this.select(selection.glyph, glyph.variants.length);
   }
 
@@ -646,7 +739,10 @@ export class FontEditorService {
     const selection = this.selection();
     const glyph = this.glyph();
     if (!selection || !glyph || glyph.link || glyph.variants.length <= 1) return;
-    this.updateGlyph((g) => ({ ...g, variants: g.variants.filter((_, i) => i !== selection.variant) }));
+    this.updateGlyph((g) => tidyParts({
+      ...g, variants: g.variants.filter((_, i) => i !== selection.variant),
+      ...(g.parts ? { parts: g.parts.filter((_, i) => i !== selection.variant) } : {}),
+    }));
     this.select(selection.glyph, Math.max(0, selection.variant - 1));
   }
 
@@ -694,6 +790,42 @@ export class FontEditorService {
     const first = this.file()?.[0]?.name;
     if (first !== undefined) this.openFont(first);
   }
+}
+
+/**
+ * `glyph` with the parts of its variant `variant` (or, linked, its own
+ * strokes' parts) changed by `change`, its path data following them. Parts
+ * down to "glyph" alone, or none, go back to plain path data.
+ */
+function withParts(glyph: Glyph, variant: number, change: (parts: Parts) => Parts): Glyph {
+  if (glyph.link) {
+    const { add: _, addParts, ...link } = glyph.link;
+    const parts = change(addParts ?? {});
+    const names = Object.keys(parts);
+    if (!names.length) return { ...glyph, link };
+    if (names.length === 1 && names[0] === 'glyph') return { ...glyph, link: parts['glyph'].trim() ? { ...link, add: parts['glyph'] } : link };
+    return { ...glyph, link: { ...link, addParts: parts } };
+  }
+  const all = glyph.parts ?? glyph.variants.map(() => null);
+  const parts = change(all[variant] ?? { glyph: glyph.variants[variant] ?? '' });
+  return tidyParts({
+    ...glyph,
+    variants: glyph.variants.map((d, i) => (i === variant ? wholeOf(parts) : d)),
+    parts: all.map((p, i) => (i === variant ? parts : p)),
+  });
+}
+
+/** `glyph` with variants of the part "glyph" alone (or none) as path data, and no `parts` if none is in parts. */
+function tidyParts(glyph: Glyph): Glyph {
+  if (!glyph.parts) return glyph;
+  const parts = glyph.parts.map((p) => {
+    if (!p) return null;
+    const names = Object.keys(p);
+    return names.length === 0 || (names.length === 1 && names[0] === 'glyph') ? null : p;
+  });
+  const variants = glyph.variants.map((d, i) => (glyph.parts![i] && !parts[i] ? (glyph.parts![i]!['glyph'] ?? '') : d));
+  const { parts: _, ...rest } = glyph;
+  return parts.some((p) => p) ? { ...rest, variants, parts } : { ...rest, variants };
 }
 
 /** `glyph`, linked, with paths of its own: what it's drawn as in `drawn` (unchanged if it can't be drawn). */

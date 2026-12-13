@@ -1,6 +1,11 @@
 name: Cross-Hatcher
 description: Hatching at a fixed slant, its lines longer the harder it's pressed, crossed by a second set where it's pressed hardest.
 tags: ["svg:crosshatched"]
+defaults:
+  brush_size: 10.0
+  max_pressure: 1.0
+  min_pressure: 0.25
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

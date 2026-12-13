@@ -5,12 +5,12 @@
 let steady = new_handwriting_style();
 
 // Named, hex, hsl-with-alpha and rgba colors.
-let outline = new_style(new_brush_style("black", "Ink Pen", 1.0, #{ min_pressure: 0.6, max_pressure: 1.0 }), steady);
-let text = new_style(new_brush_style("darkred", "Rough Ink", 1.0, #{ min_pressure: 0.375, max_pressure: 0.75 }), steady);
-let accent = new_style(new_brush_style("#1d2a5c", "Calligraphy", 0.7, #{ min_pressure: 1.0, max_pressure: 1.0 }), steady);
-let faint = new_style(new_brush_style("hsl(160, 50%, 40%, 0.6)", "Ink Pen", 1.0), steady);
-let shade = new_style(new_brush_style("rgba(0, 0, 0, 0.4)", "Ink Pen", 1.0), new_handwriting_style(#{ passes: 2, pass_end_jitter: 0.5 }));
-let swell = new_style(new_brush_style("#5c1d2a", "Ink Pen", 1.5, #{ min_pressure: 0.2, max_pressure: 1.0, pressure_profile: "taper" }), steady);
+let outline = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.6, max_pressure: 1.0 }), steady);
+let text = new_style(new_brush_style("darkred", "Rough Ink", #{ brush_size: 1.0, min_pressure: 0.375, max_pressure: 0.75 }), steady);
+let accent = new_style(new_brush_style("#1d2a5c", "Calligraphy", #{ brush_size: 0.7, min_pressure: 1.0, max_pressure: 1.0 }), steady);
+let faint = new_style(new_brush_style("hsl(160, 50%, 40%, 0.6)", "Ink Pen", #{ brush_size: 1.0 }), steady);
+let shade = new_style(new_brush_style("rgba(0, 0, 0, 0.4)", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 0.5 }));
+let swell = new_style(new_brush_style("#5c1d2a", "Ink Pen", #{ brush_size: 1.5, min_pressure: 0.2, max_pressure: 1.0, pressure_profile: "taper" }), steady);
 
 let font = glyphset("copper");
 
@@ -23,9 +23,9 @@ shapes.add(new_line(vec2(-60.0, 110.0), vec2(210.0, 110.0)), swell);
 shapes.add(new_arc(vec2(0.0, 170.0), 50.0, 0.0, 4.71), shade);
 // Gradients along a stroke and across the page, drawn next to each other
 // and between solid strokes.
-shapes.add(new_arc(vec2(0.0, 170.0), 35.0, 0.0, 4.71), new_style(new_brush_style(new_gradient(["darkred", "gold", "#1d2a5c"]), "Rough Ink", 1.0, #{ min_pressure: 0.5, max_pressure: 1.0 }), steady));
+shapes.add(new_arc(vec2(0.0, 170.0), 35.0, 0.0, 4.71), new_style(new_brush_style(new_gradient(["darkred", "gold", "#1d2a5c"]), "Rough Ink", #{ brush_size: 1.0, min_pressure: 0.5, max_pressure: 1.0 }), steady));
 shapes.add(new_rectangle(vec2(0.0, 170.0), 40.0, 30.0).hatch(4.0, #{ angle: [0.5, 2.1] }),
-	new_style(new_brush_style(new_gradient(["#1d2a5c", [0.3, "darkred"], "gold"], #{ center: vec2(0.0, 170.0), radius: 25.0 }), "Ink Pen", 1.0), steady));
+	new_style(new_brush_style(new_gradient(["#1d2a5c", [0.3, "darkred"], "gold"], #{ center: vec2(0.0, 170.0), radius: 25.0 }), "Ink Pen", #{ brush_size: 1.0 }), steady));
 shapes.add(
 	new_path().move_to(vec2(100.0, 170.0))
 		.quad_to(vec2(150.0, 100.0), vec2(200.0, 170.0))
@@ -170,7 +170,7 @@ journal_entry.add(new_page(#{ name: "lock", svg_style: #{ roughness: 2.0, noise_
 // ---- page four: procedural art ----
 // Two snakes (one with too little slack to loop, one coiled over itself),
 // a bramble, and a maze grown with brambles and made a serpent.
-let pale_pen = new_brush_style("#f2ead8", "Ink Pen", 1.0, #{ min_pressure: 0.42, max_pressure: 0.98 });
+let pale_pen = new_brush_style("#f2ead8", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.42, max_pressure: 0.98 });
 let pale = new_style(pale_pen, steady);
 let snakes = new_canvas();
 snakes.add(art::snake(vec2(0.0, 0.0), vec2(10.0, 200.0), 260.0, #{ head_angle: -PI() / 2.0, max_width: 14.0, seed: 4 }).outline, pale);

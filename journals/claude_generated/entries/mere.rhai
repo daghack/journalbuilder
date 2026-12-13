@@ -633,7 +633,7 @@ for k in knives { leaf.figures.add(k.canvas); }
 // The strip, its letters, and the knife through it.
 let hide = new_canvas();
 hide.add(leather, inks::contour(MERE_BLADES_INK, 1.6));
-hide.add(leather.hatch(4.0, #{ angle: [1.4], roughness: 1.0 }).erase_inside(pin.shape, #{ fill_rule: "nonzero" }), inks::fine(MERE_BLADES_SEPIA, 0.9));
+hide.add(leather.hatch(4.0, #{ angle: [1.4], roughness: 1.0, holes: pin.shape }), inks::fine(MERE_BLADES_SEPIA, 0.9));
 let letters = new_canvas();
 for (ch, k) in strip.chars() {
 	let g = write_line(ch.to_string(), vec2(0, 0), leaves::figures_hand(30.0, MERE_BLADES_BLOOD));
@@ -665,10 +665,10 @@ let disc = shapes::closed(shapes::ellipse_points(G, GR, GR, 120));
 let slot = shapes::closed([G + vec2(0, -268), G + vec2(22, -224), G + vec2(0, -200), G + vec2(-22, -224)]);
 let through = new_path().append(openings).append(slot);
 // The steel shaded across, the light off its upper left.
-guard.add(disc.hatch(3.6, #{ angle: [0.0], roughness: 0.4 }).erase_inside(through, #{ fill_rule: "nonzero" }), inks::detail(MERE_BLADES_INK, 0.8));
+guard.add(disc.hatch(3.6, #{ angle: [0.0], roughness: 0.4, holes: through }), inks::detail(MERE_BLADES_INK, 0.8));
 // The ring inside the rim, darker.
 let band = shapes::closed(shapes::ellipse_points(G, GR - 32, GR - 32, 120));
-guard.add(disc.hatch(2.4, #{ angle: [0.8], roughness: 0.4 }).erase_inside(band, #{ fill_rule: "nonzero" }), inks::detail(MERE_BLADES_INK, 0.9));
+guard.add(disc.hatch(2.4, #{ angle: [0.8], roughness: 0.4, holes: band }), inks::detail(MERE_BLADES_INK, 0.9));
 // Ripples engraved on its face, round the holes.
 let ripples = new_path().append([70.0, 120.0, 170.0, 220.0, 250.0].map(|r| new_circle(G, r)));
 guard.add(ripples.erase_inside(through, #{ fill_rule: "nonzero" }).erase_inside(new_rectangle(G, 6.0 * CELL + 16, 6.0 * CELL + 16)), inks::fine(MERE_BLADES_SEPIA, 0.9));

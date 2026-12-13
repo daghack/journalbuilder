@@ -22,13 +22,13 @@ const GREEN = "#3d6b2a";
 const BARK = "#6b4423";
 
 const STEADY = new_handwriting_style();
-const TEXT = new_style(new_brush_style(INK, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), STEADY);
-const RED_TEXT = new_style(new_brush_style(RED, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), STEADY);
-const CAPTION = new_style(new_brush_style(RED, "Ink Pen", 1.2), STEADY);
-const LINE = new_style(new_brush_style(INK, "Ink Pen", 2.0), STEADY);
-const HEADING = new_style(new_brush_style(RED, "Calligraphy", 1.5, #{ min_pressure: 0.48, max_pressure: 0.96, pressure_profile: "constant" }), STEADY);
+const TEXT = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8 }), STEADY);
+const RED_TEXT = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8 }), STEADY);
+const CAPTION = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.2 }), STEADY);
+const LINE = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.0 }), STEADY);
+const HEADING = new_style(new_brush_style(RED, "Calligraphy", #{ brush_size: 1.5, min_pressure: 0.48, max_pressure: 0.96, pressure_profile: "constant" }), STEADY);
 // Loche's own hand, for the asides.
-const HAND = new_style(new_brush_style(RED, "Calligraphy", 1.4, #{ min_pressure: 0.25, max_pressure: 0.6 }), STEADY);
+const HAND = new_style(new_brush_style(RED, "Calligraphy", #{ brush_size: 1.4, min_pressure: 0.25, max_pressure: 0.6 }), STEADY);
 
 const PLAIN = glyphset("plain");
 const LOCHE = glyphset("loche_upper");

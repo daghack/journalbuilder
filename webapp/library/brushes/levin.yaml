@@ -1,5 +1,10 @@
 name: Levin
 description: Lightning, the stroke crackling along its way in short crooked strikes that throw a longer fork now and then, with a pale glare about it.
+defaults:
+  brush_size: 12.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

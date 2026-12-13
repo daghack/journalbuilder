@@ -1,5 +1,10 @@
 name: Gossamer
 description: A spider's thread, hair-fine, hung with beads of dew at no set step, most of them small and a few heavy, each a bead of glass, dark at its rim and clear in the middle, for webs strung across the corners of a page and the hours before dawn.
+defaults:
+  brush_size: 24.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

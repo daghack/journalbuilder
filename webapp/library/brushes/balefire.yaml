@@ -1,5 +1,10 @@
 name: Balefire
 description: Whatever is drawn in it burns. Tongues of flame stand up the page from the stroke, slender and pointed, leaning this way and that, most of them low and a few leaping high, their feet run together into a bed of fire along the line.
+defaults:
+  brush_size: 26.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

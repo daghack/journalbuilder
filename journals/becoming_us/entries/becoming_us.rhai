@@ -4,7 +4,7 @@ const DARK_NAVY = "#0b1433";
 const SIZE = 60.0;
 const TEXT_INK = new_gradient([NAVY, DARK_NAVY], #{ vertical: true });
 // Each stroke a shade off the next, as ink goes on unevenly.
-const TEXT_PEN = new_brush_style(TEXT_INK, "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.5, pool_depth: 0.4, color_jitter: 0.04 });
+const TEXT_PEN = new_brush_style(TEXT_INK, "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.5, pool_depth: 0.4, color_jitter: 0.04 });
 const STEADY = new_handwriting_style();
 
 // `pen` in `colour`, by a steady hand.
@@ -63,11 +63,11 @@ const COPY_ALPHA = 0.4;
 // black, gone over several times:
 // each pass its own copy of the lines, shifted, turned and scaled a little
 // about the eye's centre.
-const EYE_PEN = new_brush_style(new_gradient([NAVY, "#000000"], #{ vertical: true }), "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.85, pool_depth: 0.6, color_jitter: 0.04 });
+const EYE_PEN = new_brush_style(new_gradient([NAVY, "#000000"], #{ vertical: true }), "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.85, pool_depth: 0.6, color_jitter: 0.04 });
 const EYE_INK = new_style(EYE_PEN, new_handwriting_style(#{ stroke_point_jitter: 10.0 }));
 // A second go over the colour, smearing it along the same lines, the
 // brush's width wandering as it goes.
-const SMEAR = new_brush_style("black", "Liquify", 1.0, #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper", pressure_wander: 0.7 });
+const SMEAR = new_brush_style("black", "Liquify", #{ brush_size: 1.0, min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper", pressure_wander: 0.7 });
 const EYE_PASSES = 5;
 const EYE_SHIFT = 8.0;
 const EYE_TURN = 0.04;
@@ -135,7 +135,7 @@ fn draw_eye(center, length, look_at, seed) {
 		canvas.add(eye.wash.translated(off), inked(shade, wash_smear));
 		canvas.add(eye.rim.translated(off), inked(shade, rim_smear));
 	}
-	canvas.add(eye.accent, new_style(new_brush_style(colour.call(0.6), "Ink Pen", 1.2, #{ min_pressure: 0.2, max_pressure: 0.6, color_jitter: global::EYE_JITTER }), global::STEADY));
+	canvas.add(eye.accent, new_style(new_brush_style(colour.call(0.6), "Ink Pen", #{ brush_size: 1.2, min_pressure: 0.2, max_pressure: 0.6, color_jitter: global::EYE_JITTER }), global::STEADY));
 	for p in 0..global::EYE_PASSES {
 		let lines = eye.lines.copy();
 		let grown = 1.0 + random_range(-global::EYE_SCALE, global::EYE_SCALE);
@@ -185,8 +185,8 @@ fn start_page(n) {
 // their edges, through dark navy to black at their centres.
 
 const FLOWER_SIZE = 52.0;
-const VINE_PEN = new_brush_style(new_gradient(["#0b0b0b", "#3f7d47"]), "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.5, pool_depth: 0.4, color_jitter: 0.05 });
-const LEAF_PEN = new_brush_style("#0b0b0b", "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.9, pool_depth: 0.5, color_jitter: 0.05 });
+const VINE_PEN = new_brush_style(new_gradient(["#0b0b0b", "#3f7d47"]), "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.5, pool_depth: 0.4, color_jitter: 0.05 });
+const LEAF_PEN = new_brush_style("#0b0b0b", "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.9, pool_depth: 0.5, color_jitter: 0.05 });
 const VINE_INK = new_style(VINE_PEN, STEADY);
 const LEAF_INK = new_style(LEAF_PEN, STEADY);
 const FLOWER_BLUE = "#2f6dff";

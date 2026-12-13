@@ -1,5 +1,7 @@
 name: Calligraphy
 description: A broad elliptical nib held at a fixed angle, so strokes thicken and thin with direction.
+defaults:
+  brush_size: 4.0
 nodes:
   pen_input:
     type: pen_input

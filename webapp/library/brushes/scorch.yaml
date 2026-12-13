@@ -1,5 +1,7 @@
 name: Scorch
 description: A burn creeping into the parchment, brown at its ragged rim and charred black at its heart, building where it dwells, for singed edges, holes burned through and a candle's mark.
+defaults:
+  brush_size: 14.0
 nodes:
   brush_settings:
     type: brush_settings

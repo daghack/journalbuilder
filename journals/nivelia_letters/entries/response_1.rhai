@@ -11,7 +11,7 @@ const SIZE = 60.0;
 const WIDTH = 1700.0;
 
 let ink = new_gradient([NAVY, DARK_NAVY], #{ vertical: true });
-let pen = new_brush_style(ink, "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.4 });
+let pen = new_brush_style(ink, "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.4 });
 let steady = new_handwriting_style();
 let paragraph = new_paragraph_style(#{ line_height: 2.0, line_start_jitter: SIZE * 0.5 });
 let hand = #{
@@ -94,7 +94,7 @@ let centre = vec2(WIDTH / 2.0, name.max.y + SIZE * 1.2);
 let eye = art::eye(centre, name.width, #{ flat: true });
 let r = eye.iris_radius;
 let wash_color = new_gradient([EYE_TEAL, EYE_DARK_NAVY], #{ center: centre, radius: name.width * 0.18 });
-let eye_brush = |brush, min, max, size| new_brush_style(wash_color, brush, size, #{ min_pressure: min, max_pressure: max, pressure_profile: "taper" });
+let eye_brush = |brush, min, max, size| new_brush_style(wash_color, brush, #{ brush_size: size, min_pressure: min, max_pressure: max, pressure_profile: "taper" });
 // The colour first, under the lines.
 canvas.add(eye.wash, new_style(eye_brush.call("Smooth Watercolor", 0.2, 0.35, r * 0.3), steady));
 canvas.add(eye.rim, new_style(eye_brush.call("Rough Watercolor", 0.6, 0.95, r * 0.12), steady));

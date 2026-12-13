@@ -185,8 +185,8 @@ let bier_shape = new_path().append(slab_top).append(slab_front).append(body).app
 
 // The bier and her on it, all behind her scarf.
 let bier = new_canvas().keep_bare(scarf);
-bier.add(slab_front.hatch(2.2, #{ angle: [0.0], roughness: 0.5 }).erase_inside(field), inks::fine(LID_INK, 1.1));
-bier.add(slab_front.hatch(3.0, #{ angle: [0.9], roughness: 0.6 }).erase_inside(field), inks::fine(ut::indigo(), 0.9));
+bier.add(slab_front.hatch(2.2, #{ angle: [0.0], roughness: 0.5, holes: field }), inks::fine(LID_INK, 1.1));
+bier.add(slab_front.hatch(3.0, #{ angle: [0.9], roughness: 0.6, holes: field }), inks::fine(ut::indigo(), 0.9));
 bier.add(field.hatch(3.4, #{ angle: [0.0], roughness: 0.5 }), inks::fine(ut::teal(), 0.45));
 bier.add(engraving::shade(slab_top, 2.0, #{ angle: [0.0], roughness: 0.4 }), inks::fine(LID_INK, 0.7));
 bier.add(engraving::mass(plinth, new_path(), LID_INK, 1.4));
@@ -258,7 +258,7 @@ let OUT = ut::outside();
 let NZ = #{ fill_rule: "nonzero" };
 
 // An ink pen in `colour` (a colour or a gradient), `width` wide.
-fn pen(colour, width) { new_style(new_brush_style(colour, "Ink Pen", width, #{ min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)) }
+fn pen(colour, width) { new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: width, min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)) }
 
 // ---- the wall, the door, the steps ----
 
@@ -706,8 +706,8 @@ let figure = new_path().append(hair).append(face).append(neck).append(scarf);
 let bare = new_path().append(surface).append(shafts).append(figure).append(bubbles).append(knots).append(sinkers).append(ut::outside());
 let depth = ut::glow([[0.0, DROWNED_SEA], [0.35, DROWNED_TEAL], [0.7, ut::indigo()], [1.0, DROWNED_INK]], vec2(600, B.py0 - 120), 1500.0);
 let dark = new_canvas();
-dark.add(ut::hatched(water, bare, 3.0, 0.04), new_style(new_brush_style(depth, "Ink Pen", 2.2, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)));
-dark.add(ut::hatched(water, bare.copy().append(new_circle(vec2(600, B.py0), 520)), 3.4, 0.62), new_style(new_brush_style(depth, "Ink Pen", 1.6, #{ min_pressure: 0.55, max_pressure: 0.85, pressure_profile: "constant" }), inks::hand(1, 0.0, 0.0)));
+dark.add(ut::hatched(water, bare, 3.0, 0.04), new_style(new_brush_style(depth, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)));
+dark.add(ut::hatched(water, bare.copy().append(new_circle(vec2(600, B.py0), 520)), 3.4, 0.62), new_style(new_brush_style(depth, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.55, max_pressure: 0.85, pressure_profile: "constant" }), inks::hand(1, 0.0, 0.0)));
 // The shafts' and the surface's edges, faint.
 dark.add(shafts.copy().erase_inside(figure), inks::fine(DROWNED_SEA, 0.5));
 
@@ -761,7 +761,7 @@ let NZ = #{ fill_rule: "nonzero" };
 
 // Rough ink laid close, to mass a small shape dark: the lines, and the pen.
 fn massed(region, gap) { region.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero" }) }
-fn rough(ink, gap) { new_style(new_brush_style(ink, "Rough Ink", gap / 2.5, #{ min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()) }
+fn rough(ink, gap) { new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: gap / 2.5, min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()) }
 
 // A lock of hair: a tube along `pts`, `w` across at its root, pointed at
 // its tip.
@@ -1318,8 +1318,8 @@ let night = ut::glow_rings(ut::picture(), things, GLOW, 60.0, 1200.0, 3.2, [0.55
 
 let air = new_canvas();
 let thin = smoke.copy().append(figure).append(moon).append(log_shapes).append(fire_all).append(OUT);
-air.add(wash.hatch(2.6, #{ angle: [0.9], roughness: 0.8, fill_rule: "nonzero" }).erase_inside(thin, NZ), inks::fine(PYRE_TEAL, 0.7));
-air.add(wash.hatch(3.6, #{ angle: [-0.5], roughness: 0.8, fill_rule: "nonzero" }).erase_inside(thin, NZ), inks::fine(PYRE_INDIGO, 0.6));
+air.add(wash.hatch(2.6, #{ angle: [0.9], roughness: 0.8, fill_rule: "nonzero", holes: thin }), inks::fine(PYRE_TEAL, 0.7));
+air.add(wash.hatch(3.6, #{ angle: [-0.5], roughness: 0.8, fill_rule: "nonzero", holes: thin }), inks::fine(PYRE_INDIGO, 0.6));
 air.add(engraving::mass(smoke, figure.copy().append(curls).append(flames).append(OUT), PYRE_INK, 1.3));
 air.add(engraving::mass(moon, moon_rim.copy(), PYRE_INK, 1.1));
 air.add(moon, inks::detail(PYRE_INK, 1.0));
@@ -1389,9 +1389,8 @@ let NZ = #{ fill_rule: "nonzero" };
 // Hatching `gap` apart at `angle` across `region`, `holes` left bare, in
 // an Ink Pen `width` wide coloured by `colour` (a gradient, say): a canvas.
 fn streaked(region, holes, gap, angle, width, colour) {
-	let lines = region.hatch(gap, #{ angle: [angle], roughness: gap * 0.35, fill_rule: "nonzero" });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
-	new_canvas().add(lines, new_style(new_brush_style(colour, "Ink Pen", width, #{ min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)))
+	let lines = region.hatch(gap, #{ angle: [angle], roughness: gap * 0.35, fill_rule: "nonzero", holes: holes });
+	new_canvas().add(lines, new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: width, min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)))
 }
 
 // ---- the stars that spell ----
@@ -1605,7 +1604,7 @@ light.add(engraving::mass(bands, new_path(), WATCHER_BLOOD, 1.0));
 light.add(engraving::mass(lantern, lamp.copy(), WATCHER_INK, 1.0));
 light.add(engraving::mass(cap, new_path(), WATCHER_INK, 1.0));
 light.add(house, inks::detail(WATCHER_INK, 1.0));
-light.add(beams.hatch(4.0, #{ angle: [0.0], roughness: 0.8 }).erase_inside(house, NZ), inks::fine(WATCHER_SEA, 0.5));
+light.add(beams.hatch(4.0, #{ angle: [0.0], roughness: 0.8, holes: house }), inks::fine(WATCHER_SEA, 0.5));
 
 leaf.figures.add(night).add(halo).add(storm).add(coast).add(light);
 journal_entry.add(ut::page(leaf));

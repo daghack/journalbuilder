@@ -1,5 +1,10 @@
 name: Hair
 description: A lock of individual strands with optional twirling
+defaults:
+  brush_size: 6.0
+  max_pressure: 0.9
+  min_pressure: 0.3
+  pressure_profile: taper
 nodes:
   add:
     type: add

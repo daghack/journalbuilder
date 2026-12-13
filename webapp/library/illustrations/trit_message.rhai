@@ -22,9 +22,9 @@ fn inputs(o) {
 fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
-		heading_style: #{ style: new_style(new_brush_style("#9b2318", "Ink Pen", 1.6), hand), type: new_type_style(glyphset("loche_upper"), o.heading_size) },
-		mark_style: #{ style: new_style(new_brush_style("#2b1d12", "Ink Pen", 1.6), hand), type: #{ glyph_scale: o.mark_size } },
-		line_style: #{ style: new_style(new_brush_style("#2b1d12", "Ink Pen", 1.2), hand) },
+		heading_style: #{ style: new_style(new_brush_style("#9b2318", "Ink Pen", #{ brush_size: 1.6 }), hand), type: new_type_style(glyphset("loche_upper"), o.heading_size) },
+		mark_style: #{ style: new_style(new_brush_style("#2b1d12", "Ink Pen", #{ brush_size: 1.6 }), hand), type: #{ glyph_scale: o.mark_size } },
+		line_style: #{ style: new_style(new_brush_style("#2b1d12", "Ink Pen", #{ brush_size: 1.2 }), hand) },
 	}
 }
 

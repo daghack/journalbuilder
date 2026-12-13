@@ -437,7 +437,7 @@ mod tests {
 
     // A 20 by 10 box from (0, 0), drawn without width.
     const BOX: &str = r#"
-        let pen = new_style(new_brush_style("black", "Ink Pen", 0.0001), new_handwriting_style());
+        let pen = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 0.0001 }), new_handwriting_style());
         let c = new_canvas().add(new_rectangle(vec2(10, 5), 20, 10), pen);
     "#;
 
@@ -510,7 +510,7 @@ mod tests {
         // A gradient from left to right across the box, and a picture on it.
         let script = r##"
             let g = new_gradient(["#ff0000", "#0000ff"], #{ from: vec2(0, 0), to: vec2(20, 0) });
-            let pen = new_style(new_brush_style(g, "Ink Pen", 0.0001), new_handwriting_style());
+            let pen = new_style(new_brush_style(g, "Ink Pen", #{ brush_size: 0.0001 }), new_handwriting_style());
             let c = new_canvas().add(new_line(vec2(0, 5), vec2(20, 5)), pen);
             c.commit_to_editor("box");
             journal_entry.add(new_page().add(c));"##;

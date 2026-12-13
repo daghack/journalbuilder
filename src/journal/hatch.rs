@@ -59,11 +59,15 @@ pub struct HatchOptions {
     /// How far inside the outline lines stop, measured along them.
     pub inset: f32,
     pub fill_rule: FillRule,
+    /// Lines on a lattice through this point, each a whole number of
+    /// spacings from it, so shapes side by side are hatched as one; or
+    /// centred on the shape.
+    pub grid: Option<Vec2>,
 }
 
 impl HatchOptions {
     pub fn new(spacing: f32, angle: f32) -> Self {
-        HatchOptions { spacing, angles: vec![angle], roughness: 0.0, bow: 0.0, inset: 0.0, fill_rule: FillRule::Holes }
+        HatchOptions { spacing, angles: vec![angle], roughness: 0.0, bow: 0.0, inset: 0.0, fill_rule: FillRule::Holes, grid: None }
     }
 }
 
@@ -76,17 +80,11 @@ const MIN_LINE: f32 = 0.25;
 pub fn hatch(path: &StrokePath, options: &HatchOptions, rng: &mut dyn RngCore) -> StrokePath {
     // Flat enough that hatching follows curves to well within a line's
     // width, however large the shape.
-    let tolerance = (options.spacing / 40.0).clamp(0.005, 0.25);
-    let rings: Vec<Vec<Vec2>> = path.flattened(tolerance).into_iter()
-        .map(|(points, _)| points)
-        .filter(|points| points.len() >= 3)
-        .collect();
+    let rings = rings(path, options.spacing);
     let mut hatching = StrokePath::new();
     for &angle in &options.angles {
-        let (to_line, from_line) = (Rot2::new(-angle), Rot2::new(angle));
-        // Turned so the lines run along x.
-        let turned: Vec<Vec<Vec2>> = rings.iter().map(|ring| ring.iter().map(|p| to_line * *p).collect()).collect();
-        for (y, x0, x1) in scanlines(&turned, options.spacing, options.fill_rule) {
+        let from_line = Rot2::new(angle);
+        for (_, y, x0, x1) in spans(&rings, angle, options.spacing, options.grid, options.fill_rule) {
             let (x0, x1) = (x0 + options.inset, x1 - options.inset);
             if x1 - x0 < options.spacing * MIN_LINE {
                 continue;
@@ -131,10 +129,31 @@ impl Edge {
     }
 }
 
+/// A shape's rings, flat enough for lines `spacing` apart to follow its
+/// curves to well within a line's width.
+pub(crate) fn rings(path: &StrokePath, spacing: f32) -> Vec<Vec<Vec2>> {
+    let tolerance = (spacing / 40.0).clamp(0.005, 0.25);
+    path.flattened(tolerance).into_iter()
+        .map(|(points, _)| points)
+        .filter(|points| points.len() >= 3)
+        .collect()
+}
+
+/// The insides of `rings` along lines at `angle`, `spacing` apart, turned
+/// so the lines run along x: `(k, y, x0, x1)`, line by line and left to
+/// right, `k` the line's number on the lattice through `grid` (or from the
+/// first line), turned back by `Rot2::new(angle)`.
+pub(crate) fn spans(rings: &[Vec<Vec2>], angle: f32, spacing: f32, grid: Option<Vec2>, rule: FillRule) -> Vec<(i64, f32, f32, f32)> {
+    let to_line = Rot2::new(-angle);
+    let turned: Vec<Vec<Vec2>> = rings.iter().map(|ring| ring.iter().map(|p| to_line * *p).collect()).collect();
+    scanlines(&turned, spacing, grid.map(|origin| (to_line * origin).y), rule)
+}
+
 /// The insides of `rings` along horizontal lines `spacing` apart, as
-/// `(y, x0, x1)`, line by line and left to right. The lines are centred on
-/// the rings, so the hatching is even from edge to edge.
-fn scanlines(rings: &[Vec<Vec2>], spacing: f32, rule: FillRule) -> Vec<(f32, f32, f32)> {
+/// `(k, y, x0, x1)`, line by line and left to right. The lines are centred on
+/// the rings, so the hatching is even from edge to edge, or at whole
+/// numbers `k` of spacings from `origin`.
+fn scanlines(rings: &[Vec<Vec2>], spacing: f32, origin: Option<f32>, rule: FillRule) -> Vec<(i64, f32, f32, f32)> {
     let mut edges: Vec<Edge> = Vec::new();
     for (r, ring) in rings.iter().enumerate() {
         for (i, &a) in ring.iter().enumerate() {
@@ -154,8 +173,18 @@ fn scanlines(rings: &[Vec<Vec2>], spacing: f32, rule: FillRule) -> Vec<(f32, f32
     let (min, max) = edges.iter().fold((f32::MAX, f32::MIN), |(lo, hi), e| (lo.min(e.low.y), hi.max(e.high.y)));
     // As many lines as fit, at least one, centred: half a spacing or more
     // from the extremes, so none runs along a flat top or bottom.
-    let lines = (((max - min) / spacing).floor() as usize).max(1);
-    let first = min + (max - min - (lines - 1) as f32 * spacing) / 2.0;
+    let (first, k0, lines) = match origin {
+        Some(origin) => {
+            // Every lattice line strictly within the extremes.
+            let k0 = ((min - origin) / spacing).floor() as i64 + 1;
+            let k1 = ((max - origin) / spacing).ceil() as i64 - 1;
+            (origin + k0 as f32 * spacing, k0, (k1 - k0 + 1).max(0) as usize)
+        }
+        None => {
+            let lines = (((max - min) / spacing).floor() as usize).max(1);
+            (min + (max - min - (lines - 1) as f32 * spacing) / 2.0, 0, lines)
+        }
+    };
 
     let mut spans = Vec::new();
     let mut active: Vec<&Edge> = Vec::new();
@@ -192,7 +221,7 @@ fn scanlines(rings: &[Vec<Vec2>], spacing: f32, rule: FillRule) -> Vec<(f32, f32
             }
             match (was_inside, inside(depth, rings_inside, rule)) {
                 (false, true) => entered = x,
-                (true, false) => spans.push((y, entered, x)),
+                (true, false) => spans.push((k0 + k as i64, y, entered, x)),
                 _ => {}
             }
         }

@@ -21,7 +21,6 @@
 import "lib/inks" as inks;
 import "lib/chance" as chance;
 import "lib/leaves" as leaves;
-import "lib/labyrinth" as maze;
 import "lib/every_way" as way;
 
 const CARVE = #{ branch: 0.0, straight: 0.35 };
@@ -86,7 +85,7 @@ seed(5101);
 // drowned church's floor, laid in a cross, and round the cross the sea of
 // everything anyone ever wrote, in letters no one can read.
 let g = way::church_ground();
-let lab = way::labyrinth(maze::carve(g.m, 727, CARVE + #{ hug: 0.6 }), g.gin, g.gout, #{
+let lab = way::labyrinth(g.m.carve(727, CARVE + #{ hug: 0.6 }), g.gin, g.gout, #{
 	a_text: way::builder_words("i"), b_text: way::one_line(content("psalter")), a_letters: "FOR", b_letters: "DID",
 	h: 18.0, d: 32.0, thick: 18.0,
 });
@@ -108,7 +107,7 @@ seed(5201);
 // The second leaf: dry-stone walls on a heath at night, and at the far
 // gate the black door from the dreamer's book, standing open.
 let g = way::heath_ground();
-let lab = way::labyrinth(maze::carve(g.m, 1538, CARVE + #{ hug: 0.97 }), g.gin, g.gout, #{
+let lab = way::labyrinth(g.m.carve(1538, CARVE + #{ hug: 0.97 }), g.gin, g.gout, #{
 	a_text: way::builder_words("ii"), b_text: way::one_line(content("nights")), a_letters: "YOU", b_letters: "NOT",
 	h: 19.0, d: 34.0, thick: 20.0,
 });
@@ -135,7 +134,7 @@ const III_ROWS = 14;
 const III_CELL = 84.0;
 const III_AT = vec2(138, 250);
 
-let m = maze::carve(maze::grid(III_COLS, III_ROWS, III_CELL, III_AT, ()), 148, CARVE + #{ hug: 0.6 });
+let m = maze::grid(III_COLS, III_ROWS, III_CELL, #{ at: III_AT }).carve(148, CARVE + #{ hug: 0.6 });
 let gin = [0, 3];
 let gout = [III_COLS * III_ROWS - 1, 1];
 let lab = way::labyrinth(m, gin, gout, #{ a_text: way::builder_words("iii"), b_text: way::one_line(content("mere")), a_letters: "THANK", b_letters: "GO" });
@@ -163,7 +162,7 @@ seed(5401);
 // drowned too; behind its walls the singers' account, their hymn and the
 // undertide's song.
 let g = way::moon_ground();
-let lab = way::labyrinth(maze::carve(g.m, 225, CARVE + #{ hug: 0.5 }), g.gin, g.gout, #{
+let lab = way::labyrinth(g.m.carve(225, CARVE + #{ hug: 0.5 }), g.gin, g.gout, #{
 	a_text: way::builder_words("iv"), b_text: way::one_line(content("account") + " " + content("hymn") + " " + content("song")), a_letters: "EVERY", b_letters: "WE",
 	h: 20.0, d: 35.0, thick: 20.0,
 });
@@ -185,7 +184,7 @@ seed(5501);
 // The fifth leaf: rings of thirteen in beaten gold about the thirteen's
 // table, a candle at each place.
 let g = way::thirteen_ground();
-let lab = way::labyrinth(maze::carve(g.m, 355, CARVE + #{ hug: 0.5 }), g.gin, g.gout, #{
+let lab = way::labyrinth(g.m.carve(355, CARVE + #{ hug: 0.5 }), g.gin, g.gout, #{
 	a_text: way::builder_words("v"), b_text: way::one_line(content("thirteen")), a_letters: "WENT", b_letters: "FOR",
 	h: 19.0, d: 34.0, thick: 18.0,
 });
@@ -206,7 +205,7 @@ seed(5601);
 // stars wouldn't keep their places: three of them, red, wander round the
 // pale one.
 let g = way::almanac_ground();
-let lab = way::labyrinth(maze::carve(g.m, 854, CARVE + #{ hug: 0.75 }), g.gin, g.gout, #{
+let lab = way::labyrinth(g.m.carve(854, CARVE + #{ hug: 0.75 }), g.gin, g.gout, #{
 	a_text: way::builder_words("vi"), b_text: way::one_line(content("watch")), a_letters: "WE", b_letters: "EVERY",
 	h: 17.0, d: 31.0, thick: 18.0,
 });
@@ -239,8 +238,8 @@ const VII_LIFT = 9.0;
 let g = way::halls_ground();
 let f0 = g.floors[0];
 let f1 = g.floors[1];
-let w0 = way::walked(maze::carve(f0.m, 6, CARVE + #{ hug: 0.8 }), f0.gin, f0.gout);
-let w1 = way::walked(maze::carve(f1.m, 7, CARVE + #{ hug: 0.8 }), f1.gin, f1.gout);
+let w0 = way::walked(f0.m.carve(6, CARVE + #{ hug: 0.8 }), f0.gin, f0.gout);
+let w1 = way::walked(f1.m.carve(7, CARVE + #{ hug: 0.8 }), f1.gin, f1.gout);
 let words = way::builder_words("vii");
 let hand = way::builder_hand(17.0, way::ink());
 let quiet = way::builder_hand(13.0, "#8a7a64");
@@ -260,8 +259,8 @@ for f in [[w0, a0, b0], [w1, a1, b1]] {
 	leaf.figures.add(f[1].canvas);
 	leaf.figures.add(f[2].canvas);
 }
-leaf.figures.add(way::blocks(maze::walls(w0.m, 20.0), VII_LIFT));
-leaf.figures.add(way::blocks(maze::walls(w1.m, 20.0), VII_LIFT));
+leaf.figures.add(way::blocks(w0.m.walls(#{ thick: 20.0 }), VII_LIFT));
+leaf.figures.add(way::blocks(w1.m.walls(#{ thick: 20.0 }), VII_LIFT));
 leaf.figures.add(way::stair(w0.m, f0.gout, w1.m, f1.gin, 7));
 let lr = way::mark_hand(30.0, way::red());
 let lg = way::mark_hand(26.0, way::gilt());
@@ -282,7 +281,7 @@ seed(5801);
 // first words of every book, and the reader's own.
 const MIDDLE_OUT = "I came in at the gate and kept my hand on the wall, and it took me everywhere there was. Now I go back the way I came, the other hand on the other wall, and every wall says something else. The bells of Saint Ysolt I have rung eleven years. Since the equinox I have dreamt the same dream. The mere lies black below the hall, and it does not move. Come up, come up, my drowned bright love. Undertide, undertide, take me below. There were eight of us in the loft of the drowned church. They sit at one table, the thirteen. I have kept the watch for three years now. I found a book in the black halls and I read it as it told me to. I went down every way there was, and I am coming back up every one, and none of it was wasted.";
 let g = way::middle_ground();
-let lab = way::labyrinth(maze::carve(g.m, 280, CARVE + #{ hug: 0.7 }), g.gin, g.gout, #{
+let lab = way::labyrinth(g.m.carve(280, CARVE + #{ hug: 0.7 }), g.gin, g.gout, #{
 	a_text: way::builder_words("middle"), b_text: MIDDLE_OUT, a_letters: ".", b_letters: "AND",
 	h: 18.0, d: 33.0, thick: 22.0, bh: 15.0, bd: 30.0, old_ink: way::gilt(), b_refrain: "none of it was wasted, ", b_refrain_ink: "#b89a58",
 });

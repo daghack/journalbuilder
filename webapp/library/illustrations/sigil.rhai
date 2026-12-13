@@ -42,9 +42,9 @@ fn fallbacks(o) {
 	for s in 0..o.base { ordering.push(s); }
 	#{
 		ordering: ordering,
-		line_style: #{ style: new_style(new_brush_style(o.line_ink, "Ink Pen", 2.0, #{ min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "constant" }), hand) },
+		line_style: #{ style: new_style(new_brush_style(o.line_ink, "Ink Pen", #{ brush_size: 2.0, min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "constant" }), hand) },
 		symbol_set: symbol_set("letters", #{ color: o.glyph_ink }),
-		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
 	}
 }
 

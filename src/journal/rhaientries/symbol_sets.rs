@@ -814,7 +814,7 @@ mod tests {
         let mut e = engine(&[], &[("marks", STARS)]);
         let entry = build(&mut e, r##"
             let m = symbol_set("marks");
-            let red = new_style(new_brush_style("#ff0000", "Ink Pen", 3.0), new_handwriting_style());
+            let red = new_style(new_brush_style("#ff0000", "Ink Pen", #{ brush_size: 3.0 }), new_handwriting_style());
             let page = new_page();
             page.add(write_line(m.text([0, 1]), vec2(0, 0), #{}));
             page.add(write_line(m.text([0, 1]), vec2(0, 100), #{ style: red }));

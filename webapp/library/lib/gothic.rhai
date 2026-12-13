@@ -244,7 +244,7 @@ fn looking_glass(_centre, _rx, _ry, ink, o) {
 		let bottom = _centre + vec2(0, _ry + _w);
 		let drop = shapes::closed(shapes::curve([bottom + vec2(-30, -4), bottom + vec2(-22, 30), bottom + vec2(-6, 70), bottom + vec2(0, 96), bottom + vec2(6, 70), bottom + vec2(22, 30), bottom + vec2(30, -4)], 6));
 		c.add(drop, inks::contour(ink, 1.8));
-		c.add(drop.hatch(3.5, #{ angle: [0.9] }).erase_inside(new_circle(bottom + vec2(-10, 24), 18)), inks::detail(ink, 0.8));
+		c.add(drop.hatch(3.5, #{ angle: [0.9], holes: new_circle(bottom + vec2(-10, 24), 18) }), inks::detail(ink, 0.8));
 		rim.append(drop);
 	}
 	#{ canvas: c, glass: glass, outer: rim }
@@ -338,7 +338,7 @@ fn glass_knife(hilt, tip, _w, haft, seed, ink) {
 	let rear = hilt - way * haft;
 	let shaft = new_tube([hilt + way * _w * 0.3, hilt - way * haft * 0.5, rear], [_w * 0.42, _w * 0.4, _w * 0.34]);
 	c.add(shaft, inks::contour(ink, 1.5));
-	c.add(shaft.hatch(2.8, #{ angle: [way.angle() + 1.4], roughness: 0.6 }).erase_inside(new_rectangle(hilt - way * haft * 0.62, _w * 2.0, _w * 2.0).rotate_around(hilt - way * haft * 0.62, way.angle())), inks::detail(ink, 0.8));
+	c.add(shaft.hatch(2.8, #{ angle: [way.angle() + 1.4], roughness: 0.6, holes: new_rectangle(hilt - way * haft * 0.62, _w * 2.0, _w * 2.0).rotate_around(hilt - way * haft * 0.62, way.angle()) }), inks::detail(ink, 0.8));
 	let cord = new_path();
 	for k in 0..9 {
 		let p = hilt - way * (_w * 0.4 + k * _w * 0.16);

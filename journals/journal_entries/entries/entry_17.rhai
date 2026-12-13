@@ -9,7 +9,7 @@
 // The Calligraphy nib in `color`, pressed `weight` times as hard as it
 // presses lightly (Darkly's pressure stops at 1).
 fn calligraphy(color, weight) {
-	let nib = new_brush_style(color, "Calligraphy", 1.5, #{ min_pressure: (0.15 * weight).min(1.0), max_pressure: (0.25 * weight).min(1.0) });
+	let nib = new_brush_style(color, "Calligraphy", #{ brush_size: 1.5, min_pressure: (0.15 * weight).min(1.0), max_pressure: (0.25 * weight).min(1.0) });
 	new_style(nib, new_handwriting_style())
 }
 let svg_look = #{ roughness: 2.0, noise_amplitude: 1.5 };

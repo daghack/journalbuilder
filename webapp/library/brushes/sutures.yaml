@@ -1,5 +1,10 @@
 name: Sutures
 description: "A wound sewn shut: a dark seam down the middle of the stroke, bruised a little either side, crossed at a steady step by stitches, each pulled through a hole either side of it, for scars, the hides of things put together from parts, and the spines of books bound in what they shouldn't be."
+defaults:
+  brush_size: 26.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

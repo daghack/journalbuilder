@@ -114,13 +114,19 @@ fn warp_path(ctx: &NativeCallContext, path: &mut Path, f: &FnPtr, options: &Map)
 fn warp_canvas(ctx: &NativeCallContext, canvas: &mut Canvas, f: &FnPtr, options: &Map) -> RhaiResult<Canvas> {
     const CALLER: &str = "canvas.warp";
     let step = warp_step(CALLER, options)?;
+    warp_canvas_by(canvas, step, |q| call_point(ctx, CALLER, f, q))
+}
+
+/// `canvas` with every point moved by `f`, its strokes `step` apart
+/// first: in place, and given.
+pub(super) fn warp_canvas_by(canvas: &mut Canvas, step: f32, f: impl Fn(PVec) -> RhaiResult<PVec>) -> RhaiResult<Canvas> {
     let mut data = canvas.get();
     let failed: RefCell<Option<Box<EvalAltResult>>> = RefCell::new(None);
     let warp = |p: &mut StrokePath| {
         if failed.borrow().is_some() {
             return;
         }
-        match path_ops::warp(p, step, |q| call_point(ctx, CALLER, f, q)) {
+        match path_ops::warp(p, step, |q| f(q)) {
             Ok(warped) => *p = warped,
             Err(e) => *failed.borrow_mut() = Some(e),
         }
@@ -132,7 +138,7 @@ fn warp_canvas(ctx: &NativeCallContext, canvas: &mut Canvas, f: &FnPtr, options:
     for mark in &mut data.commits {
         for corner in &mut mark.corners {
             if failed.borrow().is_none() {
-                match call_point(ctx, CALLER, f, *corner) {
+                match f(*corner) {
                     Ok(to) => *corner = to,
                     Err(e) => *failed.borrow_mut() = Some(e),
                 }
@@ -334,7 +340,7 @@ mod tests {
     fn warps_bend_paths_and_canvases() {
         assert!(eval_bool(r#"
             let p = new_line(vec2(0, 0), vec2(10, 0)).warp(|p| vec2(p.x, p.x * p.x), #{ step: 1 });
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let c = new_canvas().add(new_line(vec2(0, 0), vec2(8, 0)), ink).warp(|p| p + vec2(0, 3));
             p.points.len() == 11 && p.points.all(|q| (q.y - q.x * q.x).abs() < 1e-3)
                 && c.bounds().min.y > 2.0
@@ -369,7 +375,7 @@ mod tests {
     #[test]
     fn covering_and_keeping_bare() {
         assert!(eval_bool(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let line = new_line(vec2(-50, 0), vec2(50, 0));
             let right = new_rectangle(vec2(30, 0), 60, 20);
             let kept = new_canvas().keep_bare(right, #{ reach: 0 }).add(line, ink);

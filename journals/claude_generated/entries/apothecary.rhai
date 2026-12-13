@@ -89,8 +89,8 @@ for part in ["shelf", "recipe"] {
 		k += 1;
 	}
 }
-let red = new_style(new_brush_style(APOTHECARY_RED, "Ink Pen", 1.2, #{ min_pressure: 0.5, max_pressure: 0.85 }), new_handwriting_style());
-let words = new_style(new_brush_style(APOTHECARY_INK, "Ink Pen", 1.3, #{ min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style());
+let red = new_style(new_brush_style(APOTHECARY_RED, "Ink Pen", #{ brush_size: 1.2, min_pressure: 0.5, max_pressure: 0.85 }), new_handwriting_style());
+let words = new_style(new_brush_style(APOTHECARY_INK, "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style());
 let plain = glyphset("plain");
 journal_entry.add(layout("hint_slips", #{ width: 1200.0, height: 1600.0, rows: 5 }).typeset(#{
 	name: "apothecary_slips",

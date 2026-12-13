@@ -1,5 +1,7 @@
 name: Sanguine
 description: Written in blood and still wet, the line pooling dark at its rim as it dries, swelling into a bead where the pen lingered and darkening toward brown the longer the stroke runs.
+defaults:
+  brush_size: 5.0
 nodes:
   brush_settings:
     type: brush_settings

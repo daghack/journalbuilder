@@ -550,7 +550,7 @@ mod tests {
     /// Run `script` after some shared setup, returning its value.
     fn eval<T: Clone + 'static>(script: &str) -> T {
         let setup = r#"
-            let style = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let font = glyphset("loche_upper");
             let text = "the quick brown fox jumps over the lazy dog and keeps on running ";
             text = text + text + text + text;
@@ -779,7 +779,7 @@ mod tests {
     }
 
     const SPLAT_SETUP: &str = r#"
-        let style = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+        let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
         let base = new_canvas();
         base.add(new_rectangle(vec2(0.0, 0.0), 800.0, 800.0), style);
         base.add(new_circle(vec2(0.0, 0.0), 150.0), style);

@@ -1,6 +1,11 @@
 name: Rastrum
 description: Six even lines drawn at once down the stroke, as a music-ruling pen draws them, each heavier the harder it's pressed, for hatching that follows a form.
 tags: ["svg:lines"]
+defaults:
+  brush_size: 6.0
+  max_pressure: 0.9
+  min_pressure: 0.2
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

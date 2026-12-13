@@ -1,6 +1,6 @@
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { OLD_STYLE, pathOf } from '../journal/journal-files';
-import { readStyle, styleFile } from '../journal/style-builder';
+import { STYLE_VERSION, readStyle, styleFile } from '../journal/style-builder';
 import { JournalStore } from './journal-store.service';
 import { ToolsService, failed } from './tools.service';
 
@@ -16,8 +16,10 @@ export interface OldStyle {
 }
 
 /**
- * Styles were scripts, styles/NAME.rhai; now they're JSON. A journal loaded
- * with scripts has them converted: a script a file can say all of is replaced
+ * A journal loaded is brought up to date: its scripts written for an older
+ * API are converted, and its styles too. Styles were scripts,
+ * styles/NAME.rhai; now they're JSON. A journal loaded with style scripts
+ * has them converted: a script a file can say all of is replaced
  * by the file, and the others are left as they are, and said.
  */
 @Injectable({ providedIn: 'root' })
@@ -38,6 +40,8 @@ export class StyleConversionService {
   }
 
   private async convert(loads: number) {
+    await this.convertScripts(loads);
+    if (this.store.loads() !== loads) return;
     const left: OldStyle[] = [];
     const converted: string[] = [];
     for (const [path, source] of Object.entries(this.store.files())) {
@@ -57,6 +61,29 @@ export class StyleConversionService {
     }
     this.left.set(left);
     if (converted.length) this.converted.set(converted);
+  }
+
+  /**
+   * Every script of the journal written for an older API, brought up to
+   * date (a brush style's size went into its options, say), and every
+   * style file of an older version.
+   */
+  private async convertScripts(loads: number) {
+    for (const [path, source] of Object.entries(this.store.files())) {
+      if (/^styles\/[A-Za-z0-9_]+\.json$/.test(path)) {
+        // A style file of an older version: its lengths in canvas units.
+        try {
+          if (JSON.parse(source)?.version !== STYLE_VERSION) this.store.setFile(path, styleFile(readStyle(source)));
+        } catch {
+          // left for the style editor to say what's wrong with it
+        }
+        continue;
+      }
+      if (!path.endsWith('.rhai') || OLD_STYLE.test(path)) continue;
+      const answer = await this.tools.convertScript(source).catch(() => undefined);
+      if (this.store.loads() !== loads) return;
+      if (answer?.changed) this.store.setFile(path, answer.source);
+    }
   }
 
   private replace(path: string, name: string, file: string) {

@@ -1,5 +1,7 @@
 name: Iron Gall Quill
 description: A cut quill held at a slant, broad one way and a hairline the other, its edge faintly bitten and its ink thinned a little where the parchment's tooth stands proud, for scribed scroll text.
+defaults:
+  brush_size: 2.2
 nodes:
   brush_settings:
     type: brush_settings

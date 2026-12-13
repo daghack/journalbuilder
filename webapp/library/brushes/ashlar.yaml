@@ -1,5 +1,10 @@
 name: Ashlar
 description: Squared stone laid in a course along the stroke. Its beds run either side, a little ragged where the stone is chipped; a joint crosses the course at the end of every block, the blocks of no one length, as a second, slower step leaves a joint out now and then; and the faces are pocked by the chisel, for walls, towers and the frames of doors.
+defaults:
+  brush_size: 24.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

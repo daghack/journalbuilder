@@ -42,11 +42,11 @@ fn inputs(o) {
 
 fn fallbacks(o) {
 	let ink = new_gradient([o.top_ink, o.bottom_ink], #{ vertical: true });
-	let pen = new_brush_style(ink, "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.85, pool_depth: 0.6 });
+	let pen = new_brush_style(ink, "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.85, pool_depth: 0.6 });
 	// The glyphs: the same pen unpooled, so their strokes taper away.
-	let key_pen = new_brush_style(ink, "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15 });
+	let key_pen = new_brush_style(ink, "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15 });
 	// A finer nib for the pupil's small glyphs, pooled at their ends.
-	let pupil_pen = new_brush_style(o.inner_ink, "Rough Ink", 1.2, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.85, pool_depth: 0.6 });
+	let pupil_pen = new_brush_style(o.inner_ink, "Rough Ink", #{ brush_size: 1.2, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.85, pool_depth: 0.6 });
 	let ring = eye_shape(vec2(o.width / 2.0, o.length / 2.0), o.length, o.width);
 	#{
 		lid_style: #{ style: new_style(pen, new_handwriting_style(#{ passes: 2, pass_end_jitter: 2.5 })) },

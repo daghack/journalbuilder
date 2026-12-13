@@ -1,5 +1,10 @@
 name: Veinwork
 description: What runs under the page's skin. The stroke lays nothing down of its own, only bares the vessels already there, thick ones winding and fine ones between, and another stroke beside it finds the same vessels going on.
+defaults:
+  brush_size: 30.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

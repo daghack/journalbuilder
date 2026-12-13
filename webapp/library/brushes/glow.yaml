@@ -1,6 +1,8 @@
 name: Glow
 description: Light about a line, brightest along it and fading smoothly out to nothing, so one stroke round a moon gives it its halo.
 tags: ["svg:soft"]
+defaults:
+  brush_size: 14.0
 nodes:
   brush_settings:
     type: brush_settings

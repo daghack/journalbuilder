@@ -1,5 +1,10 @@
 name: Foxing
 description: The rust that comes up in an old book's paper. The stroke lays no ink of its own, only brings up the spots already waiting in the page, round blots of every size, each pale in the middle and darkest at its rim, with a faint stain round it and fine specks between; another stroke beside it finds the same spots going on, and going over a stroke again brings up nothing more.
+defaults:
+  brush_size: 40.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

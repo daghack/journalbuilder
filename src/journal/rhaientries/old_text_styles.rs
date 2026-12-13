@@ -16,7 +16,7 @@ use super::illustrations;
 use super::locks;
 use super::options::{declared_defaults, unwrap_runtime, Settings};
 use super::text_settings::{ParagraphStyle, TypeStyle, ITALIC_SKEW};
-use super::text_styles::{whole, TextStyleFile, IN_GLYPH_SCALES};
+use super::text_styles::{self, whole, TextStyleFile, IN_GLYPH_SCALES};
 use super::Style;
 use crate::journal::fonts::{Font, FontBook};
 
@@ -94,6 +94,14 @@ pub(super) fn convert(engine: &Engine, book: &FontBook, name: &str, source: &str
         }
     }
     problems.dedup();
+    // Checked as it was, written as files are now.
+    let text = match size {
+        Some(size) => {
+            let Value::Object(file) = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())? else { unreachable!("a style file is an object") };
+            serde_json::to_string_pretty(&Value::Object(text_styles::upgrade(file, size))).map_err(|e| e.to_string())? + "\n"
+        }
+        None => text,
+    };
     Ok(ConvertedStyle { file: text, problems })
 }
 
@@ -350,7 +358,7 @@ fn options() {
 fn style(o) {
 	#{
 		style: new_style(
-			new_brush_style(o.color, "Calligraphy", 1.5, #{ min_pressure: 0.48, max_pressure: 0.96, pressure_profile: "constant" }),
+			new_brush_style(o.color, "Calligraphy", #{ brush_size: 1.5, min_pressure: 0.48, max_pressure: 0.96, pressure_profile: "constant" }),
 			new_handwriting_style(),
 		),
 		type: new_type_style(glyphset("copper"), o.size),
@@ -374,7 +382,7 @@ fn options() {
 fn style(o) {
 	#{
 		style: new_style(
-			new_brush_style(o.color, "Ink Pen", 1.4, #{ min_pressure: 0.4, max_pressure: 0.8 }),
+			new_brush_style(o.color, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.4, max_pressure: 0.8 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: o.size * 0.02, baseline_wander: o.size * 0.08 }),
 		),
 		type: new_type_style(glyphset("plain"), o.size),
@@ -395,7 +403,7 @@ fn options() {
 
 fn style(o) {
 	#{
-		style: new_style(new_brush_style("#9b2318", "Ink Pen", 1.2), new_handwriting_style(#{ glyph_rotation_jitter: 0.04 })),
+		style: new_style(new_brush_style("#9b2318", "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.04 })),
 		type: new_type_style(glyphset("plain"), o.size, #{ italic: true }),
 		paragraph: #{ line_height: 1.3 },
 	}
@@ -424,7 +432,7 @@ fn example() {
     fn a_gradient_default_stays_a_colour_option() {
         let (converted, problems) = file("inked", r##"
             fn options() { #{ size: 26.0, color: new_gradient([[0.0, "hsl(16, 57%, 24%)"], [0.9, "#2b1d12"], [1.0, "#9b2318"]], #{ vertical: true }) } }
-            fn style(o) { #{ style: new_style(new_brush_style(o.color, "Ink Pen", 1.4), new_handwriting_style()), type: new_type_style(glyphset("plain"), o.size) } }
+            fn style(o) { #{ style: new_style(new_brush_style(o.color, "Ink Pen", #{ brush_size: 1.4 }), new_handwriting_style()), type: new_type_style(glyphset("plain"), o.size) } }
         "##);
         assert_eq!(problems, Vec::<String>::new());
         assert_eq!(converted["color"]["vertical"], json!(true));
@@ -445,14 +453,18 @@ fn example() {
                         joined: false,
                     }),
                     paragraph: #{ indent: 1.5, paragraph_gap: 0.8, valign: "center", fit: true, layout: "words", angle: 0.1, split_words: 3, split_padding: 0.3, break_words: true, clearance: 5, overhang: 2 },
-                    spans: #{ warn: #{ style: new_style(new_brush_style("red", "Pencil", 2.0), new_handwriting_style()) } },
+                    spans: #{ warn: #{ style: new_style(new_brush_style("red", "Pencil", #{ brush_size: 2.0 }), new_handwriting_style()) } },
                 }
             }
         "##);
         assert_eq!(problems, Vec::<String>::new());
         assert_eq!(converted["description"], json!("a bit of everything."));
         assert_eq!(converted["pool_depth"], json!(0.25));
-        assert_eq!(converted["pressure_wander_length"], json!(8.0));
+        assert_eq!(converted["version"], json!(2));
+        assert_eq!(converted["pressure_wander_length"], json!(0.2667), "a length, in glyph scales in a file of version 2");
+        assert_eq!(converted["brush_size"], json!(0.04), "and so is the brush's size");
+        assert_eq!(converted["clearance"], json!(0.1667));
+        assert_eq!(converted["spans"]["warn"]["style"]["brush_size"], json!(0.0667), "a span's too");
         assert_eq!(converted["glyph_position_jitter"], json!([0.1, 0.2]), "in glyph scales");
         assert_eq!(converted["space_width"], json!(0.6), "as the glyphset was changed");
         assert_eq!(converted["glyph_scale_factor"], json!(1.5));

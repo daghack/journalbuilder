@@ -20,9 +20,8 @@ import "lib/shapes" as shapes;
 // coarse its edge.
 fn mass(outline, holes, ink, gap) {
 	let c = new_canvas();
-	let lines = outline.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero" });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
-	c.add(lines, new_style(new_brush_style(ink, "Rough Ink", gap / 2.5, #{ min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()));
+	let lines = outline.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero", holes: holes });
+	c.add(lines, new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: gap / 2.5, min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()));
 	c
 }
 
@@ -52,7 +51,7 @@ fn shade(region, gap, o) {
 // `ink`: for the deepest darks, the voids of arches and the yew.
 fn velvet(region, ink, gap) {
 	let c = new_canvas();
-	c.add(region.hatch(gap, #{ angle: [1.2], roughness: gap * 0.5 }), new_style(new_brush_style(ink, "Mezzotint", gap * 0.9, #{
+	c.add(region.hatch(gap, #{ angle: [1.2], roughness: gap * 0.5 }), new_style(new_brush_style(ink, "Mezzotint", #{ brush_size: gap * 0.9,
 		min_pressure: 0.7, max_pressure: 0.95, pressure_profile: "constant",
 	}), new_handwriting_style()));
 	c.add(dark(region, ink, gap * 0.8));
@@ -84,7 +83,7 @@ fn black_water(region, holes, ink, o) {
 	}
 	lines.erase_outside(region, #{ fill_rule: "nonzero" });
 	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
-	c.add(lines, new_style(new_brush_style(ink, "Rough Ink", gap / (o.weight ?? 2.1), #{ min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
+	c.add(lines, new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: gap / (o.weight ?? 2.1), min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
 	c
 }
 

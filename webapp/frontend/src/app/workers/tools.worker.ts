@@ -4,7 +4,7 @@
 // the script worker so neither waits on, or crashes, the other.
 
 import init, {
-  brushNodeTypes, brushTypes, readBrush, writeBrush, chainTypes, convertStyle, illustrationPorts, illustrationPreview, illustrationTypes, lastPanic, layoutPreview, layoutTypes, libraryFiles, lockExamples, lockPorts, lockTypes,
+  brushNodeTypes, brushTypes, readBrush, writeBrush, chainTypes, convertScript, convertStyle, illustrationPorts, illustrationPreview, illustrationTypes, lastPanic, layoutPreview, layoutTypes, libraryFiles, lockExamples, lockPorts, lockTypes,
   previewSvg, readChain, runChain, setJournal, styleChoices, styleTypes, symbolSetPreview, symbolSetTypes, usedLibrary, valueKinds,
 } from '../../../wasm-pkg/scribe_wasm.js';
 import type { ToolFunction, ToolsReply, ToolsRequest } from '../scribe';
@@ -13,7 +13,7 @@ const post = (reply: ToolsReply) => postMessage(reply);
 
 const tools: Record<ToolFunction, (...args: never[]) => unknown> = {
   previewSvg, libraryFiles, usedLibrary, lockTypes, lockPorts, lockExamples, chainTypes, runChain, readChain, valueKinds,
-  illustrationTypes, illustrationPorts, illustrationPreview, layoutTypes, layoutPreview, styleTypes, convertStyle, styleChoices, symbolSetTypes, symbolSetPreview,
+  illustrationTypes, illustrationPorts, illustrationPreview, layoutTypes, layoutPreview, styleTypes, convertStyle, convertScript, styleChoices, symbolSetTypes, symbolSetPreview,
   brushNodeTypes, brushTypes, readBrush, writeBrush,
 };
 

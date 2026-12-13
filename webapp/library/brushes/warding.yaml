@@ -1,5 +1,10 @@
 name: Warding
 description: The band of a ward circle in a single stroke. Two rules run along each side of it, a heavy one outside and a fine one in, a row of dots between them, and across the middle ticks stand at a measured step, every one the same distance from the last, so a ring drawn in it is a circle of warding ready for its names.
+defaults:
+  brush_size: 30.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

@@ -33,143 +33,58 @@ import "lib/shapes" as shapes;
 import "lib/leaves" as leaves;
 import "lib/engraving" as engraving;
 import "lib/black_halls_third_draft" as halls;
+import "lib/halls" as build;
+import "lib/black_halls_common" as common;
 
 // ==== title ====
 
 seed(4101);
 
-// The title: the halls cut open, a block of the desert lifted out with
-// them in it: the dunes on top, a crack in them the sand goes down, and
-// under it hall under hall, the stone cut back to show them: stairs down
-// from one to the next, doors out of all of them into more, the sand
-// going down through a hole in every floor to the bottom, where it's
-// dark; and in one hall down is the wall.
-fn title_world() {
-	let m = #{ course: 2, stretch: 5, paving: 4 };
-	let w = [halls::cube(0, 0, 0, 40, 40, 44, m)];
-	let rooms = [
-		// under the dunes: a hall at the corner, a lesser one beside it
-		halls::cube(8, 21, 36, 33, 20, 7),
-		halls::cube(25, 3, 36, 16, 15, 6),
-		halls::cube(27, 18, 36, 4, 3, 4),
-		// the long hall
-		halls::cube(3, 11, 25, 38, 30, 9),
-		// the hall where down is the wall, and the room beside it
-		halls::cube(11, 19, 15, 30, 22, 8),
-		halls::cube(29, 2, 15, 12, 13, 8),
-		// the bottom
-		halls::cube(5, 5, 3, 36, 36, 10),
-	];
-	let holes = [
-		// the crack, the holes the sand goes down, and a stairwell
-		halls::cube(18, 27, 43, 4, 5, 1),
-		halls::cube(18, 27, 34, 4, 4, 2),
-		halls::cube(18, 27, 23, 4, 4, 2),
-		halls::cube(18, 27, 13, 4, 4, 2),
-		halls::cube(27, 31, 34, 13, 3, 2),
-		// where the stairs cut by the block's sides go up through floors
-		halls::cube(11, 37, 34, 13, 3, 2),
-		halls::cube(37, 19, 23, 3, 13, 2),
-		halls::cube(18, 37, 13, 14, 3, 2),
-	];
-	w = halls::carve_all(w, rooms + holes);
-	// the stair up from the long hall to the hall under the dunes
-	w += halls::flight([27, 31, 25], [0, 0, 1], [1, 0, 0], [0, 1, 0], 11, m + #{ wide: 3 });
-	// pillars down the long hall
-	for k in 0..3 { w.push(halls::cube(8 + 10 * k, 15, 25, 2, 2, 9, m)); }
-	// in the hall where down is the wall: a stair up its back wall the
-	// wall's way, a door in its floor
-	w += halls::flight([11, 22, 17], [1, 0, 0], [0, 1, 0], [0, 0, 1], 12, m + #{ wide: 2, thick: 2, up: 0 });
-	w = halls::door(w, 11, 30, 15, "y", 4, 3, 2);
-	// stairs cut through by the block's sides, the steps in profile
-	w += halls::flight([12, 37, 25], [0, 0, 1], [1, 0, 0], [0, 1, 0], 11, m + #{ wide: 3, thick: 2 });
-	w += halls::flight([37, 31, 15], [0, 0, 1], [0, -1, 0], [1, 0, 0], 10, m + #{ wide: 3, thick: 2 });
-	w += halls::flight([31, 37, 3], [0, 0, 1], [-1, 0, 0], [0, 1, 0], 12, m + #{ wide: 3, thick: 2 });
-	// stairs down to the bottom, round its walls
-	w += halls::flight([5, 41, 3], [0, 0, 1], [0, -1, 0], [1, 0, 0], 10, m + #{ wide: 3, thick: 2 });
-	// doors out of every hall into more
-	w = halls::door(w, 6, 25, 36, "y", 3, 4, 2);
-	w = halls::door(w, 13, 19, 36, "x", 3, 4, 2);
-	w = halls::door(w, 1, 20, 25, "y", 3, 5, 2);
-	w = halls::door(w, 1, 30, 25, "y", 3, 5, 2);
-	w = halls::door(w, 32, 1, 15, "x", 3, 5, 2);
-	w = halls::door(w, 20, 3, 3, "x", 4, 6, 2);
-	w = halls::door(w, 3, 14, 3, "y", 4, 6, 2);
-	w = halls::door(w, 31, 3, 3, "x", 3, 6, 2);
-	// the dunes: the desert's floor over all of it, heaped in ridges
-	// with their steep faces downwind, a cell at a time
-	let dunes = [];
-	for x in 0..40 {
-		let run = 0;
-		let start = 0;
-		for y in 0..=40 {
-			let h = -1;
-			if y < 40 && !(x >= 18 && x < 22 && y >= 27 && y < 32) {
-				let u = (x * 0.8 + y * 0.45) / 11.0;
-				let t = u - u.floor();
-				let pr = if t < 0.72 { t / 0.72 } else { (1.0 - t) / 0.28 };
-				h = (1.6 + 3.6 * pr * (0.65 + 0.35 * (y * 0.19 + x * 0.05).sin())).round().to_int();
-			}
-			if y > 0 && (h != run || y == 40) {
-				if run > 0 { dunes.push(halls::cube(x, start, 44, 1, y - start, run, #{ mat: "sand" })); }
-				start = y;
-			}
-			if y == 0 { start = 0; }
-			run = h;
-		}
-	}
-	// the sand that's come down, on every floor
-	for d in [[14, 25, 36, 10, 8, 1], [16, 24, 25, 10, 12, 1], [15, 25, 15, 9, 10, 1], [10, 16, 3, 24, 22, 1], [16, 24, 4, 12, 12, 1]] {
-		dunes.push(halls::cube(d[0], d[1], d[2], d[3], d[4], d[5], #{ mat: "sand" }));
-	}
-	w + dunes
-}
-
-let v = halls::view(vec2(600, 810), 10.0);
-let world = title_world();
-let zb = halls::build(world, #{});
-let sky = halls::shaft(vec3(20, 20, 200), 60.0, #{ floor: 44.0, power: 1.0, haze: 0.0, glow: 0.0 });
-let crack = halls::shaft(vec3(20, 29, 48), 2.3, #{ floor: 3.0, power: 1.0, haze: 0.8, glow: 0.6, through: true });
+let v = iso::view(vec2(600, 810), 10.0);
+let world = common::title_world();
+let zb = new_iso_world().add(world);
+let sky = iso::shaft(vec3(20, 20, 200), 60.0, #{ floor: 44.0, power: 1.0, haze: 0.0, glow: 0.0 });
+let crack = iso::shaft(vec3(20, 29, 48), 2.3, #{ floor: 3.0, power: 1.0, haze: 0.8, glow: 0.6, through: true });
 // the lamp I camp by, in the long hall
-let camp = halls::lamp(vec3(33, 24, 26.5), 13.0, #{ power: 0.9 });
+let camp = iso::lamp(vec3(33, 24, 26.5), 13.0, #{ power: 0.9 });
 let lights = [sky, crack, camp];
-let st = halls::stone(v, zb, #{ lights: lights, section: [[1, 40], [2, 40]], unlit: [0.82, 0.88, 0.95], joint_black: 0.8, ink: halls::dark_ink(halls::iso(v, vec3(28, 26, 30)), 620.0), sand_ink: "#4a3018" });
+let st = zb.engrave(v, #{ lights: lights, section: [[1, 40], [2, 40]], unlit: [0.82, 0.88, 0.95], joint_black: 0.8, ink: common::dark_ink(v.point(vec3(28, 26, 30)), 620.0), sand_ink: "#4a3018" });
 // at the bottom, in the dark: round the edge of a door
-let hand = halls::fingers(v, #{ f: 2, p: 5 }, 34.0, 6.4, vec2(1, 0), vec2(0, 1), 2.6, 4, 0.3, #{ seed: 8, hook: 0.45, spread: 1.6 });
-let grip = hand.shape.copy().intersect(halls::showing(v, zb, #{ f: 2, p: 5 }, 34, 3, 40, 10));
+let hand = common::fingers(v, #{ f: 2, p: 5 }, 34.0, 6.4, vec2(1, 0), vec2(0, 1), 2.6, 4, 0.3, #{ seed: 8, hook: 0.45, spread: 1.6 });
+let grip = hand.shape.copy().intersect(zb.showing(v, #{ f: 2, p: 5 }, 34, 3, 40, 10));
 st.canvas.keep_bare(grip);
 let pc = new_canvas();
 pc.add(st.canvas);
 // the colour: the dark gone to indigo, the light gold where it falls
 for li in 0..lights.len() {
-	let g = if li == 2 { halls::gold() } else { halls::sun() };
-	pc.add(halls::glaze(st.lit[li][1], g, 0.06, #{}));
-	pc.add(halls::glaze(st.lit[li][0], g, 0.12, #{}));
-	pc.add(halls::glaze(st.beam[li][1], halls::sun(), 0.06, #{}));
-	pc.add(halls::glaze(st.beam[li][0], halls::sun(), 0.12, #{}));
+	let g = if li == 2 { common::gold() } else { common::sun() };
+	pc.add(common::glaze(st.lit[li][1], g, 0.06, #{}));
+	pc.add(common::glaze(st.lit[li][0], g, 0.12, #{}));
+	pc.add(common::glaze(st.beam[li][1], common::sun(), 0.06, #{}));
+	pc.add(common::glaze(st.beam[li][0], common::sun(), 0.12, #{}));
 }
 let falls = [[vec3(20, 29.5, 47.0), vec3(20, 29.5, 37.0)], [vec3(20, 29.0, 36.0), vec3(20, 29.0, 26.0)], [vec3(20, 29.0, 25.0), vec3(20, 29.0, 16.0)], [vec3(20, 29.0, 15.0), vec3(20, 29.0, 4.5)]];
 for (f, k) in falls {
-	let s = halls::stream(v, zb, f[0], f[1], #{ seed: 50 + k, w: 1.1, strands: 13 });
-	pc.add(halls::tint(s.cover, #{ strength: 0.3 }));
+	let s = common::stream(v, zb, f[0], f[1], #{ seed: 50 + k, w: 1.1, strands: 13 });
+	pc.add(common::tint(s.cover, #{ strength: 0.3 }));
 	pc.add(s.canvas, #{ covers: s.cover });
-	let h = halls::cone(v, zb, f[1] - vec3(0, 0, 0.5), 2.4, 1.8, #{ seed: 60 + k });
-	pc.add(halls::tint(h.cover, #{ strength: 0.22 }));
+	let h = common::cone(v, zb, f[1] - vec3(0, 0, 0.5), 2.4, 1.8, #{ seed: 60 + k });
+	pc.add(common::tint(h.cover, #{ strength: 0.22 }));
 	pc.add(h.canvas, #{ covers: h.cover });
 }
 pc.add(halls::pale(grip, halls::pallid(), hand.knuckles, #{ each: hand.each.copy().intersect(grip), rim: halls::pallid_edge() }));
-let leaf = halls::leaf("title", 4102, #{ fox_box: [40, 1190, 1160, 1560] });
+let leaf = common::leaf("title", 4102, #{ fox_box: [40, 1190, 1160, 1560] });
 leaves::place(leaf, pc, 14);
 // the title over it
-let gilt = leaves::title_hand(64.0, halls::gold());
-gilt.style = new_style(new_brush_style(halls::gold(), "Gilt", 64.0 * 0.07, #{ min_pressure: 0.6, max_pressure: 0.95, pressure_profile: "taper" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.015, glyph_scale_jitter: 0.02, passes: 2, pass_end_jitter: 0.64 }));
+let gilt = leaves::title_hand(64.0, common::gold());
+gilt.style = new_style(new_brush_style(common::gold(), "Gilt", #{ brush_size: 64.0 * 0.07, min_pressure: 0.6, max_pressure: 0.95, pressure_profile: "taper" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.015, glyph_scale_jitter: 0.02, passes: 2, pass_end_jitter: 0.64 }));
 let written = write_line("THE BLACK HALLS", vec2(0, 0), gilt);
 let b = written.bounds();
 leaf.figures.add(written.translate_by(vec2(600, 150) - b.center));
 leaves::clear(leaf, new_rectangle(vec2(600, 150), b.max.x - b.min.x + 40, b.max.y - b.min.y + 24), 6);
-halls::jot(leaf, "Being the halls under the sand, drawn as I went down through them, and the way, so that whoever finds this will know it, and not take it. I came alone.", vec2(96, 1250), 1010, #{ size: 28, turn: -0.003 });
-halls::jot(leaf, "Two sets of tracks go down. I came alone.", vec2(560, 1366), 520, #{ size: 29, ink: halls::rust(), turn: 0.01 });
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+common::jot(leaf, "Being the halls under the sand, drawn as I went down through them, and the way, so that whoever finds this will know it, and not take it. I came alone.", vec2(96, 1250), 1010, #{ size: 28, turn: -0.003 });
+common::jot(leaf, "Two sets of tracks go down. I came alone.", vec2(560, 1366), 520, #{ size: 29, ink: common::rust(), turn: 0.01 });
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== city ====
 
@@ -181,38 +96,11 @@ seed(4201);
 // them that meets itself, stairs that go on up a wall sideways; sand
 // lying in the low courts, and coming down in three shafts of light.
 
-// How high the city stands at a cell of its plan (in levels), worked out
-// from the plan's seed: a few broad swells and a little noise, no two
-// cells side by side more than three levels apart.
-fn city_levels(g, seed) {
-	let h = [];
-	for i in 0..g {
-		for j in 0..g {
-			let a = 4.0 + 2.2 * (i * 0.47 + 0.7).sin() + 2.0 * (j * 0.53 + 2.1).cos() + 1.4 * ((i - j) * 0.29).sin();
-			h.push(max(0, min(10, (a + 2.0 * chance::either_way(seed, i * 31 + j, 1)).round().to_int())));
-		}
-	}
-	for pass in 0..4 {
-		for i in 0..g {
-			for j in 0..g {
-				for nb in [[i + 1, j], [i, j + 1]] {
-					if nb[0] >= g || nb[1] >= g { continue; }
-					let a = h[i * g + j];
-					let b = h[nb[0] * g + nb[1]];
-					if a - b > 3 { h[nb[0] * g + nb[1]] = a - 3; }
-					if b - a > 3 { h[i * g + j] = b - 3; }
-				}
-			}
-		}
-	}
-	h
-}
-
 // The city's blocks: cells `c` across, `g` of them each way, a level
 // `lv` cells high. Gives #{ blocks, courts (where the sand lies, as
 // [x, y, z] of each court's middle), tops (each cell's height) }.
 fn city_world(g, c, lv, seed) {
-	let h = city_levels(g, seed);
+	let h = common::city_levels(g, seed);
 	let m = #{ course: 2, stretch: 5, paving: 4 };
 	let kind = [];
 	let tops = [];
@@ -253,23 +141,23 @@ fn city_world(g, c, lv, seed) {
 			let y = j * c;
 			let w = [];
 			if k == "well" {
-				w.push(halls::cube(x, y, -6, c, c, top + 6, m));
-				w.push(halls::cube(x, y, top, c, c, 1, #{ mat: "sand" }));
+				w.push(iso::block(x, y, -6, c, c, top + 6, m));
+				w.push(iso::block(x, y, top, c, c, 1, #{ mat: "sand" }));
 			} else if k == "court" {
-				w.push(halls::cube(x, y, -6, c, c, top + 6, m));
-				w.push(halls::cube(x + 1, y + 1, top, c - 2, c - 2, 1, #{ mat: "sand" }));
-				w.push(halls::cube(x, y, top, c, 1, 2, m));
-				w.push(halls::cube(x, y, top, 1, c, 2, m));
+				w.push(iso::block(x, y, -6, c, c, top + 6, m));
+				w.push(iso::block(x + 1, y + 1, top, c - 2, c - 2, 1, #{ mat: "sand" }));
+				w.push(iso::block(x, y, top, c, 1, 2, m));
+				w.push(iso::block(x, y, top, 1, c, 2, m));
 				courts.push([x + c / 2, y + c / 2, top + 1]);
 			} else {
-				w.push(halls::cube(x, y, -6, c, c, top + 6, m));
+				w.push(iso::block(x, y, -6, c, c, top + 6, m));
 			}
 			if k == "tower" {
 				let th = lv * (3 + (chance::of(seed, i * 31 + j, 3) * 6.0).to_int());
-				let tw = [halls::cube(x + 2, y + 2, top, c - 4, c - 4, th, m)];
-				tw = halls::door(tw, x + 3, y + c - 4, top, "x", 2, 4, 2);
-				tw = halls::door(tw, x + c - 4, y + 3, top + th - 6, "y", 2, 4, 2);
-				if th > 14 { tw = halls::door(tw, x + 3, y + c - 4, top + th / 2, "x", 2, 4, 2); }
+				let tw = [iso::block(x + 2, y + 2, top, c - 4, c - 4, th, m)];
+				tw = build::door(tw, x + 3, y + c - 4, top, "x", 2, 4, 2);
+				tw = build::door(tw, x + c - 4, y + 3, top + th - 6, "y", 2, 4, 2);
+				if th > 14 { tw = build::door(tw, x + 3, y + c - 4, top + th / 2, "x", 2, 4, 2); }
 				w += tw;
 			}
 			// where it drops to the next cell toward the eye: doors in the drop
@@ -283,7 +171,7 @@ fn city_world(g, c, lv, seed) {
 				if r < 0.8 {
 					let p = if dir == 0 { (i + 1) * c } else { (j + 1) * c };
 					let base = if dir == 0 { y } else { x };
-					w = halls::doors(w, if dir == 0 { "y" } else { "x" }, p, base + 1, tops[ni * g + nj], 2, 4, 2, min(d - 1, 4));
+					w = build::doors(w, if dir == 0 { "y" } else { "x" }, p, base + 1, tops[ni * g + nj], 2, 4, 2, min(d - 1, 4));
 					for q in 0..2 { doorlist.push([if dir == 0 { "y" } else { "x" }, p, base + 1 + q * 4, tops[ni * g + nj], 2, min(d - 1, 4)]); }
 				}
 			}
@@ -305,9 +193,9 @@ fn city_world(g, c, lv, seed) {
 				let n = min(d, c - 1);
 				let a = 1 + (chance::of(seed, (i * 31 + j) * 2 + dir, 5) * (c - 4)).to_int();
 				if dir == 0 {
-					stairs += halls::flight([(i + 1) * c + n, j * c + a, ntop], [0, 0, 1], [-1, 0, 0], [0, 1, 0], n, m + #{ wide: 2 });
+					stairs += build::flight([(i + 1) * c + n, j * c + a, ntop], [0, 0, 1], [-1, 0, 0], [0, 1, 0], n, m + #{ wide: 2 });
 				} else {
-					stairs += halls::flight([i * c + a, (j + 1) * c + n, ntop], [0, 0, 1], [0, -1, 0], [1, 0, 0], n, m + #{ wide: 2 });
+					stairs += build::flight([i * c + a, (j + 1) * c + n, ntop], [0, 0, 1], [0, -1, 0], [1, 0, 0], n, m + #{ wide: 2 });
 				}
 			}
 		}
@@ -317,68 +205,56 @@ fn city_world(g, c, lv, seed) {
 	#{ blocks: blocks + stairs, courts: courts, tops: tops, kinds: kind, doors: doorlist }
 }
 
-// The beam that meets itself: along x, along y, back up z to where it
-// began, its first few cells drawn over its last.
-fn city_beam(x, y, z, l) {
-	let o = #{ course: 2, stretch: 6, paving: 0 };
-	[
-		halls::cube(x, y, z, l + 2, 2, 2, o),
-		halls::cube(x + l, y + 2, z, 2, l, 2, o),
-		halls::cube(x + l, y + l, z + 2, 2, 2, l - 2, o),
-		halls::cube(x, y, z, 4, 2, 2, o + #{ lift: 3 * l }),
-	]
-}
-
 const CITY_G = 22;
 const CITY_C = 8;
-let v = halls::view(vec2(600, 630 - (CITY_G / 2 + 1) * CITY_C * 10), 10.0);
+let v = iso::view(vec2(600, 630 - (CITY_G / 2 + 1) * CITY_C * 10), 10.0);
 let city = city_world(CITY_G, CITY_C, 3, 42);
 // the beam that meets itself, over the middle of the city, and a stair
 // that climbs a wall the wall's way up
 let wc = (CITY_G / 2 + 1) * CITY_C;
-let world = city.blocks + city_beam(wc - 8, wc - 8, 42, 16);
+let world = city.blocks + common::city_beam(wc - 8, wc - 8, 42, 16);
 // the stair down the well's far walls, its last steps under the sand,
 // and a door in the wall above it that no stair comes to
 let wm = #{ course: 2, stretch: 5, wide: 2, thick: 2 };
 let w0 = wc - CITY_C;
-world += halls::flight([w0, w0 + 16, -2], [0, 0, 1], [0, -1, 0], [1, 0, 0], 14, wm);
-world.push(halls::cube(w0, w0, 10, 2, 2, 2, wm));
-world += halls::flight([w0 + 2, w0, 12], [0, 0, 1], [1, 0, 0], [0, 1, 0], 14, wm);
-world = halls::door(world, w0 - 2, w0 + 7, 15, "y", 3, 4, 2);
-let zb = halls::build(world, #{});
+world += build::flight([w0, w0 + 16, -2], [0, 0, 1], [0, -1, 0], [1, 0, 0], 14, wm);
+world.push(iso::block(w0, w0, 10, 2, 2, 2, #{ course: 2, stretch: 5 }));
+world += build::flight([w0 + 2, w0, 12], [0, 0, 1], [1, 0, 0], [0, 1, 0], 14, wm);
+world = build::door(world, w0 - 2, w0 + 7, 15, "y", 3, 4, 2);
+let zb = new_iso_world().add(world);
 // the shafts: a great one into the well in the middle, two lesser ones
 // into courts near it
 let mid = vec3(CITY_G / 2 * CITY_C + CITY_C, CITY_G / 2 * CITY_C + CITY_C, -1.0);
-let lights = [halls::shaft(vec3(mid.x, mid.y, 120), 5.5, #{ floor: -1.0, power: 1.2, haze: 1.3 })];
+let lights = [iso::shaft(vec3(mid.x, mid.y, 120), 5.5, #{ floor: -1.0, power: 1.2, haze: 1.3 })];
 let falls = [[mid, 1.6, 5.0, 3.6]];
 let picks = [];
 for cc in city.courts {
-	let q = halls::iso(v, vec3(cc[0], cc[1], cc[2]));
+	let q = v.point(vec3(cc[0], cc[1], cc[2]));
 	if q.x > 260 && q.x < 940 && q.y > 260 && q.y < 1000 && (q - vec2(600, 640)).length() > 220 { picks.push(cc); }
 }
 for (cc, k) in picks {
 	if k >= 2 { break; }
-	lights.push(halls::shaft(vec3(cc[0], cc[1], 120), 2.4, #{ floor: cc[2] * 1.0, power: 1.0, haze: 0.9 }));
+	lights.push(iso::shaft(vec3(cc[0], cc[1], 120), 2.4, #{ floor: cc[2] * 1.0, power: 1.0, haze: 0.9 }));
 	falls.push([vec3(cc[0], cc[1], cc[2]), 0.8, 2.4, 1.9]);
 }
-lights.push(halls::lamp(vec3(mid.x, mid.y, 2), 40.0, #{ power: 0.7 }));
-let st = halls::stone(v, zb, #{ lights: lights, unlit: [0.62, 0.78, 0.92], clip: [70, 90, 1130, 1190], gloom: [600.0, 640.0, 200.0, 600.0, 0.92], black: 0.86, joint_black: 0.74, ink: halls::dark_ink(vec2(600, 600), 640.0), sand_ink: "#4a3018" });
+lights.push(iso::lamp(vec3(mid.x, mid.y, 2), 40.0, #{ power: 0.7 }));
+let st = zb.engrave(v, #{ lights: lights, unlit: [0.62, 0.78, 0.92], clip: [70, 90, 1130, 1190], gloom: [600.0, 640.0, 200.0, 600.0, 0.92], black: 0.86, joint_black: 0.74, ink: common::dark_ink(vec2(600, 600), 640.0), sand_ink: "#4a3018" });
 // what waits in the door no stair comes to
-let hand = halls::fingers(v, #{ f: 1, p: w0 }, w0 + 10.0, 15.6, vec2(1, 0), vec2(0, 1), 3.2, 4, 0.34, #{ seed: 5, hook: 0.45, spread: 1.6 });
-let grip = hand.shape.copy().intersect(halls::showing(v, zb, #{ f: 1, p: w0 }, w0 + 10, 14, w0 + 17, 21));
+let hand = common::fingers(v, #{ f: 1, p: w0 }, w0 + 10.0, 15.6, vec2(1, 0), vec2(0, 1), 3.2, 4, 0.34, #{ seed: 5, hook: 0.45, spread: 1.6 });
+let grip = hand.shape.copy().intersect(zb.showing(v, #{ f: 1, p: w0 }, w0 + 10, 14, w0 + 17, 21));
 st.canvas.keep_bare(grip);
 // and, once that's been seen, in doors all through the dark: the light
 // caught, twice, close together, the further from the light the oftener
 let shine = new_path();
 for (d, k) in city.doors {
 	let pl = if d[0] == "y" { #{ f: 1, p: d[1] - 1 } } else { #{ f: 2, p: d[1] - 1 } };
-	let mid = halls::iso(v, halls::on(pl, d[2] + 1.0, d[3] + d[5] * 0.5));
+	let mid = v.point(build::on(pl, d[2] + 1.0, d[3] + d[5] * 0.5));
 	let r = (mid - vec2(600, 640)).length();
 	if r < 300.0 || mid.x < 100 || mid.x > 1100 || mid.y < 120 || mid.y > 1140 || d[5] < 3 { continue; }
-	if chance::of(4203, k, 1) > 0.08 + 0.3 * halls::ramp(r, 300.0, 520.0) { continue; }
+	if chance::of(4203, k, 1) > 0.08 + 0.3 * common::ramp(r, 300.0, 520.0) { continue; }
 	let c = d[2] + 1.0 + 0.3 * chance::either_way(4203, k, 2);
 	let h = d[3] + d[5] * (0.55 + 0.2 * chance::of(4203, k, 3));
-	let pair = halls::visible_points(v, zb, [halls::on(pl, c - 0.22, h), halls::on(pl, c + 0.22, h)], 0.1);
+	let pair = zb.visible_points(v, [build::on(pl, c - 0.22, h), build::on(pl, c + 0.22, h)], #{ eps: 0.1 });
 	if pair.len() < 2 { continue; }
 	for q in pair { shine.append(new_circle(q, 0.75)); }
 }
@@ -386,36 +262,36 @@ let pc = new_canvas();
 pc.add(st.canvas);
 // the colour: the dark gone to indigo, the light gold where it falls
 for li in 0..lights.len() {
-	let g = if li == lights.len() - 1 { halls::gold() } else { halls::sun() };
-	pc.add(halls::glaze(st.lit[li][1], g, 0.06, #{}));
-	pc.add(halls::glaze(st.lit[li][0], g, 0.12, #{}));
-	pc.add(halls::glaze(st.beam[li][1], halls::sun(), 0.06, #{}));
-	pc.add(halls::glaze(st.beam[li][0], halls::sun(), 0.12, #{}));
+	let g = if li == lights.len() - 1 { common::gold() } else { common::sun() };
+	pc.add(common::glaze(st.lit[li][1], g, 0.06, #{}));
+	pc.add(common::glaze(st.lit[li][0], g, 0.12, #{}));
+	pc.add(common::glaze(st.beam[li][1], common::sun(), 0.06, #{}));
+	pc.add(common::glaze(st.beam[li][0], common::sun(), 0.12, #{}));
 }
 for (f, k) in falls {
 	let land = f[0];
-	let s = halls::stream(v, zb, land + vec3(0, 0, 110), land + vec3(0, 0, f[3] - 0.4), #{ seed: 20 + k, w: f[1], strands: if k == 0 { 17 } else { 11 } });
-	pc.add(halls::tint(s.cover, #{ strength: 0.3 }));
+	let s = common::stream(v, zb, land + vec3(0, 0, 110), land + vec3(0, 0, f[3] - 0.4), #{ seed: 20 + k, w: f[1], strands: if k == 0 { 17 } else { 11 } });
+	pc.add(common::tint(s.cover, #{ strength: 0.3 }));
 	pc.add(s.canvas, #{ covers: s.cover });
-	let h = halls::cone(v, zb, land, f[2], f[3], #{ seed: 30 + k });
-	pc.add(halls::tint(h.cover, #{ strength: 0.22 }));
+	let h = common::cone(v, zb, land, f[2], f[3], #{ seed: 30 + k });
+	pc.add(common::tint(h.cover, #{ strength: 0.22 }));
 	pc.add(h.canvas, #{ covers: h.cover });
 }
-pc.add(halls::motes(v, zb, lights[0], 500, 5), halls::sand_pen("Ink Pen", 0.45, 0.6, 0.85, "constant", #{ warp: 0.0 }));
+pc.add(common::motes(v, zb, lights[0], 500, 5), common::sand_pen("Ink Pen", 0.45, 0.6, 0.85, "constant", #{ warp: 0.0 }));
 pc.add(halls::pale(grip, halls::pallid(), hand.knuckles, #{ each: hand.each.copy().intersect(grip), rim: halls::pallid_edge() }));
 pc.add(shine, inks::fill("#b9ae7c", 0.9));
 let eyes = new_path();
-for q in [vec3(w0 - 1, w0 + 8.4, 17.2), vec3(w0 - 1, w0 + 9.1, 17.2)] { eyes.append(new_circle(halls::iso(v, q), 0.9)); }
+for q in [vec3(w0 - 1, w0 + 8.4, 17.2), vec3(w0 - 1, w0 + 9.1, 17.2)] { eyes.append(new_circle(v.point(q), 0.9)); }
 pc.add(eyes, inks::fill("#d8d2a6", 1.0));
 let frame = new_rectangle(vec2(600, 630), 1050, 1080);
 pc.keep_bare(new_rectangle(vec2(600, 800), 1400, 1800).append(frame));
-pc.add(halls::border(frame));
-let leaf = halls::leaf("city", 4202, #{ fox_box: [40, 1180, 1160, 1560] });
+pc.add(common::border(frame));
+let leaf = common::leaf("city", 4202, #{ fox_box: [40, 1180, 1160, 1560] });
 leaves::place(leaf, pc, 12);
-halls::jot(leaf, "The first hall is not a hall. It is a city, and it goes on past the light every way, terrace under terrace, and every wall of it is doors.", vec2(84, 1206), 1030, #{ size: 28, turn: -0.003 });
-halls::jot(leaf, "I counted three hundred doors and stopped. None of them is shut. The sand comes down into the well in the middle and the stair goes down the well to meet it. I slept at its foot, in the light.", vec2(76, 1306), 1050, #{ size: 27, turn: 0.003 });
-halls::jot(leaf, "There is a door in the wall of the well that no stair comes to. In the morning there was sand on the stone under it, fresh, as if something had leaned out.", vec2(300, 1442), 820, #{ size: 27, ink: halls::rust(), turn: -0.008 });
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+common::jot(leaf, "The first hall is not a hall. It is a city, and it goes on past the light every way, terrace under terrace, and every wall of it is doors.", vec2(84, 1206), 1030, #{ size: 28, turn: -0.003 });
+common::jot(leaf, "I counted three hundred doors and stopped. None of them is shut. The sand comes down into the well in the middle and the stair goes down the well to meet it. I slept at its foot, in the light.", vec2(76, 1306), 1050, #{ size: 27, turn: 0.003 });
+common::jot(leaf, "There is a door in the wall of the well that no stair comes to. In the morning there was sand on the stone under it, fresh, as if something had leaned out.", vec2(300, 1442), 820, #{ size: 27, ink: common::rust(), turn: -0.008 });
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== slept ====
 
@@ -502,11 +378,11 @@ fn slept_hand(root, dir) {
 	out.union(new_path(), #{ fill_rule: "nonzero" })
 }
 
-let leaf = halls::leaf("slept", 4232, #{ grit: 1.2 });
+let leaf = common::leaf("slept", 4232, #{ grit: 1.2 });
 let C = vec2(570, 560);
 let fig = new_canvas();
 let umber = "#3e2714";
-let ink = halls::ink();
+let ink = common::ink();
 // how far the drawing goes: where the light gives out
 let edge = [];
 for j in 0..48 {
@@ -586,8 +462,8 @@ pressed.append(prints);
 pressed = pressed.union(new_path(), #{ fill_rule: "nonzero" });
 // the colour: the sand, and the light falling on it from the top of the
 // well, the dark round it
-fig.add(halls::glaze(blob, "#c9a46a", 0.14, #{ gap: 18.0 }));
-fig.add(halls::glow(C + vec2(30, 60), 330.0, "#e3b24c", 0.2));
+fig.add(common::glaze(blob, "#c9a46a", 0.14, #{ gap: 18.0 }));
+fig.add(common::glow(C + vec2(30, 60), 330.0, "#e3b24c", 0.2));
 // the ripples the wind left, all one way, broken
 let rip = new_path();
 let dirw = vec2(0.94, 0.34);
@@ -604,17 +480,17 @@ for r in -40..40 {
 	if pts.len() > 1 { rip.append(new_polyline(pts)); }
 }
 rip = rip.erase_inside(pressed.copy().offset(5.0, #{}), #{});
-fig.add(rip, halls::sand_pen("Ink Pen", 0.9, 0.25, 0.7, "taper", #{ ink: "rgba(92, 64, 32, 0.7)", warp: 1.5 }));
+fig.add(rip, common::sand_pen("Ink Pen", 0.9, 0.25, 0.7, "taper", #{ ink: "rgba(92, 64, 32, 0.7)", warp: 1.5 }));
 // the dark at the edge of the light, inside it
-fig.add(blob.copy().offset(-30.0, #{}), new_style(new_brush_style(halls::indigo(), "Airbrush", 56.0, #{ min_pressure: 0.2, max_pressure: 0.24, pressure_profile: "constant" }), new_handwriting_style()));
-fig.add(blob.copy().offset(-8.0, #{}), new_style(new_brush_style(halls::deep(), "Airbrush", 26.0, #{ min_pressure: 0.3, max_pressure: 0.34, pressure_profile: "constant" }), new_handwriting_style()));
+fig.add(blob.copy().offset(-30.0, #{}), new_style(new_brush_style(common::indigo(), "Airbrush", #{ brush_size: 56.0, min_pressure: 0.2, max_pressure: 0.24, pressure_profile: "constant" }), new_handwriting_style()));
+fig.add(blob.copy().offset(-8.0, #{}), new_style(new_brush_style(common::deep(), "Airbrush", #{ brush_size: 26.0, min_pressure: 0.3, max_pressure: 0.34, pressure_profile: "constant" }), new_handwriting_style()));
 // what's pressed in: its edges, the shadow down the side the light's on
 let hollows = new_canvas();
 let shade = |region, d| region.copy().subtract(region.translated(vec2(d, d)));
-hollows.add(halls::ruled(shade.call(band, 12.0), 3.0, 0.9), halls::hatch_pen(umber, 0.8));
-hollows.add(halls::ruled(shade.call(bed, 12.0), 3.0, 0.9), halls::hatch_pen(umber, 0.8));
-hollows.add(halls::ruled(shade.call(hands, 3.5), 2.6, 0.9), halls::hatch_pen(umber, 0.55));
-hollows.add(halls::ruled(shade.call(prints, 4.0), 2.6, 0.9), halls::hatch_pen(umber, 0.55));
+hollows.add(common::ruled(shade.call(band, 12.0), 3.0, 0.9), common::hatch_pen(umber, 0.8));
+hollows.add(common::ruled(shade.call(bed, 12.0), 3.0, 0.9), common::hatch_pen(umber, 0.8));
+hollows.add(common::ruled(shade.call(hands, 3.5), 2.6, 0.9), common::hatch_pen(umber, 0.55));
+hollows.add(common::ruled(shade.call(prints, 4.0), 2.6, 0.9), common::hatch_pen(umber, 0.55));
 // the blanket's folds, where I lay
 let folds = new_path();
 for k in 0..5 {
@@ -666,7 +542,7 @@ label.call("HANDS", vec2(400, 920), ());
 label.call("THEN MINE", vec2(520, 1330), ());
 fig.add(labels);
 // and by its head, in its red
-let warm = write_line("warm", vec2(0, 0), leaves::note_hand(26.0, halls::rust()));
+let warm = write_line("warm", vec2(0, 0), leaves::note_hand(26.0, common::rust()));
 let wb = warm.bounds();
 fig.add(warm.translate_by(head_at + vec2(-30, 64) - wb.center));
 leaves::place(leaf, fig, 10);
@@ -674,74 +550,45 @@ let words = write_line("WHERE I SLEPT", vec2(0, 0), leaves::title_hand(38.0, ink
 let tb = words.bounds();
 leaf.figures.add(words.translate_by(vec2(600, 66) - tb.center));
 leaves::clear(leaf, new_rectangle(vec2(600, 66), tb.max.x - tb.min.x + 40, tb.max.y - tb.min.y + 24), 6);
-halls::jot(leaf, "I woke at the foot of the stair, in the light, and the sand round me was smooth, in a ring, as if something long had lain round me all night, close, as a dog lies round a fire.", vec2(84, 1350), 1030, #{ size: 27, turn: -0.003 });
-halls::jot(leaf, "Its tracks go down the stair beside mine. Where they begin, they are hands.", vec2(170, 1492), 900, #{ size: 27, turn: 0.004 });
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+common::jot(leaf, "I woke at the foot of the stair, in the light, and the sand round me was smooth, in a ring, as if something long had lain round me all night, close, as a dog lies round a fire.", vec2(84, 1350), 1030, #{ size: 27, turn: -0.003 });
+common::jot(leaf, "Its tracks go down the stair beside mine. Where they begin, they are hands.", vec2(170, 1492), 900, #{ size: 27, turn: 0.004 });
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== well ====
 
 seed(4251);
 
-// The second hall: a stairwell, cut open, going down. Its stair goes
-// round its four walls a flight to a wall, a door at every turn, the
-// sand coming down the middle; the light from the top gives out a few
-// turns down, and the stair goes on.
-fn well_world(sides) {
-	let m = #{ course: 2, stretch: 5, paving: 3 };
-	let hgt = sides * 8 + 4;
-	// the two far walls; the near two cut away, the stair left standing
-	let w = [halls::cube(0, 0, 0, 3, 23, hgt, m), halls::cube(3, 0, 0, 20, 3, hgt, m)];
-	let wm = m + #{ wide: 3, thick: 2, deep: 2 };
-	let corners = [[3, 3], [20, 3], [20, 20], [3, 20]];
-	let z = hgt;
-	for k in 0..sides {
-		let c = corners[k % 4];
-		w.push(halls::cube(c[0], c[1], z - 2, 3, 3, 2, wm));
-		let f = z - 8;
-		w += if k % 4 == 0 { halls::flight([20, 3, f], [0, 0, 1], [-1, 0, 0], [0, 1, 0], 7, wm) }
-			else if k % 4 == 1 { halls::flight([20, 20, f], [0, 0, 1], [0, -1, 0], [1, 0, 0], 7, wm) }
-			else if k % 4 == 2 { halls::flight([6, 20, f], [0, 0, 1], [1, 0, 0], [0, 1, 0], 7, wm) }
-			else { halls::flight([3, 6, f], [0, 0, 1], [0, 1, 0], [1, 0, 0], 7, wm) };
-		// a door off every landing on the far walls
-		if k % 4 == 0 { w = halls::door(w, 3, 1, z, "x", 3, 5, 2); w = halls::door(w, 1, 3, z, "y", 3, 5, 2); }
-		if k % 4 == 1 { w = halls::door(w, 20, 1, z, "x", 3, 5, 2); }
-		if k % 4 == 3 { w = halls::door(w, 1, 20, z, "y", 3, 5, 2); }
-		z -= 8;
-	}
-	w
-}
-
 const WELL_SIDES = 10;
-let v = halls::view(vec2(600, 1000), 10.5);
-let world = well_world(WELL_SIDES);
-let zb = halls::build(world, #{});
+let v = iso::view(vec2(600, 1000), 10.5);
+let world = common::well_world(WELL_SIDES);
+let zb = new_iso_world().add(world);
 let top = WELL_SIDES * 8 + 4;
-let lights = [halls::shaft(vec3(11.5, 11.5, top + 40), 5.0, #{ floor: 0.0, power: 1.0, haze: 0.6, glow: 0.35, through: true }), halls::lamp(vec3(11.5, 11.5, top + 6), 40.0, #{ power: 0.8 })];
-let st = halls::stone(v, zb, #{ lights: lights, unlit: [0.8, 0.86, 0.94], joint_black: 0.8, gloom: [600.0, 0.0, 500.0, 1250.0, 0.9], ink: halls::dark_ink_down(120.0, 1240.0), sand_ink: "#4a3018" });
+let lights = [iso::shaft(vec3(11.5, 11.5, top + 40), 5.0, #{ floor: 0.0, power: 1.0, haze: 0.6, glow: 0.35, through: true }), iso::lamp(vec3(11.5, 11.5, top + 6), 40.0, #{ power: 0.8 })];
+let st = zb.engrave(v, #{ lights: lights, unlit: [0.8, 0.86, 0.94], joint_black: 0.8, gloom: [600.0, 0.0, 500.0, 1250.0, 0.9], ink: common::dark_ink_down(120.0, 1240.0), sand_ink: "#4a3018" });
 // below, as far below as the light goes: round the edge of a door
-let hand = halls::fingers(v, #{ f: 1, p: 3 }, 20.0, 30.4, vec2(-1, 0), vec2(0, 1), 4.0, 4, 0.3, #{ seed: 9, hook: 0.5, spread: 2.4 });
-let grip = hand.shape.copy().intersect(halls::showing(v, zb, #{ f: 1, p: 3 }, 15, 27, 20, 34));
+let hand = common::fingers(v, #{ f: 1, p: 3 }, 20.0, 30.4, vec2(-1, 0), vec2(0, 1), 4.0, 4, 0.3, #{ seed: 9, hook: 0.5, spread: 2.4 });
+let grip = hand.shape.copy().intersect(zb.showing(v, #{ f: 1, p: 3 }, 15, 27, 20, 34));
 st.canvas.keep_bare(grip);
 let pc = new_canvas();
 pc.add(st.canvas);
 // the colour: the dark gone to indigo, the light gold where it falls
 for li in 0..lights.len() {
-	let g = if li == 1 { halls::gold() } else { halls::sun() };
-	pc.add(halls::glaze(st.lit[li][1], g, 0.06, #{}));
-	pc.add(halls::glaze(st.lit[li][0], g, 0.12, #{}));
-	pc.add(halls::glaze(st.beam[li][1], halls::sun(), 0.06, #{}));
-	pc.add(halls::glaze(st.beam[li][0], halls::sun(), 0.12, #{}));
+	let g = if li == 1 { common::gold() } else { common::sun() };
+	pc.add(common::glaze(st.lit[li][1], g, 0.06, #{}));
+	pc.add(common::glaze(st.lit[li][0], g, 0.12, #{}));
+	pc.add(common::glaze(st.beam[li][1], common::sun(), 0.06, #{}));
+	pc.add(common::glaze(st.beam[li][0], common::sun(), 0.12, #{}));
 }
-let s = halls::stream(v, zb, vec3(11.5, 11.5, top + 1.0), vec3(11.5, 11.5, -8.0), #{ seed: 70, w: 0.9, strands: 13, spread: 0.5 });
-pc.add(halls::tint(s.cover, #{ strength: 0.3 }));
+let s = common::stream(v, zb, vec3(11.5, 11.5, top + 1.0), vec3(11.5, 11.5, -8.0), #{ seed: 70, w: 0.9, strands: 13, spread: 0.5 });
+pc.add(common::tint(s.cover, #{ strength: 0.3 }));
 pc.add(s.canvas, #{ covers: s.cover });
 pc.add(halls::pale(grip, halls::pallid(), hand.knuckles, #{ each: hand.each.copy().intersect(grip), rim: halls::pallid_edge() }));
-let leaf = halls::leaf("well", 4252, #{ fox_box: [40, 1250, 1160, 1560] });
+let leaf = common::leaf("well", 4252, #{ fox_box: [40, 1250, 1160, 1560] });
 leaves::place(leaf, pc, 14);
-halls::jot(leaf, "The second hall is a stair: round its walls, a flight to a wall and a door at every turn, and down. I have been going down it for two days.", vec2(80, 1290), 1040, #{ size: 27, turn: -0.003 });
-halls::jot(leaf, "I have stopped opening the doors. Behind every one of them is the stair, going down.", vec2(90, 1392), 1010, #{ size: 27, turn: 0.004 });
-halls::jot(leaf, "Something is on the stair below me, as far below as the light goes. When I stop, it stops.", vec2(320, 1466), 800, #{ size: 27, ink: halls::rust(), turn: -0.008 });
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+common::jot(leaf, "The second hall is a stair: round its walls, a flight to a wall and a door at every turn, and down. I have been going down it for two days.", vec2(80, 1290), 1040, #{ size: 27, turn: -0.003 });
+common::jot(leaf, "I have stopped opening the doors. Behind every one of them is the stair, going down.", vec2(90, 1392), 1010, #{ size: 27, turn: 0.004 });
+common::jot(leaf, "Something is on the stair below me, as far below as the light goes. When I stop, it stops.", vec2(320, 1466), 800, #{ size: 27, ink: common::rust(), turn: -0.008 });
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== downs ====
 
@@ -749,103 +596,53 @@ seed(4301);
 
 const DOWNS_N = 48;
 
-// One down's hall: what stands on the floor at z = 0, all of it lower
-// than it is far from the two walls, so the hall turned onto either wall
-// never meets it.
-fn downs_world() {
-	let w = [];
-	let mason = #{ course: 2, stretch: 5, paving: 5 };
-	// the dais, and steps up to it
-	w.push(halls::cube(22, 22, 0, 18, 18, 3, mason));
-	w += halls::flight([43, 25, 0], [0, 0, 1], [-1, 0, 0], [0, 1, 0], 3, mason + #{ wide: 12 });
-	w += halls::flight([25, 43, 0], [0, 0, 1], [0, -1, 0], [1, 0, 0], 3, mason + #{ wide: 12 });
-	// the black door standing on it
-	w.push(halls::cube(28, 33, 3, 2, 2, 13, mason));
-	w.push(halls::cube(35, 33, 3, 2, 2, 13, mason));
-	w.push(halls::cube(27, 33, 16, 11, 2, 2, mason));
-	w.push(halls::cube(30, 33, 3, 5, 1, 13, #{ mat: "void" }));
-	// an arcade along the dais's back
-	for k in 0..4 { w.push(halls::cube(23, 24 + k * 4, 3, 2, 2, 7, mason)); }
-	w.push(halls::cube(23, 24, 10, 2, 14, 2, mason));
-	// the long stair up to the knot
-	w += halls::flight([12, 40, 0], [0, 0, 1], [0, -1, 0], [1, 0, 0], 20, mason + #{ wide: 4 });
-	// a house with doors, at the far edge, and a stair to its roof
-	let house = [halls::cube(34, 6, 0, 11, 8, 7, mason)];
-	house = halls::door(house, 36, 12, 0, "x", 3, 3, 2);
-	house = halls::door(house, 41, 12, 0, "x", 3, 3, 2);
-	house = halls::door(house, 43, 8, 0, "y", 3, 3, 2);
-	w += house;
-	w += halls::flight([27, 8, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0], 7, mason + #{ wide: 3 });
-	// a tower at the near corner, its door up where no floor reaches
-	let tower = [halls::cube(40, 40, 0, 5, 5, 22, mason)];
-	tower = halls::door(tower, 44, 41, 15, "y", 3, 4, 2);
-	tower = halls::door(tower, 41, 44, 3, "x", 3, 4, 2);
-	w += tower;
-	// a low wall along the near edge, doors through it
-	let rim = [halls::cube(6, 44, 0, 14, 2, 5, mason)];
-	rim = halls::door(rim, 9, 44, 0, "x", 3, 3, 2);
-	rim = halls::door(rim, 14, 44, 0, "x", 3, 3, 2);
-	w += rim;
-	w
-}
-
-// What's cut into each floor, below where the other halls can reach: a
-// court sunk in it, sand lying in the bottom, and a stair down.
-fn downs_floor() {
-	let f = [halls::cube(0, 0, -4, 48, 48, 4, #{ paving: 6, course: 2, stretch: 6 })];
-	f = halls::carve(f, halls::cube(6, 24, -3, 9, 10, 3));
-	f.push(halls::cube(6, 24, -3, 9, 10, 1, #{ mat: "sand" }));
-	f += halls::flight([6, 24, -2], [0, 0, 1], [1, 0, 0], [0, 1, 0], 2, #{ wide: 3, paving: 6 });
-	f
-}
-
 let N = DOWNS_N;
-let v = halls::view(vec2(600, 870), 10.0);
-let one = downs_floor() + downs_world();
-let two = halls::turned(one);
-let three = halls::turned(two);
+let v = iso::view(vec2(600, 870), 10.0);
+let one = common::downs_floor() + common::downs_world();
+let two = build::turned(one);
+let three = build::turned(two);
 let world = one + two + three;
 // the knot where the three stairs meet, a door in each face
-let knot = [halls::cube(12, 12, 12, 8, 8, 8, #{ course: 2, stretch: 4, paving: 4 })];
-let kd = halls::doorway(18, 14, 12, "y", 4, 2, 3, 1);
-let kv = halls::every(halls::doorway(18, 14, 12, "y", 4, 1, 3, 1), #{ mat: "void" });
-knot = halls::carve_all(knot, kd);
-knot = halls::carve_all(knot, halls::turned(kd));
-knot = halls::carve_all(knot, halls::turned(halls::turned(kd)));
-world += knot + kv + halls::turned(kv) + halls::turned(halls::turned(kv));
+let knot = [iso::block(12, 12, 12, 8, 8, 8, #{ course: 2, stretch: 4, paving: 4 })];
+let kd = build::doorway(18, 14, 12, "y", 4, 2, 3, 1);
+let kv = build::every(build::doorway(18, 14, 12, "y", 4, 1, 3, 1), #{ mat: "void" });
+knot = iso::carve(knot, kd);
+knot = iso::carve(knot, build::turned(kd));
+knot = iso::carve(knot, build::turned(build::turned(kd)));
+world += knot + kv + build::turned(kv) + build::turned(build::turned(kv));
 // the holes the sand comes in by, each in a wall that's another's floor
 let hole = vec3(-0.5, 26.5, 45.5);
 let land = vec3(10.5, 26.5, -2.0);
-let holes = [halls::cube(-4, 25, 44, 4, 3, 3)];
-world = halls::carve_all(world, holes + halls::turned(holes) + halls::turned(halls::turned(holes)));
-let backs = [halls::cube(-4, 25, 44, 1, 3, 3, #{ mat: "void" })];
-world += backs + halls::turned(backs) + halls::turned(halls::turned(backs));
-let zb = halls::build(world, #{});
-let lights = [halls::lamp(vec3(24, 24, 24), 58.0, #{ power: 1.5 })];
+let holes = [iso::block(-4, 25, 44, 4, 3, 3)];
+world = iso::carve(world, holes + build::turned(holes) + build::turned(build::turned(holes)));
+let backs = [iso::block(-4, 25, 44, 1, 3, 3, #{ mat: "void" })];
+world += backs + build::turned(backs) + build::turned(build::turned(backs));
+let zb = new_iso_world().add(world);
+let lights = [iso::lamp(vec3(24, 24, 24), 58.0, #{ power: 1.5 })];
 let falls = [];
 for (d, k) in ["z", "x", "y"] {
 	let top = hole;
 	let bot = land;
-	for i in 0..k { top = halls::turned_point(top); bot = halls::turned_point(bot); }
+	for i in 0..k { top = build::turned_point(top); bot = build::turned_point(bot); }
 	falls.push([d, top, bot]);
-	lights.push(halls::shaft(bot - halls::fall(d).g * 46.0, 3.2, #{ floor: if d == "z" { bot.z } else if d == "x" { bot.x } else { bot.y }, down: d, power: 1.0, haze: 1.6 }));
+	lights.push(iso::shaft(bot - common::fall(d).g * 46.0, 3.2, #{ floor: if d == "z" { bot.z } else if d == "x" { bot.x } else { bot.y }, down: d, power: 1.0, haze: 1.6 }));
 }
-let st = halls::stone(v, zb, #{ lights: lights, lit: [0.03, 0.03, 0.03], unlit: [0.9, 0.9, 0.9], ink: halls::dark_ink(halls::iso(v, vec3(24, 24, 24)), 560.0), sand_ink: "#4a3018" });
+let st = zb.engrave(v, #{ lights: lights, lit: [0.03, 0.03, 0.03], unlit: [0.9, 0.9, 0.9], ink: common::dark_ink(v.point(vec3(24, 24, 24)), 560.0), sand_ink: "#4a3018" });
 // what watches: fingers round the corner of the tower, high up, from
 // behind it; and in the dark of its high door, the light caught twice
-let hand = halls::fingers(v, #{ f: 1, p: 45 }, 40.0, 13.4, vec2(1, 0), vec2(0, 1), 3.4, 4, 0.36, #{ seed: 3, hook: 0.4, spread: 1.7 });
-let grip = hand.shape.copy().intersect(halls::showing(v, zb, #{ f: 1, p: 45 }, 40.0, 0.0, 45.0, 22.0));
+let hand = common::fingers(v, #{ f: 1, p: 45 }, 40.0, 13.4, vec2(1, 0), vec2(0, 1), 3.4, 4, 0.36, #{ seed: 3, hook: 0.4, spread: 1.7 });
+let grip = hand.shape.copy().intersect(zb.showing(v, #{ f: 1, p: 45 }, 40.0, 0.0, 45.0, 22.0));
 st.canvas.keep_bare(grip);
-let glints = [halls::iso(v, vec3(44, 42.2, 17.6)), halls::iso(v, vec3(44, 42.9, 17.6))];
+let glints = [v.point(vec3(44, 42.2, 17.6)), v.point(vec3(44, 42.9, 17.6))];
 let pc = new_canvas();
 pc.add(st.canvas);
 // the colour: the dark gone to indigo, the light gold where it falls
 for li in 0..lights.len() {
-	let g = if li == 0 { halls::gold() } else { halls::sun() };
-	pc.add(halls::glaze(st.lit[li][1], g, 0.06, #{}));
-	pc.add(halls::glaze(st.lit[li][0], g, 0.12, #{}));
-	pc.add(halls::glaze(st.beam[li][1], halls::sun(), 0.06, #{}));
-	pc.add(halls::glaze(st.beam[li][0], halls::sun(), 0.12, #{}));
+	let g = if li == 0 { common::gold() } else { common::sun() };
+	pc.add(common::glaze(st.lit[li][1], g, 0.06, #{}));
+	pc.add(common::glaze(st.lit[li][0], g, 0.12, #{}));
+	pc.add(common::glaze(st.beam[li][1], common::sun(), 0.06, #{}));
+	pc.add(common::glaze(st.beam[li][0], common::sun(), 0.12, #{}));
 }
 pc.add(halls::pale(grip, halls::pallid(), hand.knuckles, #{ each: hand.each.copy().intersect(grip), rim: halls::pallid_edge() }));
 let eyes = new_path();
@@ -853,21 +650,21 @@ for q in glints { eyes.append(new_circle(q, 0.9)); }
 pc.add(eyes, inks::fill("#d8d2a6", 1.0));
 for fl in falls {
 	let d = fl[0];
-	let heap = halls::cone(v, zb, fl[2], 3.4, 2.8, #{ seed: 4, down: d });
-	let fall = halls::stream(v, zb, fl[1], fl[2] - halls::fall(d).g * 2.4, #{ seed: 7, down: d, w: 0.9, strands: 13, spread: 0.8 });
-	pc.add(halls::tint(heap.cover, #{ strength: 0.25 }));
+	let heap = common::cone(v, zb, fl[2], 3.4, 2.8, #{ seed: 4, down: d });
+	let fall = common::stream(v, zb, fl[1], fl[2] - common::fall(d).g * 2.4, #{ seed: 7, down: d, w: 0.9, strands: 13, spread: 0.8 });
+	pc.add(common::tint(heap.cover, #{ strength: 0.25 }));
 	pc.add(heap.canvas, #{ covers: heap.cover });
-	pc.add(halls::tint(fall.cover, #{ strength: 0.3 }));
+	pc.add(common::tint(fall.cover, #{ strength: 0.3 }));
 	pc.add(fall.canvas, #{ covers: fall.cover });
 }
-let leaf = halls::leaf("downs", 4302, #{ fox_box: [40, 1380, 1160, 1560] });
+let leaf = common::leaf("downs", 4302, #{ fox_box: [40, 1380, 1160, 1560] });
 leaves::place(leaf, pc, 14);
 // what I wrote here, written as I stood: one on each floor, each down
 // its own way; and what was written on the third
-halls::jot(leaf, "The third hall: three floors, and each of them the other two's wall. The sand comes down three ways at once.", vec2(80, 1408), 1040, #{ size: 28, turn: -0.003 });
-halls::jot(leaf, "I walked up the wall to see. When I turned, the floor I had crossed stood up behind me, and my water ran out sideways.", vec2(560, 140), 380, #{ size: 25, turn: 2.0944 });
-halls::jot(leaf, "The tower in the middle has a door at the top that nothing goes up to. I have learned not to look at doors like that.", vec2(1000, 520), 380, #{ size: 25, ink: halls::rust(), turn: 4.1888 });
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+common::jot(leaf, "The third hall: three floors, and each of them the other two's wall. The sand comes down three ways at once.", vec2(80, 1408), 1040, #{ size: 28, turn: -0.003 });
+common::jot(leaf, "I walked up the wall to see. When I turned, the floor I had crossed stood up behind me, and my water ran out sideways.", vec2(560, 140), 380, #{ size: 25, turn: 2.0944 });
+common::jot(leaf, "The tower in the middle has a door at the top that nothing goes up to. I have learned not to look at doors like that.", vec2(1000, 520), 380, #{ size: 25, ink: common::rust(), turn: 4.1888 });
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== map ====
 
@@ -881,31 +678,16 @@ seed(4401);
 // to a fourth hall off the paper; my words copied backwards; and where
 // it says I am now.
 
-fn map_rect(x0, y0, x1, y1) { shapes::closed([vec2(x0, y0), vec2(x1, y0), vec2(x1, y1), vec2(x0, y1)]) }
-fn map_label(c, text, at, size) { c.add(leaves::centred(text, at, leaves::figures_hand(size, halls::ink()))) }
-fn map_arrow(a, b, head) {
-	let d = (b - a).normalized();
-	let s = vec2(-d.y, d.x);
-	new_path().append(new_line(a, b)).append(new_polyline([b - d * head + s * (head * 0.5), b, b - d * head - s * (head * 0.5)]))
-}
-// Walls `t` thick round the closed `room`, cut through where `gaps` are.
-fn map_walls(room, t, gaps) {
-	let w = room.copy().offset(t, #{ join: "miter" });
-	w.subtract(room);
-	for g in gaps { w.subtract(g); }
-	w
-}
-
-let leaf = halls::leaf("map", 4402, #{ grit: 0.6 });
+let leaf = common::leaf("map", 4402, #{ grit: 0.6 });
 let map = new_canvas();
-let ink = halls::ink();
+let ink = common::ink();
 let grid = new_path();
 let gx = 120.0;
 while gx <= 1080.0 { grid.append(new_line(vec2(gx, 150), vec2(gx, 1150))); gx += 40.0; }
 let gy = 150.0;
 while gy <= 1150.0 { grid.append(new_line(vec2(120, gy), vec2(1080, gy))); gy += 40.0; }
 leaf.under.add(grid, inks::fine("rgba(72, 92, 140, 0.42)", 0.8));
-leaves::clear(leaf, map_rect(120.0, 150.0, 1080.0, 1150.0), 8);
+leaves::clear(leaf, common::map_rect(120.0, 150.0, 1080.0, 1150.0), 8);
 
 // I: the city, blocks every 60 with streets between, each with its
 // doors; the well in the middle where four should be.
@@ -918,36 +700,36 @@ for i in 0..8 {
 		if chance::of(4401, k, 1) < 0.08 { continue; }
 		let x0 = 140.0 + 60.0 * i;
 		let y0 = 190.0 + 60.0 * j;
-		blocks.append(map_rect(x0, y0, x0 + 44.0, y0 + 44.0));
+		blocks.append(common::map_rect(x0, y0, x0 + 44.0, y0 + 44.0));
 		for d in 0..(1 + (chance::of(4401, k, 2) * 3.0).to_int()) {
 			let side = (chance::of(4401, k, 10 + d) * 4.0).to_int();
 			let a = 8.0 + 22.0 * chance::of(4401, k, 20 + d);
-			notches.append(if side == 0 { map_rect(x0 + a, y0 - 1.0, x0 + a + 7.0, y0 + 6.0) }
-				else if side == 1 { map_rect(x0 + 38.0, y0 + a, x0 + 45.0, y0 + a + 7.0) }
-				else if side == 2 { map_rect(x0 + a, y0 + 38.0, x0 + a + 7.0, y0 + 45.0) }
-				else { map_rect(x0 - 1.0, y0 + a, x0 + 6.0, y0 + a + 7.0) });
+			notches.append(if side == 0 { common::map_rect(x0 + a, y0 - 1.0, x0 + a + 7.0, y0 + 6.0) }
+				else if side == 1 { common::map_rect(x0 + 38.0, y0 + a, x0 + 45.0, y0 + a + 7.0) }
+				else if side == 2 { common::map_rect(x0 + a, y0 + 38.0, x0 + a + 7.0, y0 + 45.0) }
+				else { common::map_rect(x0 - 1.0, y0 + a, x0 + 6.0, y0 + a + 7.0) });
 		}
 	}
 }
 blocks.subtract(notches.union(new_path(), #{ fill_rule: "nonzero" }));
-let city = map_rect(130.0, 180.0, 614.0, 664.0);
+let city = common::map_rect(130.0, 180.0, 614.0, 664.0);
 let solid = blocks.copy();
-solid.append(map_walls(city, 12.0, [map_rect(184.0, 160.0, 200.0, 200.0), map_rect(600.0, 294.0, 640.0, 310.0), map_rect(100.0, 534.0, 140.0, 550.0)]));
+solid.append(common::map_walls(city, 12.0, [common::map_rect(184.0, 160.0, 200.0, 200.0), common::map_rect(600.0, 294.0, 640.0, 310.0), common::map_rect(100.0, 534.0, 140.0, 550.0)]));
 // II: the stairwell, a door in from the city and one on down
-let two = map_rect(720.0, 200.0, 1040.0, 520.0);
-solid.append(map_walls(two, 12.0, [map_rect(700.0, 294.0, 740.0, 310.0), map_rect(872.0, 500.0, 888.0, 540.0)]));
+let two = common::map_rect(720.0, 200.0, 1040.0, 520.0);
+solid.append(common::map_walls(two, 12.0, [common::map_rect(700.0, 294.0, 740.0, 310.0), common::map_rect(872.0, 500.0, 888.0, 540.0)]));
 // the passages between, walled
-solid.append(map_walls(map_rect(614.0, 294.0, 720.0, 310.0), 8.0, [map_rect(600.0, 290.0, 626.0, 314.0), map_rect(708.0, 290.0, 734.0, 314.0)]));
-solid.append(map_walls(map_rect(872.0, 520.0, 888.0, 672.0), 8.0, [map_rect(868.0, 508.0, 892.0, 532.0), map_rect(868.0, 660.0, 892.0, 690.0)]));
-solid.append(map_walls(map_rect(170.0, 902.0, 746.0, 918.0), 8.0, [map_rect(162.0, 898.0, 178.0, 922.0), map_rect(735.0, 898.0, 760.0, 922.0)]));
-solid.append(map_walls(map_rect(162.0, 542.0, 178.0, 918.0), 8.0, [map_rect(158.0, 530.0, 182.0, 560.0), map_rect(158.0, 898.0, 182.0, 922.0)]));
-solid.append(map_walls(map_rect(130.0, 534.0, 170.0, 550.0), 8.0, [map_rect(120.0, 530.0, 142.0, 554.0), map_rect(160.0, 530.0, 182.0, 554.0)]));
+solid.append(common::map_walls(common::map_rect(614.0, 294.0, 720.0, 310.0), 8.0, [common::map_rect(600.0, 290.0, 626.0, 314.0), common::map_rect(708.0, 290.0, 734.0, 314.0)]));
+solid.append(common::map_walls(common::map_rect(872.0, 520.0, 888.0, 672.0), 8.0, [common::map_rect(868.0, 508.0, 892.0, 532.0), common::map_rect(868.0, 660.0, 892.0, 690.0)]));
+solid.append(common::map_walls(common::map_rect(170.0, 902.0, 746.0, 918.0), 8.0, [common::map_rect(162.0, 898.0, 178.0, 922.0), common::map_rect(735.0, 898.0, 760.0, 922.0)]));
+solid.append(common::map_walls(common::map_rect(162.0, 542.0, 178.0, 918.0), 8.0, [common::map_rect(158.0, 530.0, 182.0, 560.0), common::map_rect(158.0, 898.0, 182.0, 922.0)]));
+solid.append(common::map_walls(common::map_rect(130.0, 534.0, 170.0, 550.0), 8.0, [common::map_rect(120.0, 530.0, 142.0, 554.0), common::map_rect(160.0, 530.0, 182.0, 554.0)]));
 solid = solid.union(new_path(), #{ fill_rule: "nonzero" });
 map.add(solid.hatch(2.6, #{ angle: 0.785, fill_rule: "nonzero" }), inks::fine(ink, 1.0));
 map.add(solid, inks::detail(ink, 1.1));
 // the well, its stair round it going down
-let well = map_rect(338.0, 388.0, 406.0, 456.0);
-map.add(inks::solid(well.copy(), 2.4), inks::fill(halls::indigo(), 2.4));
+let well = common::map_rect(338.0, 388.0, 406.0, 456.0);
+map.add(inks::solid(well.copy(), 2.4), inks::fill(common::indigo(), 2.4));
 let treads = new_path();
 for k in 0..9 {
 	let t = 322.0 + 12.0 * k;
@@ -956,10 +738,10 @@ for k in 0..9 {
 	treads.append(new_line(vec2(406, u), vec2(422, u))).append(new_line(vec2(322, u + 12.0), vec2(338, u + 12.0)));
 }
 map.add(treads, inks::fine(ink, 0.9));
-map.add(map_rect(322.0, 372.0, 422.0, 472.0), inks::detail(ink, 1.0));
+map.add(common::map_rect(322.0, 372.0, 422.0, 472.0), inks::detail(ink, 1.0));
 // the stairwell's stair, round and down
-let well2 = map_rect(800.0, 280.0, 960.0, 440.0);
-map.add(inks::solid(well2.copy(), 2.4), inks::fill(halls::indigo(), 2.4));
+let well2 = common::map_rect(800.0, 280.0, 960.0, 440.0);
+map.add(inks::solid(well2.copy(), 2.4), inks::fill(common::indigo(), 2.4));
 let treads2 = new_path();
 for k in 0..16 {
 	let t = 742.0 + 17.5 * k;
@@ -971,7 +753,7 @@ for k in 0..16 {
 treads2 = treads2.erase_inside(well2, #{});
 map.add(treads2, inks::fine(ink, 0.9));
 for a in [[vec2(770, 246), vec2(980, 246)], [vec2(994, 262), vec2(994, 470)], [vec2(980, 474), vec2(780, 474)], [vec2(766, 460), vec2(766, 270)]] {
-	map.add(map_arrow(a[0], a[1], 12.0), inks::detail(ink, 1.1));
+	map.add(common::map_arrow(a[0], a[1], 12.0), inks::detail(ink, 1.1));
 }
 // III: the hall with three downs; it could only be drawn as it's seen
 let c3 = vec2(880, 830);
@@ -980,27 +762,27 @@ for k in 0..6 { let an = -1.5708 + k * 1.0472; hex.push(c3 + vec2(an.cos(), an.s
 let hexp = shapes::closed(hex);
 let band = hexp.copy().offset(12.0, #{ join: "miter" });
 band.subtract(hexp);
-band.subtract(map_rect(872.0, 640.0, 888.0, 690.0));
-band.subtract(map_rect(700.0, 898.0, 760.0, 922.0));
+band.subtract(common::map_rect(872.0, 640.0, 888.0, 690.0));
+band.subtract(common::map_rect(700.0, 898.0, 760.0, 922.0));
 map.add(band.hatch(2.6, #{ angle: 0.785 }), inks::fine(ink, 1.0));
 map.add(band, inks::detail(ink, 1.1));
 for k in [1, 3, 5] { map.add(new_line(c3, hex[k]), inks::detail(ink, 1.0)); }
 for k in [0, 2, 4] {
 	let an = -1.5708 + k * 1.0472 + 3.14159;
-	map.add(map_arrow(c3 + vec2(an.cos(), an.sin()) * 18.0, c3 + vec2(an.cos(), an.sin()) * 92.0, 12.0), inks::detail(ink, 1.2));
-	map_label(map, "DOWN", c3 + vec2(an.cos(), an.sin()) * 118.0, 15.0);
+	map.add(common::map_arrow(c3 + vec2(an.cos(), an.sin()) * 18.0, c3 + vec2(an.cos(), an.sin()) * 92.0, 12.0), inks::detail(ink, 1.2));
+	common::map_label(map, "DOWN", c3 + vec2(an.cos(), an.sin()) * 118.0, 15.0);
 }
 // what's written on it
-map_label(map, "I", vec2(158, 205), 24.0);
-map_label(map, "II", vec2(1006, 232), 24.0);
-map_label(map, "III", vec2(880, 1018), 24.0);
-map_label(map, "IN", vec2(232, 168), 16.0);
-map_label(map, "SLEPT", vec2(372, 488), 12.0);
-map_label(map, "DOWN", vec2(880, 362), 16.0);
-map_label(map, "10 FLIGHTS? 40?", vec2(880, 545), 13.0);
-map_label(map, "DOWN, 300 STEPS", vec2(460, 944), 15.0);
-map_label(map, "AND INTO I", vec2(250, 572), 13.0);
-map_label(map, "300 DOORS", vec2(372, 640), 14.0);
+common::map_label(map, "I", vec2(158, 205), 24.0);
+common::map_label(map, "II", vec2(1006, 232), 24.0);
+common::map_label(map, "III", vec2(880, 1018), 24.0);
+common::map_label(map, "IN", vec2(232, 168), 16.0);
+common::map_label(map, "SLEPT", vec2(372, 488), 12.0);
+common::map_label(map, "DOWN", vec2(880, 362), 16.0);
+common::map_label(map, "10 FLIGHTS? 40?", vec2(880, 545), 13.0);
+common::map_label(map, "DOWN, 300 STEPS", vec2(460, 944), 15.0);
+common::map_label(map, "AND INTO I", vec2(250, 572), 13.0);
+common::map_label(map, "300 DOORS", vec2(372, 640), 14.0);
 
 // the way I went, dotted
 let route = new_polyline([
@@ -1021,27 +803,27 @@ for (p, k) in along {
 	let a = p.position + n * 7.0;
 	red.append(new_line(a, a + vec2(p.angle.cos(), p.angle.sin()) * 5.0));
 }
-map.add(red, inks::contour(halls::rust(), 1.8));
+map.add(red, inks::contour(common::rust(), 1.8));
 // the scale, which doesn't hold; and which way is down
 let bar = new_path().append(new_line(vec2(200, 1090), vec2(480, 1090)));
 for k in 0..=4 { bar.append(new_line(vec2(200 + 70 * k, 1082), vec2(200 + 70 * k, 1098))); }
 map.add(bar, inks::detail(ink, 1.1));
-map_label(map, "100 PACES", vec2(340, 1064), 14.0);
+common::map_label(map, "100 PACES", vec2(340, 1064), 14.0);
 map.add(new_line(vec2(190, 1104), vec2(492, 1076)), inks::contour(ink, 1.4));
-map_label(map, "NOT THE SAME TWICE", vec2(340, 1124), 12.0);
+common::map_label(map, "NOT THE SAME TWICE", vec2(340, 1124), 12.0);
 let rose = vec2(940, 1090);
 for k in 0..4 {
 	let an = k * 1.5708 - 1.5708;
 	let d = vec2(an.cos(), an.sin());
-	map.add(map_arrow(rose + d * 8.0, rose + d * 40.0, 10.0), inks::detail(ink, 1.1));
-	map_label(map, "DOWN", rose + d * 60.0 + vec2(0, if k == 0 { -4 } else { 0 }), 12.0);
+	map.add(common::map_arrow(rose + d * 8.0, rose + d * 40.0, 10.0), inks::detail(ink, 1.1));
+	common::map_label(map, "DOWN", rose + d * 60.0 + vec2(0, if k == 0 { -4 } else { 0 }), 12.0);
 }
 for f in [96, 170, 246, 279] {
 	let at = along[f].position + vec2(14, -12);
-	map.add(new_path().append(new_line(at + vec2(-7, -7), at + vec2(7, 7))).append(new_line(at + vec2(-7, 7), at + vec2(7, -7))), inks::contour(halls::rust(), 1.4));
+	map.add(new_path().append(new_line(at + vec2(-7, -7), at + vec2(7, 7))).append(new_line(at + vec2(-7, 7), at + vec2(7, -7))), inks::contour(common::rust(), 1.4));
 }
 // what it put on it: a ring round where I slept, coiled, as it lay
-let red = halls::rust();
+let red = common::rust();
 let coil = [];
 for j in 0..=150 {
 	let t = j / 150.0;
@@ -1066,27 +848,27 @@ let iv = new_path();
 iv.append(new_line(vec2(1032, 820), vec2(1104, 816)));
 iv.append(new_line(vec2(1032, 842), vec2(1106, 846)));
 map.add(iv, inks::contour(red, 1.5));
-map.add(map_arrow(vec2(1060, 831), vec2(1112, 831), 10.0), inks::detail(red, 1.2));
+map.add(common::map_arrow(vec2(1060, 831), vec2(1112, 831), 10.0), inks::detail(red, 1.2));
 map.add(leaves::centred("IV", vec2(1066, 792), leaves::figures_hand(24.0, red)));
 leaves::clear(leaf, new_rectangle(vec2(1095, 820), 70, 90), 4);
 // and where I am, it says: here, by the edge of the page
 let here = new_canvas();
 here.add(leaves::centred("HERE", vec2(1004, 1508), leaves::figures_hand(22.0, red)));
-here.add(map_arrow(vec2(1040, 1520), vec2(1150, 1568), 12.0), inks::contour(red, 1.4));
+here.add(common::map_arrow(vec2(1040, 1520), vec2(1150, 1568), 12.0), inks::contour(red, 1.4));
 leaf.figures.add(here);
 leaves::clear(leaf, new_rectangle(vec2(1060, 1530), 230, 90), 4);
 // the dust off it, where it touched the paper
 let prints = new_path();
 for (q, k) in [[vec2(560, 236), 1.25], [vec2(606, 318), 1.4], [vec2(1120, 980), 2.9]] { prints.append(copybook_print(q[0], q[1], 92.0, 38.0, 4410 + k)); }
-leaf.over.add(prints, halls::sand_pen("Ink Pen", 0.7, 0.3, 0.7, "taper", #{ ink: "rgba(105, 82, 55, 0.6)", warp: 0.3 }));
+leaf.over.add(prints, common::sand_pen("Ink Pen", 0.7, 0.3, 0.7, "taper", #{ ink: "rgba(105, 82, 55, 0.6)", warp: 0.3 }));
 leaves::place(leaf, map, 6);
 let words = write_line("THE WAY, AS I WALKED IT", vec2(0, 0), leaves::title_hand(38.0, ink));
 let b = words.bounds();
 leaf.figures.add(words.translate_by(vec2(600, 86) - b.center));
 leaves::clear(leaf, new_rectangle(vec2(600, 86), b.max.x - b.min.x + 40, b.max.y - b.min.y + 24), 6);
-halls::jot(leaf, "Drawn as I walked it. Every way out of the third hall goes down, and comes out in the first.", vec2(90, 1262), 1020, #{ size: 28, turn: -0.003 });
-halls::jot(leaf, "The red is the other track. I did not draw it. It was in the book when I woke, and where I have crossed it, I heard it.", vec2(260, 1370), 840, #{ size: 28, ink: halls::rust(), turn: 0.006 });
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+common::jot(leaf, "Drawn as I walked it. Every way out of the third hall goes down, and comes out in the first.", vec2(90, 1262), 1020, #{ size: 28, turn: -0.003 });
+common::jot(leaf, "The red is the other track. I did not draw it. It was in the book when I woke, and where I have crossed it, I heard it.", vec2(260, 1370), 840, #{ size: 28, ink: common::rust(), turn: 0.006 });
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== hands ====
 
@@ -1165,7 +947,7 @@ fn hands_traced(shape, gap, wobble) {
 }
 
 const HANDS_K = 4.9;
-let leaf = halls::leaf("hands", 4502, #{ grit: 1.6 });
+let leaf = common::leaf("hands", 4502, #{ grit: 1.6 });
 let page_box = new_rectangle(vec2(600, 800), 1200, 1600);
 // mine: a hand as they are, a left hand, palm down
 let mine_at = vec2(720, 1665);
@@ -1199,12 +981,12 @@ for q in 0..9000 {
 	let p = vec2(330 + 680 * chance::of(4501, q, 1), 880 + 760 * chance::of(4501, q, 2));
 	if !its.palm.contains(p) { continue; }
 	let loc = ((p - its_at) / HANDS_K).rotated(-its_turn);
-	let pad = max(halls::ramp(-loc.y, 105.0, 150.0), 1.0 - halls::ramp(-loc.y, 10.0, 55.0));
-	let edge = halls::ramp(loc.x.abs(), 30.0, 55.0);
+	let pad = max(common::ramp(-loc.y, 105.0, 150.0), 1.0 - common::ramp(-loc.y, 10.0, 55.0));
+	let edge = common::ramp(loc.x.abs(), 30.0, 55.0);
 	if chance::of(4501, q, 3) > 0.08 + 0.55 * max(pad, edge * 0.7) { continue; }
 	dust.append(new_circle(p, 0.5 + 1.0 * chance::of(4501, q, 4) ** 2.0));
 }
-fig.add(dust, halls::sand_pen("Ink Pen", 0.9, 0.4, 0.8, "constant", #{ ink: "rgba(140, 108, 70, 0.6)", warp: 0.0 }));
+fig.add(dust, common::sand_pen("Ink Pen", 0.9, 0.4, 0.8, "constant", #{ ink: "rgba(140, 108, 70, 0.6)", warp: 0.0 }));
 // its palm's creases, in the dust: many, and all one way
 let creases = new_path();
 for (y0, c) in [-62.0, -88.0, -109.0, -134.0] {
@@ -1221,19 +1003,19 @@ for (y0, c) in [-62.0, -88.0, -109.0, -134.0] {
 	}
 	if pts.len() > 1 { creases.append(new_polyline(pts)); }
 }
-fig.add(creases, halls::sand_pen("Ink Pen", 1.3, 0.3, 0.75, "taper", #{ ink: "rgba(110, 84, 52, 0.55)", warp: 1.2 }));
+fig.add(creases, common::sand_pen("Ink Pen", 1.3, 0.3, 0.75, "taper", #{ ink: "rgba(110, 84, 52, 0.55)", warp: 1.2 }));
 // round mine, in pencil
-let pencil = new_style(new_brush_style("#2a2723", "Pencil", 4.0, #{ min_pressure: 0.7, max_pressure: 1.0, pressure_profile: "constant", pressure_wander: 0.2 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 2.0, stroke_warp: 1.2, stroke_warp_length: 60.0 }));
+let pencil = new_style(new_brush_style("#2a2723", "Pencil", #{ brush_size: 4.0, min_pressure: 0.7, max_pressure: 1.0, pressure_profile: "constant", pressure_wander: 0.2 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 2.0, stroke_warp: 1.2, stroke_warp_length: 60.0 }));
 let round_mine = hands_traced(mine.shape, 13.0, 1.0);
 for g in [vec2(905, 1330), vec2(470, 1120)] { round_mine = round_mine.erase_inside(new_circle(g, 9.0), #{}); }
 fig.add(round_mine, pencil);
 // round its, in its red, slowly, gone round twice
-let slow = new_style(new_brush_style(halls::rust(), "Rough Ink", 1.3, #{ min_pressure: 0.55, max_pressure: 0.8, pressure_profile: "constant", pressure_wander: 0.25, color_jitter: 0.05 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 3.0, stroke_warp: 1.0, stroke_warp_length: 90.0 }));
+let slow = new_style(new_brush_style(common::rust(), "Rough Ink", #{ brush_size: 1.3, min_pressure: 0.55, max_pressure: 0.8, pressure_profile: "constant", pressure_wander: 0.25, color_jitter: 0.05 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 3.0, stroke_warp: 1.0, stroke_warp_length: 90.0 }));
 fig.add(hands_traced(its.shape, 13.0, 1.5), slow);
 // its counting: a mark across every joint of mine
 let ticks = new_path();
 for d in mine.joints { for j in d { ticks.append(new_line(j[0], j[1])); } }
-fig.add(ticks, new_style(new_brush_style(halls::rust(), "Ink Pen", 1.2, #{ min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 0.6, stroke_warp_length: 30.0 })));
+fig.add(ticks, new_style(new_brush_style(common::rust(), "Ink Pen", #{ brush_size: 1.2, min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 0.6, stroke_warp_length: 30.0 })));
 // and tallies by my fingertips, three, three, three, three, two; and four
 // by a knuckle of its own
 let tally = new_path();
@@ -1245,12 +1027,12 @@ for (t, i) in mine.tips {
 }
 let kn = its.joints[1][1][1] + vec2(26, 0);
 for m in 0..4 { let x = kn.x + 7.0 * m; tally.append(new_line(vec2(x, kn.y - 9.0), vec2(x + 1.5, kn.y + 9.0))); }
-fig.add(tally, new_style(new_brush_style(halls::rust(), "Ink Pen", 1.3, #{ min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 0.4, stroke_warp_length: 20.0 })));
+fig.add(tally, new_style(new_brush_style(common::rust(), "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.5, max_pressure: 0.85, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 0.4, stroke_warp_length: 20.0 })));
 leaf.figures.add(fig);
-halls::jot(leaf, "I woke with my hand on this page, and a line drawn round it, as a child draws round a hand.", vec2(52, 610), 290, #{ size: 27, turn: 0.01 });
-halls::jot(leaf, "Then round its own, over mine. It goes off the page, and on, over the stone.", vec2(52, 880), 280, #{ size: 27, turn: -0.012 });
-halls::jot(leaf, "It has counted. It has one more of everything.", vec2(56, 1300), 270, #{ size: 27, turn: 0.008 });
-journal_entry.add(halls::bind(leaf, "", #{}));
+common::jot(leaf, "I woke with my hand on this page, and a line drawn round it, as a child draws round a hand.", vec2(52, 610), 290, #{ size: 27, turn: 0.01 });
+common::jot(leaf, "Then round its own, over mine. It goes off the page, and on, over the stone.", vec2(52, 880), 280, #{ size: 27, turn: -0.012 });
+common::jot(leaf, "It has counted. It has one more of everything.", vec2(56, 1300), 270, #{ size: 27, turn: 0.008 });
+journal_entry.add(common::bind(leaf, "", #{}));
 
 // ==== book ====
 
@@ -1268,7 +1050,7 @@ fn book_pt(tf, p) { tf.o + (p * tf.s).rotated(tf.th) }
 fn book_path(tf, path) { path.scaled(vec2(tf.s, tf.s)).rotated(vec2(0, 0), tf.th).translated(tf.o) }
 fn book_then(outer, inner) { #{ o: book_pt(outer, inner.o), th: outer.th + inner.th, s: outer.s * inner.s } }
 
-let leaf = halls::leaf("book", 4652, #{ grit: 1.3, fox_box: [40, 1335, 1160, 1570] });
+let leaf = common::leaf("book", 4652, #{ grit: 1.3, fox_box: [40, 1335, 1160, 1570] });
 // the plate, about its middle; the book, a leaf 400 by 520 (as the
 // plate is), its gutter at 0, laid across the plate, its right-hand leaf
 // below; the lamp in the margin by it
@@ -1299,12 +1081,12 @@ for n in 0..4 {
 	// the dark, engraved, closing in on the lamp; on my writing, half as
 	// dark
 	let r = lights[n];
-	let ink = halls::dark_ink(book_pt(tp, lamp), max(r, 300.0) * tp.s * 1.5);
+	let ink = common::dark_ink(book_pt(tp, lamp), max(r, 300.0) * tp.s * 1.5);
 	let bands = if r > 0.0 { [[0.5, 0.72, 0.12], [0.72, 0.88, 0.3], [0.88, 1.02, 0.5], [1.02, 1.18, 0.7], [1.18, 1.4, 0.84], [1.4, 99.0, 0.94]] } else { [[0.0, 99.0, 0.95]] };
 	for bd in bands {
 		let ring = if bd[0] <= 0.0 { plate.copy() } else if bd[1] > 90.0 { plate.copy().subtract(new_circle(lamp, r * bd[0])) } else { new_circle(lamp, r * bd[1]).subtract(new_circle(lamp, r * bd[0])) };
 		let sand = ring.copy().intersect(open.copy());
-		if !sand.is_empty { lvl.add(halls::engrave(book_path(tp, sand), bd[2], 0, #{ ink: ink, gap: max(1.3, 3.2 * tp.s) })); }
+		if !sand.is_empty { lvl.add(build::face_tone(book_path(tp, sand), bd[2], 0, #{ ink: ink, gap: max(1.3, 3.2 * tp.s) })); }
 	}
 	// the wind's ripples: drawn in the light, cut bare in the dark
 	let rip = new_path();
@@ -1316,7 +1098,7 @@ for n in 0..4 {
 	rip = rip.erase_outside(open.copy().offset(-5.0, #{}), #{});
 	if r > 0.0 {
 		let lit = rip.copy().erase_outside(new_circle(lamp, r * 1.0), #{});
-		if !lit.is_empty { lvl.add(book_path(tp, lit), halls::sand_pen("Ink Pen", lw.call(0.7), 0.25, 0.6, "taper", #{ ink: "rgba(92, 64, 32, 0.55)", warp: 1.0 * tp.s })); }
+		if !lit.is_empty { lvl.add(book_path(tp, lit), common::sand_pen("Ink Pen", lw.call(0.7), 0.25, 0.6, "taper", #{ ink: "rgba(92, 64, 32, 0.55)", warp: 1.0 * tp.s })); }
 	}
 	let dark = if r > 0.0 { rip.copy().erase_inside(new_circle(lamp, r * 1.15), #{}) } else { rip.copy() };
 	let cuts = new_path();
@@ -1339,29 +1121,29 @@ for n in 0..4 {
 			if chance::of(4651 + n, k, 3) > 0.2 + 0.8 * (d / (r * 1.1)) { continue; }
 			dots.append(new_circle(book_pt(tp, p), max(0.35, (0.6 + 0.9 * chance::of(4651 + n, k, 4)) * tp.s)));
 		}
-		if !dots.is_empty { lvl.add(dots, halls::sand_pen("Ink Pen", lw.call(0.8), 0.5, 0.85, "constant", #{ warp: 0.0 })); }
+		if !dots.is_empty { lvl.add(dots, common::sand_pen("Ink Pen", lw.call(0.8), 0.5, 0.85, "constant", #{ warp: 0.0 })); }
 	}
 	// the lamp, its flame lower each time; then cold
-	lvl.add(book_path(tp, new_circle(lamp, 26.0)), inks::contour(halls::ink(), lw.call(1.0)));
-	lvl.add(book_path(tp, new_circle(lamp, 10.0)), inks::detail(halls::ink(), lw.call(0.9)));
-	lvl.add(book_path(tp, new_line(lamp + vec2(22, 12), lamp + vec2(50, 28))), inks::contour(halls::ink(), lw.call(1.1)));
-	lvl.add(book_path(tp, new_arc(lamp, 38.0, 2.4, 4.0)), inks::detail(halls::ink(), lw.call(1.0)));
+	lvl.add(book_path(tp, new_circle(lamp, 26.0)), inks::contour(common::ink(), lw.call(1.0)));
+	lvl.add(book_path(tp, new_circle(lamp, 10.0)), inks::detail(common::ink(), lw.call(0.9)));
+	lvl.add(book_path(tp, new_line(lamp + vec2(22, 12), lamp + vec2(50, 28))), inks::contour(common::ink(), lw.call(1.1)));
+	lvl.add(book_path(tp, new_arc(lamp, 38.0, 2.4, 4.0)), inks::detail(common::ink(), lw.call(1.0)));
 	if r > 0.0 {
 		let fl = lamp + vec2(54, 30);
 		let tall = 26.0 * r / 640.0;
 		let flame = book_path(tp, new_curve([fl + vec2(0, 7), fl + vec2(-6, 0), fl + vec2(0, -tall), fl + vec2(6, 0), fl + vec2(0, 7)]));
-		lvl.add(inks::solid(flame.copy(), max(0.4, 1.2 * tp.s)), inks::fill(halls::gold(), max(0.4, 1.2 * tp.s)));
+		lvl.add(inks::solid(flame.copy(), max(0.4, 1.2 * tp.s)), inks::fill(common::gold(), max(0.4, 1.2 * tp.s)));
 		lvl.add(flame, inks::fine("#8a5a14", lw.call(0.6)));
 	}
 	// the book: its cover, its leaves' edges, the gutter's shade
 	lvl.add(book_path(tb, cover), inks::contour("#3a2414", lw.call(1.2)));
 	for e in 1..4 { lvl.add(book_path(tb, new_rectangle(vec2(0, 0), 814.0 + 6.0 * e, 496.0 + 6.0 * e)), inks::fine("#5a4530", lw.call(0.6))); }
-	lvl.add(book_path(tb, new_line(vec2(0, -243), vec2(0, 243))), new_style(new_brush_style("#3e2714", "Airbrush", 24.0 * tb.s, #{ min_pressure: 0.26, max_pressure: 0.3, pressure_profile: "constant" }), new_handwriting_style()));
+	lvl.add(book_path(tb, new_line(vec2(0, -243), vec2(0, 243))), new_style(new_brush_style("#3e2714", "Airbrush", #{ brush_size: 24.0 * tb.s, min_pressure: 0.26, max_pressure: 0.3, pressure_profile: "constant" }), new_handwriting_style()));
 	lvl.add(book_path(tb, new_line(vec2(0, -248), vec2(0, 248))), inks::detail("#3a2414", lw.call(1.0)));
 	// what's written on my leaf
 	if n == 0 {
 		let region = lpage.copy().offset(-30.0, #{}).scaled(vec2(tb.s, tb.s));
-		let words = write_inside_path(leaves::repeated(leaves::old_text(content("black_halls_third_draft")), 3200), region, leaves::wall_hand(11.0, halls::ink())).canvas;
+		let words = write_inside_path(leaves::repeated(leaves::old_text(content("black_halls_third_draft")), 3200), region, leaves::wall_hand(11.0, common::ink())).canvas;
 		lvl.add(words.rotate_around(vec2(0, 0), tb.th).translate_by(tb.o));
 	} else {
 		let lines = new_path();
@@ -1371,10 +1153,10 @@ for n in 0..4 {
 			for i in 0..=50 { let x = -378.0 + i * 6.8; pts.push(vec2(x, y + 3.0 * (x * 0.3 + j * 2.0).sin())); }
 			lines.append(new_polyline(pts));
 		}
-		lvl.add(book_path(tb, lines), inks::fine(halls::ink(), lw.call(1.1)));
+		lvl.add(book_path(tb, lines), inks::fine(common::ink(), lw.call(1.1)));
 	}
 	// the lamp low, then out: the leaves dim
-	if r < 400.0 { lvl.add(halls::glaze(book_path(tb, cover.copy().offset(-4.0, #{})), halls::indigo(), if r > 0.0 { 0.06 } else { 0.14 }, #{ gap: max(3.0, 14.0 * tp.s) })); }
+	if r < 400.0 { lvl.add(common::glaze(book_path(tb, cover.copy().offset(-4.0, #{})), common::indigo(), if r > 0.0 { 0.06 } else { 0.14 }, #{ gap: max(3.0, 14.0 * tp.s) })); }
 	// its hand, come in from the dark; its shade
 	let tip = reach[n];
 	let kh = tip[2];
@@ -1382,7 +1164,7 @@ for n in 0..4 {
 	let hand = its.shape.intersect(plate.copy());
 	if !hand.is_empty {
 		let sh = hand.translated(vec2(9, 12)).subtract(hand.copy()).intersect(plate.copy());
-		if !sh.is_empty { lvl.add(halls::ruled(book_path(tp, sh), max(1.2, 2.6 * tp.s), 0.9), halls::hatch_pen(halls::deep(), lw.call(0.9))); }
+		if !sh.is_empty { lvl.add(common::ruled(book_path(tp, sh), max(1.2, 2.6 * tp.s), 0.9), common::hatch_pen(common::deep(), lw.call(0.9))); }
 	}
 	// in the last, on its open leaf, what it's drawing; the pencil
 	if n == 3 {
@@ -1394,7 +1176,7 @@ for n in 0..4 {
 			edge.push(vec2(-150.0 + 40.0 * (y * 0.011).sin() + 26.0 * (chance::of(4655, j, 1) - 0.5), y));
 		}
 		let done = shapes::closed([vec2(bb.min.x - 10.0, bb.min.y)] + edge + [vec2(bb.min.x - 10.0, bb.max.y)]).intersect(bottom.copy().offset(-8.0, #{}));
-		lvl.add(halls::engrave(book_path(tp, done), 0.86, 0, #{ ink: halls::dark_ink(book_pt(tp, vec2(-500, 100)), 700.0 * tp.s), gap: max(1.2, 3.2 * tp.s) }));
+		lvl.add(build::face_tone(book_path(tp, done), 0.86, 0, #{ ink: common::dark_ink(book_pt(tp, vec2(-500, 100)), 700.0 * tp.s), gap: max(1.2, 3.2 * tp.s) }));
 		lvl.add(book_path(tp, bottom.copy().offset(-8.0, #{})), inks::fine("#6a6258", lw.call(0.6)));
 		let yp = 330.0;
 		let pt = vec2(-150.0 + 40.0 * (yp * 0.011).sin(), yp);
@@ -1408,8 +1190,8 @@ for n in 0..4 {
 		// in the dark, a darker thing; in the light the paper left bare,
 		// a breath of its grey on it, edged
 		if n == 0 { hands.add(halls::pale(fp, pallor[n], [], #{ edge: "#5a6058" })); } else {
-			hands.add(halls::glaze(fp, halls::pallid(), 0.2, #{ gap: max(1.5, 5.0 * tp.s) }));
-			hands.add(fp, new_style(new_brush_style("#2e2822", "Ink Pen", lw.call(0.9), #{ min_pressure: 0.4, max_pressure: 0.74, pressure_profile: "taper", pressure_wander: 0.3 }), new_handwriting_style(#{ stroke_warp: 0.3, stroke_warp_length: 30.0 })));
+			hands.add(common::glaze(fp, halls::pallid(), 0.2, #{ gap: max(1.5, 5.0 * tp.s) }));
+			hands.add(fp, new_style(new_brush_style("#2e2822", "Ink Pen", #{ brush_size: lw.call(0.9), min_pressure: 0.4, max_pressure: 0.74, pressure_profile: "taper", pressure_wander: 0.3 }), new_handwriting_style(#{ stroke_warp: 0.3, stroke_warp_length: 30.0 })));
 		}
 		// its joints, creased; more of them than a hand has
 		if n > 0 {
@@ -1426,14 +1208,14 @@ pc.add(plates);
 pc.add(hands);
 let frame = new_rectangle(vec2(600, 705), W, H);
 pc.keep_bare(new_rectangle(vec2(600, 800), 1400, 1800).append(frame));
-pc.add(halls::border(frame));
+pc.add(common::border(frame));
 leaves::place(leaf, pc, 10);
-halls::jot(leaf, "I drew the book as it lay open by the lamp, to keep my hands busy while the oil lasted.", vec2(84, 1372), 960, #{ size: 27, turn: -0.003 });
-halls::jot(leaf, "I did not draw the drawing in it. Each time I look it has been drawn again, and it is nearer.", vec2(84, 1468), 960, #{ size: 27, turn: 0.004 });
-let again = write_line("again", vec2(0, 0), leaves::note_hand(24.0, halls::rust()));
+common::jot(leaf, "I drew the book as it lay open by the lamp, to keep my hands busy while the oil lasted.", vec2(84, 1372), 960, #{ size: 27, turn: -0.003 });
+common::jot(leaf, "I did not draw the drawing in it. Each time I look it has been drawn again, and it is nearer.", vec2(84, 1468), 960, #{ size: 27, turn: 0.004 });
+let again = write_line("again", vec2(0, 0), leaves::note_hand(24.0, common::rust()));
 let ab = again.bounds();
 leaf.figures.add(again.rotate_around(ab.center, -0.08).translate_by(vec2(1066, 1346) - ab.center));
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{}));
 
 // ==== copybook ====
 
@@ -1451,13 +1233,13 @@ seed(4701);
 fn copybook_hand(size, ink, wild) {
 	if wild < 0.0 {
 		return #{
-			style: new_style(new_brush_style(ink, "Rough Ink", size * 0.034, #{ min_pressure: 0.45, max_pressure: 0.75, pressure_profile: "taper", color_jitter: 0.02 }), new_handwriting_style()),
+			style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.034, min_pressure: 0.45, max_pressure: 0.75, pressure_profile: "taper", color_jitter: 0.02 }), new_handwriting_style()),
 			type: new_type_style(glyphset("ayan"), size, #{ glyph_tracking: 0.0 }),
 			paragraph: new_paragraph_style(#{ line_height: 1.3 }),
 		};
 	}
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * (0.034 + 0.018 * wild), #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * (0.034 + 0.018 * wild),
 			min_pressure: 0.3, max_pressure: 0.75 + 0.2 * wild, pressure_profile: "taper", pressure_wander: 0.25 + 0.3 * wild,
 			color_jitter: 0.05, ink_load: 0.6, redip_every: 120,
 		}), new_handwriting_style(#{
@@ -1493,10 +1275,10 @@ fn copybook_print(at, angle, len, wid, sd) {
 	out
 }
 
-let leaf = halls::leaf("copybook", 4702, #{ grit: 2.0 });
+let leaf = common::leaf("copybook", 4702, #{ grit: 2.0 });
 let size = 34.0;
-let red = halls::rust();
-halls::jot(leaf, "These pages were empty when I slept.", vec2(96, 76), 900, #{ size: 30, turn: -0.006 });
+let red = common::rust();
+common::jot(leaf, "These pages were empty when I slept.", vec2(96, 76), 900, #{ size: 30, turn: -0.006 });
 // its rules, scratched across the leaf
 let rules = new_path();
 for r in 0..15 {
@@ -1505,7 +1287,7 @@ for r in 0..15 {
 	for j in 0..=40 { let x = 70.0 + 26.5 * j; pts.push(vec2(x, y + 2.5 * (x * 0.011 + r).sin() + 0.008 * (x - 600.0))); }
 	rules.append(new_polyline(pts));
 }
-leaf.under.add(rules, new_style(new_brush_style("rgba(124, 44, 23, 0.32)", "Ink Pen", 0.8, #{ min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 1.0, stroke_warp_length: 120.0 })));
+leaf.under.add(rules, new_style(new_brush_style("rgba(124, 44, 23, 0.32)", "Ink Pen", #{ brush_size: 0.8, min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 1.0, stroke_warp_length: 120.0 })));
 let lines = [
 	"I came alone. I came alone. I came alone.",
 	"I came alone. I came alone. I came alone.",
@@ -1527,7 +1309,7 @@ for (text, r) in lines {
 	let y = 226.0 + r * 84.0;
 	let last = r == lines.len() - 1;
 	let wild = if last { 0.0 } else { max(0.0, 1.0 - r / 10.5) ** 1.3 };
-	let hand = if last { copybook_hand(size, halls::ink(), -1.0) } else { copybook_hand(size, red, wild) };
+	let hand = if last { copybook_hand(size, common::ink(), -1.0) } else { copybook_hand(size, red, wild) };
 	let w = write_line(text, vec2(96, y), hand);
 	// the first lines written backwards, as if from the far side of the leaf
 	if r < 2 {
@@ -1540,12 +1322,12 @@ for (text, r) in lines {
 		let x0 = if r == 2 { 420.0 } else { 690.0 };
 		let zig = [];
 		for j in 0..=14 { zig.push(vec2(x0 + j * 15.0, y - 12.0 + (if j % 2 == 0 { -12.0 } else { 12.0 }))); }
-		book.add(new_polyline(zig), new_style(new_brush_style(red, "Rough Ink", 1.6, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{ stroke_warp: 2.0, stroke_warp_length: 25.0 })));
+		book.add(new_polyline(zig), new_style(new_brush_style(red, "Rough Ink", #{ brush_size: 1.6, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{ stroke_warp: 2.0, stroke_warp_length: 25.0 })));
 	}
 }
 leaf.figures.add(book);
 // and under them, small, in my hand and my ink
-let reply = write_line("so did I", vec2(0, 0), copybook_hand(31.0, halls::ink(), -1.0));
+let reply = write_line("so did I", vec2(0, 0), copybook_hand(31.0, common::ink(), -1.0));
 let rb = reply.bounds();
 leaf.figures.add(reply.translate_by(vec2(930, 1432) - rb.center));
 // where it held the leaf: the dust off its fingertips at the edge
@@ -1553,8 +1335,8 @@ let prints = new_path();
 for (q, k) in [[vec2(1168, 712), 2.9], [vec2(1150, 816), 3.0], [vec2(1162, 930), 3.2]] {
 	prints.append(copybook_print(q[0], q[1], 96.0, 40.0, 4700 + k));
 }
-leaf.over.add(prints.erase_outside(new_rectangle(vec2(600, 800), 1196, 1596), #{}), halls::sand_pen("Ink Pen", 0.7, 0.3, 0.7, "taper", #{ ink: "rgba(105, 82, 55, 0.6)", warp: 0.3 }));
-journal_entry.add(halls::bind(leaf, "", #{}));
+leaf.over.add(prints.erase_outside(new_rectangle(vec2(600, 800), 1196, 1596), #{}), common::sand_pen("Ink Pen", 0.7, 0.3, 0.7, "taper", #{ ink: "rgba(105, 82, 55, 0.6)", warp: 0.3 }));
+journal_entry.add(common::bind(leaf, "", #{}));
 
 // ==== last ====
 
@@ -1566,37 +1348,37 @@ seed(4601);
 // behind, the shade of its hand through the paper, its fingertips come
 // round the edge.
 
-let leaf = halls::leaf("last", 4607, #{ grit: 3.0 });
-halls::jot(leaf, "Six days. The water is gone. The sand has stopped coming down here, and I can hear it coming down everywhere else.", vec2(110, 150), 960, #{ hand: halls::failing_hand(31.0, "#211912"), turn: -0.01 });
-halls::jot(leaf, "It is not hungry the way I am hungry. It can wait. It has always been waiting, round the next corner, at the edge of the light.", vec2(130, 470), 920, #{ hand: halls::failing_hand(31.0, "#2e2016"), turn: 0.012 });
+let leaf = common::leaf("last", 4607, #{ grit: 3.0 });
+common::jot(leaf, "Six days. The water is gone. The sand has stopped coming down here, and I can hear it coming down everywhere else.", vec2(110, 150), 960, #{ hand: common::failing_hand(31.0, "#211912"), turn: -0.01 });
+common::jot(leaf, "It is not hungry the way I am hungry. It can wait. It has always been waiting, round the next corner, at the edge of the light.", vec2(130, 470), 920, #{ hand: common::failing_hand(31.0, "#2e2016"), turn: 0.012 });
 let between = "#3e1c13";
-halls::jot(leaf, "If you have found this you are in the halls. Do not go down. Do not look round the corners. It is not behind you.", vec2(150, 790), 840, #{ hand: copybook_hand(33.0, between, -1.0), turn: 0.0 });
-halls::jot(leaf, "I came alone.", vec2(640, 1120), 400, #{ hand: copybook_hand(36.0, between, -1.0), turn: 0.0 });
+common::jot(leaf, "If you have found this you are in the halls. Do not go down. Do not look round the corners. It is not behind you.", vec2(150, 790), 840, #{ hand: copybook_hand(33.0, between, -1.0), turn: 0.0 });
+common::jot(leaf, "I came alone.", vec2(640, 1120), 400, #{ hand: copybook_hand(36.0, between, -1.0), turn: 0.0 });
 
 // the drift, over the writing
 let crest = [vec2(-20, 1180), vec2(160, 1150), vec2(330, 1215), vec2(520, 1300), vec2(700, 1390), vec2(880, 1470), vec2(1060, 1540), vec2(1230, 1580)];
 let drift = shapes::closed(shapes::curve(crest + [vec2(1230, 1640), vec2(-20, 1640)], 6));
 let dc = new_canvas();
-dc.add(halls::tint(drift.copy().offset(-30.0, #{}), #{ ink: "#c19c63", strength: 0.25 }));
+dc.add(common::tint(drift.copy().offset(-30.0, #{}), #{ ink: "#c19c63", strength: 0.25 }));
 let grains = new_path();
 for k in 0..9000 {
 	let p = vec2(chance::of(4601, k, 1) * 1240.0 - 20.0, 1120.0 + chance::of(4601, k, 2) * 500.0);
 	if drift.contains(p) { grains.append(new_circle(p, 0.6 + 1.3 * chance::of(4601, k, 3) ** 2.0)); }
 	else if drift.copy().offset(40.0, #{}).contains(p) && chance::of(4601, k, 4) < 0.25 { grains.append(new_circle(p, 0.5 + 0.8 * chance::of(4601, k, 3))); }
 }
-dc.add(grains, halls::sand_pen("Ink Pen", 1.0, 0.6, 0.9, "constant", #{ ink: "#6e5028" }));
+dc.add(grains, common::sand_pen("Ink Pen", 1.0, 0.6, 0.9, "constant", #{ ink: "#6e5028" }));
 let ripples = new_path();
 for r in 1..7 { ripples.append(new_polyline(shapes::curve(crest.map(|q| q + vec2(30.0 * r, 26.0 * r + 6.0 * (r % 2))), 6))); }
-dc.add(ripples.erase_outside(drift, #{}), halls::sand_pen("Ink Pen", 0.8, 0.4, 0.7, "taper", #{ ink: "#6e5028", warp: 0.4 }));
-dc.add(new_polyline(shapes::curve(crest, 6)), halls::sand_pen("Ink Pen", 1.2, 0.5, 0.85, "taper", #{ ink: "#5a4024", warp: 0.3 }));
+dc.add(ripples.erase_outside(drift, #{}), common::sand_pen("Ink Pen", 0.8, 0.4, 0.7, "taper", #{ ink: "#6e5028", warp: 0.4 }));
+dc.add(new_polyline(shapes::curve(crest, 6)), common::sand_pen("Ink Pen", 1.2, 0.5, 0.85, "taper", #{ ink: "#5a4024", warp: 0.3 }));
 
 // its hand, holding the page from behind: its shade through the paper,
 // over the writing as a shade is
 let behind = hands_its(vec2(690, 905), 1.5708, 1.75).shape.intersect(new_rectangle(vec2(600, 800), 1200, 1600));
 let sc = new_canvas();
-sc.add(halls::glaze(behind.copy().offset(-3.0, #{}), "#4a3e30", 0.24, #{ gap: 3.0, angle: 0.0 }));
+sc.add(common::glaze(behind.copy().offset(-3.0, #{}), "#4a3e30", 0.24, #{ gap: 3.0, angle: 0.0 }));
 // and the arm it holds it by, going off into the dark behind
-sc.add(halls::glaze(new_tube([vec2(712, 905), vec2(600, 930), vec2(470, 972)], [150.0, 160.0, 170.0], #{ caps: "flat" }), "#4a3e30", 0.08, #{ gap: 6.0, angle: 0.0 }));
+sc.add(common::glaze(new_tube([vec2(712, 905), vec2(600, 930), vec2(470, 972)], [150.0, 160.0, 170.0], #{ caps: "flat" }), "#4a3e30", 0.08, #{ gap: 6.0, angle: 0.0 }));
 leaf.figures.add(sc);
 // and where its fingers come round the edge, onto this side: their
 // tips, the nails out, each with its shade
@@ -1615,12 +1397,12 @@ for sp in edge.subpaths() {
 	let nc = vec2(1206.0 - len + w * 0.36, y + w * 0.2);
 	let nail = new_ellipse(nc, w * 0.3, w * 0.24).rotate_around(nc, 0.1);
 	let crease = new_arc(vec2(1206.0 - len * 0.38, y + w * 0.08), w * 0.42, -0.9, 0.9);
-	tips.add(tip.translated(vec2(4, 8)).subtract(tip.copy()), new_style(new_brush_style("#2a221b", "Airbrush", 10.0, #{ min_pressure: 0.2, max_pressure: 0.26, pressure_profile: "constant" }), new_handwriting_style()));
-	tips.add(halls::glaze(tip.copy().subtract(nail.copy()), halls::pallid(), 0.22, #{ gap: 4.0 }));
+	tips.add(tip.translated(vec2(4, 8)).subtract(tip.copy()), new_style(new_brush_style("#2a221b", "Airbrush", #{ brush_size: 10.0, min_pressure: 0.2, max_pressure: 0.26, pressure_profile: "constant" }), new_handwriting_style()));
+	tips.add(common::glaze(tip.copy().subtract(nail.copy()), halls::pallid(), 0.22, #{ gap: 4.0 }));
 	tips.add(tip.copy().subtract(new_rectangle(vec2(1230, y), 40, w * 2.0)), inks::detail("#3b3a33", 1.0));
 	tips.add(nail, inks::fine("#5d6158", 0.8));
 	tips.add(crease, inks::fine("#5d6158", 0.7));
 }
 leaf.figures.add(tips);
 leaves::clear(leaf, tipshape.copy().offset(16.0, #{}), 2);
-journal_entry.add(halls::bind(leaf, content("black_halls_third_draft"), #{ buried: #{ canvas: dc, shape: drift.copy().offset(-34.0, #{}) } }));
+journal_entry.add(common::bind(leaf, content("black_halls_third_draft"), #{ buried: #{ canvas: dc, shape: drift.copy().offset(-34.0, #{}) } }));

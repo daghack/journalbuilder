@@ -203,7 +203,7 @@ struct LinkEntry {
     scale: [f32; 2],
     #[serde(default)]
     skew: f32,
-    add: Option<String>,
+    add: Option<Variant>,
 }
 
 impl LinkEntry {
@@ -263,22 +263,66 @@ fn default_space_width() -> f32 {
 }
 
 #[derive(Deserialize)]
-#[serde(untagged, expecting = "a glyph: path data, a list of variants' path data, or a linked glyph, { \"from\", \"move\", \"turn\", \"scale\", \"skew\", \"add\" }")]
+#[serde(untagged, expecting = "a glyph: path data, its parts ({ part name: path data }), a list of variants (each path data or parts), or a linked glyph, { \"from\", \"move\", \"turn\", \"scale\", \"skew\", \"add\" }")]
 enum Variants {
     One(String),
-    Many(Vec<String>),
+    Many(Vec<Variant>),
     Linked(LinkEntry),
+    Parts(BTreeMap<String, String>),
 }
 
-/// Glyph `key`'s variants as paths, a linked glyph's from the glyph it's
+/// One variant of a glyph: its path data, or its parts' by name.
+#[derive(Deserialize, Clone)]
+#[serde(untagged, expecting = "a variant: path data, or its parts, { part name: path data }")]
+enum Variant {
+    Path(String),
+    Parts(BTreeMap<String, String>),
+}
+
+/// A glyph's parts, by name, in name order; a glyph of one part has
+/// "glyph" alone.
+type Parts = BTreeMap<String, StrokePath>;
+
+/// What a part can't be named: a linked glyph's keys.
+const LINK_KEYS: [&str; 6] = ["from", "move", "turn", "scale", "skew", "add"];
+
+/// A variant's parts, parsed.
+fn variant_parts(key: &str, variant: &Variant) -> Result<Parts, String> {
+    let parse = |data: &String| data.parse::<StrokePath>();
+    match variant {
+        Variant::Path(data) => Ok(BTreeMap::from([("glyph".to_string(), parse(data).map_err(|e| format!("glyph '{}': {}", key, e))?)])),
+        Variant::Parts(parts) => {
+            if parts.is_empty() {
+                return Err(format!("glyph '{}' has a variant with no parts", key));
+            }
+            parts.iter().map(|(name, data)| {
+                if name.is_empty() || LINK_KEYS.contains(&name.as_str()) {
+                    return Err(format!("glyph '{}': a part can't be named '{}'", key, name));
+                }
+                Ok((name.clone(), parse(data).map_err(|e| format!("glyph '{}', part '{}': {}", key, name, e))?))
+            }).collect()
+        }
+    }
+}
+
+/// A glyph's parts as one path: each part's, in name order.
+fn whole(parts: &Parts) -> StrokePath {
+    let mut path = StrokePath::new();
+    for part in parts.values() {
+        path.append(part.clone());
+    }
+    path
+}
+
+/// Glyph `key`'s variants' parts, a linked glyph's from the glyph it's
 /// linked to (each glyph read once, into `done`); `seen` holds the links
 /// followed to it, which mustn't loop.
 fn glyph_paths<'a>(
     key: &'a str,
     glyphs: &'a BTreeMap<String, Variants>,
-    done: &mut BTreeMap<&'a str, Vec<StrokePath>>,
+    done: &mut BTreeMap<&'a str, Vec<Parts>>,
     seen: &mut Vec<&'a str>,
-) -> Result<Vec<StrokePath>, String> {
+) -> Result<Vec<Parts>, String> {
     if let Some(paths) = done.get(key) {
         return Ok(paths.clone());
     }
@@ -286,28 +330,30 @@ fn glyph_paths<'a>(
         seen.push(key);
         return Err(format!("glyphs are linked in a loop: {}", seen.join(" -> ")));
     }
-    let parse = |data: &String| data.parse::<StrokePath>().map_err(|e| format!("glyph '{}': {}", key, e));
     let paths = match &glyphs[key] {
-        Variants::One(data) => vec![parse(data)?],
+        Variants::One(data) => vec![variant_parts(key, &Variant::Path(data.clone()))?],
+        Variants::Parts(parts) => vec![variant_parts(key, &Variant::Parts(parts.clone()))?],
         Variants::Many(data) if data.is_empty() => return Err(format!("glyph '{}' has no variants", key)),
-        Variants::Many(data) => data.iter().map(parse).collect::<Result<_, _>>()?,
+        Variants::Many(data) => data.iter().map(|v| variant_parts(key, v)).collect::<Result<_, _>>()?,
         Variants::Linked(link) => {
             let Some((from, _)) = glyphs.get_key_value(&link.from) else {
                 return Err(format!("glyph '{}' is linked to '{}', which isn't a glyph", key, link.from));
             };
             let placed = link.placed();
             placed.check().map_err(|e| format!("glyph '{}': {}", key, e))?;
-            let add = link.add.as_ref().map(parse).transpose()?;
+            let add = link.add.as_ref().map(|v| variant_parts(key, v)).transpose()?;
             let affine = placed.affine();
             seen.push(key);
             let parents = glyph_paths(from, glyphs, done, seen)?;
             seen.pop();
-            parents.into_iter().map(|mut path| {
-                path.map_points(|p| affine.apply(p));
-                if let Some(add) = &add {
-                    path.append(add.clone());
+            parents.into_iter().map(|mut parts| {
+                for path in parts.values_mut() {
+                    path.map_points(|p| affine.apply(p));
                 }
-                path
+                for (name, more) in add.iter().flatten() {
+                    parts.entry(name.clone()).or_insert_with(StrokePath::new).append(more.clone());
+                }
+                parts
             }).collect()
         }
     };
@@ -560,7 +606,8 @@ impl FontBook {
             let mut done = BTreeMap::new();
             for key in entry.glyphs.keys() {
                 let paths = glyph_paths(key, &entry.glyphs, &mut done, &mut Vec::new()).map_err(bad)?;
-                let bases = paths.into_iter().map(|path| {
+                let bases = paths.into_iter().map(|parts| {
+                    let path = whole(&parts);
                     let ends = entry.joins.as_ref().and_then(|joins| path.subpaths().first().and_then(|first| {
                         let points: Vec<_> = first.commands().iter().filter_map(|c| c.ending_point()).collect();
                         let high = |y: f32| (y - joins.x_height).abs() < (y - joins.baseline).abs();
@@ -572,7 +619,9 @@ impl FontBook {
                             x_height: joins.baseline - joins.x_height,
                         })
                     }));
-                    Rc::new(SymbolBase::new(SymbolType::Pathed(path)).with_joins(ends))
+                    // a glyph of one part, "glyph", keeps none
+                    let named = if parts.len() == 1 && parts.contains_key("glyph") { Vec::new() } else { parts.into_iter().collect() };
+                    Rc::new(SymbolBase::new(SymbolType::Pathed(path)).with_joins(ends).with_parts(named))
                 }).collect();
                 glyphs.insert(key.clone(), bases);
             }
@@ -890,6 +939,51 @@ mod tests {
             (r#"{ "f": { "glyphs": { "a": "M 0 0 L 1 0", "b": { "from": "a", "scale": [0, 1] } } } }"#, "glyph 'b': a scale can't be 0"),
             (r#"{ "f": { "glyphs": { "a": "M 0 0 L 1 0", "b": { "from": "a", "add": "L 1" } } } }"#, "glyph 'b': path data must start with a moveto"),
             (r#"{ "f": { "glyphs": { "a": { "from": "a", "rotate": 1 } } } }"#, "a linked glyph"),
+        ] {
+            let err = FontBook::from_bytes(json.as_bytes()).expect_err(json);
+            assert!(err.contains(want), "{}: {}", want, err);
+        }
+    }
+
+    /// Each variant's parts' end points, by name, in glyph units (a glyph
+    /// of scale 1 is placed at half size).
+    fn part_points(font: &Font, key: &str) -> Vec<Vec<(String, Vec<(f32, f32)>)>> {
+        font.variants(key).unwrap().iter().map(|g| g.placed_parts().into_iter().map(|(name, path)| {
+            (name, path.commands().iter().filter_map(|c| c.ending_point()).map(|p| ((p.x * 2000.0).round() / 1000.0, (p.y * 2000.0).round() / 1000.0)).collect())
+        }).collect()).collect()
+    }
+
+    #[test]
+    fn glyphs_in_parts_are_drawn_whole_and_part_by_part() {
+        let b = book(r#"{ "f": { "glyphs": {
+            "a": { "outline": "M 0 0 L 1 0", "eye": "M 0 1 L 0 2" },
+            "v": [{ "body": "M 0 0 L 1 0" }, "M 0 0 L 2 0"],
+            "m": { "from": "a", "move": [1, 0], "add": { "eye": "M 5 5 L 6 5", "brow": "M 7 7 L 8 7" } },
+            "n": { "from": "a", "add": "M 9 9 L 9 8" },
+            "l": "M 0 0 L 3 0"
+        } } }"#);
+        let f = b.font("f").unwrap();
+        let named = |pts: &[(f32, f32)]| pts.to_vec();
+        // Its path is every part, in name order; its parts, by name.
+        assert_eq!(points(&f, "a"), [vec![(0.0, 1.0), (0.0, 2.0), (0.0, 0.0), (1.0, 0.0)]]);
+        assert_eq!(part_points(&f, "a"), [vec![("eye".to_string(), named(&[(0.0, 1.0), (0.0, 2.0)])), ("outline".to_string(), named(&[(0.0, 0.0), (1.0, 0.0)]))]]);
+        // A glyph of path data is the one part "glyph", in each variant.
+        assert_eq!(part_points(&f, "l"), [vec![("glyph".to_string(), named(&[(0.0, 0.0), (3.0, 0.0)]))]]);
+        assert_eq!(part_points(&f, "v")[0][0].0, "body");
+        assert_eq!(part_points(&f, "v")[1][0].0, "glyph");
+        // A link moves every part; its own parts go in those of their
+        // names, or are new.
+        assert_eq!(part_points(&f, "m"), [vec![
+            ("brow".to_string(), named(&[(7.0, 7.0), (8.0, 7.0)])),
+            ("eye".to_string(), named(&[(1.0, 1.0), (1.0, 2.0), (5.0, 5.0), (6.0, 5.0)])),
+            ("outline".to_string(), named(&[(1.0, 0.0), (2.0, 0.0)])),
+        ]]);
+        assert_eq!(part_points(&f, "n")[0].iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["eye", "glyph", "outline"]);
+        for (json, want) in [
+            (r#"{ "f": { "glyphs": { "a": {} } } }"#, "glyph 'a' has a variant with no parts"),
+            (r#"{ "f": { "glyphs": { "a": { "from": "M 0 0", "eye": "M 0 0" } } } }"#, "glyph 'a': a part can't be named 'from'"),
+            (r#"{ "f": { "glyphs": { "a": { "eye": "L 1 1" } } } }"#, "glyph 'a', part 'eye': path data must start with a moveto"),
+            (r#"{ "f": { "glyphs": { "a": [{ "eye": 3 }] } } }"#, "a glyph: path data, its parts"),
         ] {
             let err = FontBook::from_bytes(json.as_bytes()).expect_err(json);
             assert!(err.contains(want), "{}: {}", want, err);

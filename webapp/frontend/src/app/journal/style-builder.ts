@@ -121,12 +121,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
     fields: [
       { key: 'color', label: 'Colour', title: 'The ink, a colour or a gradient: an option of the style, so journals can change it', kind: 'colour' },
       { key: 'brush', label: 'Brush', title: 'Which Darkly brush draws (its texture shows in the Darkly preview)', kind: 'choice', choices: 'brushes' },
-      { key: 'brush_size', label: 'Brush size', title: 'How wide its marks are, in canvas units', kind: 'range', min: 0.2, max: 8, step: 0.1 },
+      { key: 'brush_size', label: 'Brush size', title: 'How wide its marks are, in glyph scales, so it follows the size', kind: 'range', min: 0.005, max: 0.3, step: 0.001 },
       { key: 'min_pressure', label: 'Min pressure', title: 'The least pressure along a stroke', kind: 'range', min: 0, max: 1, step: 0.01 },
       { key: 'max_pressure', label: 'Max pressure', title: 'The most pressure along a stroke', kind: 'range', min: 0, max: 1, step: 0.01 },
       { key: 'pressure_profile', label: 'Pressure profile', title: 'How pressure runs along each stroke', kind: 'choice', choices: ['ramp', 'taper', 'constant', 'pointed'] },
       { key: 'pressure_wander', label: 'Pressure wander', title: 'How far pressure wanders either way, as a fraction of it (Darkly)', kind: 'range', min: 0, max: 0.95, step: 0.01 },
-      { key: 'pressure_wander_length', label: 'Wander length', title: 'About how far along a stroke pressure takes to rise and fall, in canvas units (Darkly)', kind: 'range', min: 1, max: 60, step: 0.5 },
+      { key: 'pressure_wander_length', label: 'Wander length', title: 'About how far along a stroke pressure takes to rise and fall, in glyph scales (Darkly)', kind: 'range', min: 0.05, max: 3, step: 0.01 },
       { key: 'pool', label: 'Ink pooling', title: 'How much heavier strokes are at the bottom of each path (Darkly)', kind: 'range', min: 0, max: 2, step: 0.05 },
       { key: 'pool_depth', label: 'Pool depth', title: 'How far up each path ink pools, as a fraction of its height (Darkly)', kind: 'range', min: 0.05, max: 1, step: 0.05 },
       { key: 'color_jitter', label: 'Colour jitter', title: 'How far each stroke\'s lightness strays from the colour', kind: 'range', min: 0, max: 0.3, step: 0.005 },
@@ -139,10 +139,10 @@ export const SETTING_GROUPS: SettingGroup[] = [
     label: 'Hand',
     fields: [
       { key: 'passes', label: 'Passes', title: 'How many times each stroke is drawn over', kind: 'range', min: 1, max: 8, step: 1, whole: true },
-      { key: 'pass_end_jitter', label: 'Pass end jitter', title: 'How far each pass\'s ends stray, in canvas units', kind: 'range', min: 0, max: 4, step: 0.05 },
-      { key: 'stroke_point_jitter', label: 'Stroke point jitter', title: 'How far every point of every pass strays, in canvas units', kind: 'range', min: 0, max: 4, step: 0.05 },
-      { key: 'stroke_warp', label: 'Stroke warp', title: 'How far strokes bend with a smooth tremor, either way, in canvas units', kind: 'range', min: 0, max: 6, step: 0.05 },
-      { key: 'stroke_warp_length', label: 'Warp length', title: 'About how far along a stroke the tremor takes to bend one way and back, in canvas units', kind: 'range', min: 1, max: 200, step: 0.5, needs: 'stroke_warp' },
+      { key: 'pass_end_jitter', label: 'Pass end jitter', title: 'How far each pass\'s ends stray, in glyph scales', kind: 'range', min: 0, max: 0.2, step: 0.002 },
+      { key: 'stroke_point_jitter', label: 'Stroke point jitter', title: 'How far every point of every pass strays, in glyph scales', kind: 'range', min: 0, max: 0.2, step: 0.002 },
+      { key: 'stroke_warp', label: 'Stroke warp', title: 'How far strokes bend with a smooth tremor, either way, in glyph scales', kind: 'range', min: 0, max: 0.3, step: 0.002 },
+      { key: 'stroke_warp_length', label: 'Warp length', title: 'About how far along a stroke the tremor takes to bend one way and back, in glyph scales', kind: 'range', min: 0.05, max: 8, step: 0.01, needs: 'stroke_warp' },
       { key: 'glyph_position_jitter', label: 'Glyph position jitter', title: 'How far each glyph strays, across and down, in glyph scales, so it follows the size', kind: 'pair', min: 0, max: 0.2, step: 0.005 },
       { key: 'glyph_rotation_jitter', label: 'Glyph rotation jitter', title: 'How far each glyph turns, in radians', kind: 'range', min: 0, max: 0.3, step: 0.005 },
       { key: 'glyph_scale_jitter', label: 'Glyph scale jitter', title: 'How much each glyph\'s size changes, as a fraction', kind: 'range', min: 0, max: 0.3, step: 0.005 },
@@ -179,10 +179,10 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'split_words', label: 'Split words', title: 'With the words layout, breaks words round what\'s avoided: the fewest glyphs a piece may have (not shown here, with nothing to avoid)', kind: 'range', min: 1, max: 8, step: 1, whole: true, unset: 'off', unsetValue: false },
       { key: 'split_padding', label: 'Split padding', title: 'How much further split words\' pieces keep from what\'s avoided, in glyph scales (not shown here)', kind: 'range', min: 0, max: 3, step: 0.05, needs: 'split_words' },
       { key: 'break_words', label: 'Break words', title: 'With the words layout, cuts a word that doesn\'t fit at the end of a line: the fewest glyphs a piece may have', kind: 'range', min: 1, max: 8, step: 1, whole: true, unset: 'off', unsetValue: false },
-      { key: 'clearance', label: 'Clearance', title: 'How far glyphs keep from what they avoid, in canvas units (not shown here)', kind: 'range', min: 0, max: 30, step: 0.5 },
-      { key: 'line_start_jitter', label: 'Line start jitter', title: 'How much further each line starts, at most, in canvas units', kind: 'range', min: 0, max: 40, step: 0.5 },
-      { key: 'line_gap_jitter', label: 'Line gap jitter', title: 'How much each line\'s distance from the last varies, in canvas units', kind: 'range', min: 0, max: 20, step: 0.25 },
-      { key: 'overhang', label: 'Overhang', title: 'How far a text box\'s glyphs may reach past its edge, in canvas units (not shown here)', kind: 'range', min: 0, max: 20, step: 0.25 },
+      { key: 'clearance', label: 'Clearance', title: 'How far glyphs keep from what they avoid, in glyph scales (not shown here)', kind: 'range', min: 0, max: 1, step: 0.01 },
+      { key: 'line_start_jitter', label: 'Line start jitter', title: 'How much further each line starts, at most, in glyph scales', kind: 'range', min: 0, max: 2, step: 0.01 },
+      { key: 'line_gap_jitter', label: 'Line gap jitter', title: 'How much each line\'s distance from the last varies, in glyph scales', kind: 'range', min: 0, max: 1, step: 0.01 },
+      { key: 'overhang', label: 'Overhang', title: 'How far a text box\'s glyphs may reach past its edge, in glyph scales (not shown here)', kind: 'range', min: 0, max: 1, step: 0.01 },
     ],
   },
 ];
@@ -223,12 +223,12 @@ const LEFT_OUT: StyleSettings = {
   description: '',
   color: 'black',
   brush: 'Ink Pen',
-  brush_size: 1.2,
+  brush_size: 0.05,
   min_pressure: 0.3,
   max_pressure: 0.7,
   pressure_profile: 'ramp',
   pressure_wander: 0,
-  pressure_wander_length: 12,
+  pressure_wander_length: 0.5,
   pool: 0,
   pool_depth: 0.3,
   color_jitter: 0,
@@ -239,7 +239,7 @@ const LEFT_OUT: StyleSettings = {
   pass_end_jitter: 0,
   stroke_point_jitter: 0,
   stroke_warp: 0,
-  stroke_warp_length: 20,
+  stroke_warp_length: 0.8,
   glyph_position_jitter: 0,
   glyph_rotation_jitter: 0,
   glyph_scale_jitter: 0,
@@ -266,7 +266,7 @@ const LEFT_OUT: StyleSettings = {
   split_words: false,
   split_padding: 0,
   break_words: false,
-  clearance: 3,
+  clearance: 0.1,
   line_start_jitter: 0,
   line_gap_jitter: 0,
   overhang: 0,
@@ -279,7 +279,7 @@ export const DEFAULT_STYLE: StyleSettings = {
   ...LEFT_OUT,
   description: 'how a kind of text looks.',
   color: '#2b1d12',
-  brush_size: 1.4,
+  brush_size: 0.054,
   min_pressure: 0.4,
   max_pressure: 0.8,
   glyph_position_jitter: 0.02,
@@ -287,6 +287,53 @@ export const DEFAULT_STYLE: StyleSettings = {
   baseline_wander: 0.08,
   line_height: 1.4,
 };
+
+/**
+ * A style file's lengths: in glyph scales in a file of version 2, so they
+ * follow its size, and in canvas units in older files. Left out of a file
+ * of version 2, they're LEFT_OUT's; of an older one, these, in canvas units.
+ */
+export const LENGTHS = [
+  'brush_size', 'pressure_wander_length', 'pass_end_jitter', 'stroke_point_jitter', 'stroke_warp', 'stroke_warp_length',
+  'clearance', 'line_start_jitter', 'line_gap_jitter', 'overhang',
+] as const;
+const OLD_LENGTHS: Record<(typeof LENGTHS)[number], number> = {
+  brush_size: 1.2, pressure_wander_length: 12, pass_end_jitter: 0, stroke_point_jitter: 0, stroke_warp: 0, stroke_warp_length: 20,
+  clearance: 3, line_start_jitter: 0, line_gap_jitter: 0, overhang: 0,
+};
+/** The version of style file this writes. */
+export const STYLE_VERSION = 2;
+
+/**
+ * An older style file's settings (`file`, parsed) brought up to version 2:
+ * its lengths, in canvas units, in glyph scales of its size (or the form's
+ * size, if it has none, which the form will write), its spans' and lines'
+ * too.
+ */
+export function upgradeStyle(file: Record<string, unknown>): Record<string, unknown> {
+  if (file['version'] === STYLE_VERSION) return file;
+  const size = typeof file['size'] === 'number' && file['size'] > 0 ? file['size'] : LEFT_OUT.size;
+  const scaled = (settings: Record<string, unknown>, fill: boolean) => {
+    const out = { ...settings };
+    for (const key of LENGTHS) {
+      const given = out[key];
+      if (typeof given === 'number') out[key] = +(given / size).toFixed(4);
+      else if (fill) out[key] = +(OLD_LENGTHS[key] / size).toFixed(4);
+    }
+    return out;
+  };
+  const next = scaled(file, true);
+  for (const rule of ['underline', 'strike']) {
+    const value = next[rule];
+    if (isObject(value) && isObject(value['style'])) next[rule] = { ...value, style: scaled(value['style'], false) };
+  }
+  if (isObject(next['spans'])) {
+    next['spans'] = Object.fromEntries(Object.entries(next['spans']).map(([name, span]) =>
+      [name, isObject(span) && isObject(span['style']) ? { ...span, style: scaled(span['style'], false) } : span]));
+  }
+  next['version'] = STYLE_VERSION;
+  return next;
+}
 
 /** What a file always says, however it was made: what the style is, at a glance. */
 const ALWAYS_WRITTEN: readonly (keyof StyleSettings)[] = ['color', 'brush', 'brush_size', 'glyphset', 'size'];
@@ -310,7 +357,7 @@ function asWritten(key: keyof StyleSettings, s: StyleSettings): unknown {
 
 /** The style file the settings make: what's as if left out isn't written. */
 export function styleFile(s: StyleSettings): string {
-  const file: Record<string, unknown> = {};
+  const file: Record<string, unknown> = { version: STYLE_VERSION };
   for (const key of Object.keys(LEFT_OUT) as (keyof StyleSettings)[]) {
     const value = asWritten(key, s);
     if (value !== undefined && !(value === LEFT_OUT[key] && !ALWAYS_WRITTEN.includes(key))) file[key] = value;
@@ -350,13 +397,16 @@ export function readStyle(text: string): StyleSettings {
     throw new Error(`It isn't JSON: ${(err as Error).message}`);
   }
   if (!isObject(value)) throw new Error('It should be a JSON object.');
-  for (const [key, given] of Object.entries(value)) {
+  const version = value['version'];
+  if (version !== undefined && version !== 1 && version !== STYLE_VERSION) throw new Error(`Its 'version' should be 1 or ${STYLE_VERSION}.`);
+  const { version: _, ...settings } = upgradeStyle(value);
+  for (const [key, given] of Object.entries(settings)) {
     if (!(key in LEFT_OUT)) throw new Error(`It has '${key}', which a style file doesn't.`);
     const field = FIELD_OF.get(key);
     const wanted = field ? misfit(field, given) : key === 'spans' ? (isObject(given) ? null : 'an object of span names') : typeof given === 'string' ? null : 'a string';
     if (wanted) throw new Error(`Its '${key}' should be ${wanted}.`);
   }
-  return { ...LEFT_OUT, ...value };
+  return { ...LEFT_OUT, ...settings };
 }
 
 /** A name for a copy of the style `name`, one that isn't `taken`: NAME_copy, then NAME_copy_2 and on. */

@@ -25,6 +25,9 @@ pub struct SymbolBase {
     outlines: RefCell<Vec<(OutlineKey, Rc<Outline>)>>,
     /// How it joins its neighbours, in a glyphset that joins up.
     joins: Option<Joins>,
+    /// Its named parts, which its path is all of, in name order; none for
+    /// a glyph of one part, "glyph".
+    parts: Vec<(String, StrokePath)>,
 }
 
 /// A glyph's convex hull.
@@ -60,7 +63,12 @@ pub struct Joins {
 
 impl SymbolBase {
     pub fn new(symbol_type: SymbolType) -> SymbolBase {
-        SymbolBase { symbol_type, hull: OnceCell::new(), outlines: RefCell::default(), joins: None }
+        SymbolBase { symbol_type, hull: OnceCell::new(), outlines: RefCell::default(), joins: None, parts: Vec::new() }
+    }
+    /// The glyph with named parts, its path being all of them.
+    pub fn with_parts(mut self, parts: Vec<(String, StrokePath)>) -> SymbolBase {
+        self.parts = parts;
+        self
     }
     fn hull(&self) -> &Hull {
         self.hull.get_or_init(|| {
@@ -216,6 +224,14 @@ impl Symbol {
     fn shaped_hull(&self) -> impl Iterator<Item = Vec2> + '_ {
         let (shear, rotation) = (self.skew_rad.tan(), parry2d::math::Rot2::new(self.rotation_rad));
         self.base.hull().points.iter().map(move |p| rotation * Vec2::new(p.x - shear * p.y, p.y))
+    }
+    /// Its parts, placed, by name, in name order: one, "glyph", for a
+    /// glyph without parts; none for a blank.
+    pub fn placed_parts(&self) -> Vec<(String, StrokePath)> {
+        if self.base.parts.is_empty() {
+            return if self.is_blank() { Vec::new() } else { vec![("glyph".to_string(), self.placed_strokepath())] };
+        }
+        self.base.parts.iter().map(|(name, path)| (name.clone(), self.placed_path(path))).collect()
     }
     pub fn placed_strokepath(&self) -> StrokePath {
         let symbol_base = self.base.as_ref();
@@ -804,7 +820,8 @@ pub struct SymbolPlacementArgs<'a> {
     /// A shape each glyph's ink must lie wholly inside, as a text box's.
     pub within: Option<&'a Region>,
     /// How much bigger or smaller than `symbol_scale` a glyph is set, by
-    /// how far along the walk its room starts.
+    /// how far along the path (its subpaths one after another) its room
+    /// starts.
     pub scale_at: Option<ScaleField<'a>>,
     /// The longest any line the text goes on can be, if longer than this
     /// path (a text box's line in pieces): words kept whole are broken
@@ -921,6 +938,12 @@ impl<'a> Placer<'a> {
         self.args.spacing * self.args.symbol_scale
     }
 
+    /// The gap after `piece`, at the scale it's set: with a scale field,
+    /// glyphs set smaller are set closer.
+    fn gap_after(&self, piece: &Piece) -> f32 {
+        self.args.spacing * piece.scale
+    }
+
     /// `piece` as it's set from `at` along `walk`: at a fixed angle, its
     /// outline is turned as the glyph is against the path there, so it's
     /// set as close as it is at that angle; with a scale field, it's the
@@ -929,7 +952,7 @@ impl<'a> Placer<'a> {
         if self.args.angle.is_none() && self.args.scale_at.is_none() { return piece.clone(); }
         let at = at.clamp(0.0, walk.length());
         let Some(here) = walk.at(at) else { return piece.clone() };
-        let scale = self.args.scale_at.map_or(1.0, |field| (field.0)(at)) * self.args.symbol_scale;
+        let scale = self.args.scale_at.map_or(1.0, |field| (field.0)(self.offset + at)) * self.args.symbol_scale;
         let mut turned = piece.symbol.clone();
         if let Some(angle) = self.args.angle {
             turned.rotate_rad_by(angle - path_turn(here.normal));
@@ -941,7 +964,7 @@ impl<'a> Placer<'a> {
     /// would start set at their widths. Blanks start at the cursor; glyphs
     /// are set beside the glyphs before them, whatever blanks are between.
     fn start(&self, spacing: &Spacing, piece: &Piece, cursor: f32) -> f32 {
-        if piece.symbol.is_blank() { cursor } else { spacing.start(&piece.outline, cursor, self.gap()) }
+        if piece.symbol.is_blank() { cursor } else { spacing.start(&piece.outline, cursor, self.gap_after(piece)) }
     }
 
     /// `piece` placed with its room from `start` along `walk`, or `None` if
@@ -1031,7 +1054,7 @@ impl<'a> Placer<'a> {
             }
             glyphs.push(glyph);
             spans.push((at, end));
-            at = end + self.gap();
+            at = end + self.gap_after(piece);
         }
         Some(Ok(Run { glyphs, spans, spacing }))
     }
@@ -1225,8 +1248,9 @@ pub fn place_words_along_path(symbols: Vec<Symbol>, path: &StrokePath, args: &Sy
                     }
                     placed.extend(placer.commit(run));
                     for blank in &word[letters..] {
+                        let blank = &placer.shaped(&walk, cursor, blank);
                         placed.push(placer.spot_or_end(&walk, cursor, blank));
-                        cursor += blank.outline.width() + placer.gap();
+                        cursor += blank.outline.width() + placer.gap_after(blank);
                     }
                     current = None;
                     line_used = true;

@@ -1,5 +1,10 @@
 name: Crowquill
 description: A fine steel mapping pen that holds a hairline under a light hand and swells only when pressed hard, for coastlines, rivers, contours and the small lettering of maps.
+defaults:
+  brush_size: 3.0
+  max_pressure: 0.9
+  min_pressure: 0.2
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

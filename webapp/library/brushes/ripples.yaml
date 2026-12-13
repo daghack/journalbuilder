@@ -1,6 +1,11 @@
 name: Ripples
 description: Water's ripples as the moon catches them, level glints of every length with gaps between, whatever way the stroke runs; bigger the harder it's pressed. Stroked level, rows of broken water lines; stroked down, a column of glints.
 tags: ["svg:dashed"]
+defaults:
+  brush_size: 12.0
+  max_pressure: 0.5
+  min_pressure: 0.5
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

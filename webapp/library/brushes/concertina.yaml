@@ -1,5 +1,10 @@
 name: Concertina
 description: Razor wire coiled along the stroke, loop over loop like a spring pulled out, every turn the same, with a barb across the wire every so far, for fences round what mustn't get out.
+defaults:
+  brush_size: 22.0
+  max_pressure: 1.0
+  min_pressure: 0.1
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

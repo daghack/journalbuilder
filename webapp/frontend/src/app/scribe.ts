@@ -115,7 +115,7 @@ export type DarklyReply =
 
 /** The engine functions the tools worker calls (see webapp/wasm). */
 export type ToolFunction = 'previewSvg' | 'libraryFiles' | 'usedLibrary' | 'lockTypes' | 'lockPorts' | 'lockExamples' | 'chainTypes' | 'runChain' | 'readChain'
-  | 'valueKinds' | 'illustrationTypes' | 'illustrationPorts' | 'illustrationPreview' | 'layoutTypes' | 'layoutPreview' | 'styleTypes' | 'convertStyle' | 'styleChoices' | 'symbolSetTypes' | 'symbolSetPreview'
+  | 'valueKinds' | 'illustrationTypes' | 'illustrationPorts' | 'illustrationPreview' | 'layoutTypes' | 'layoutPreview' | 'styleTypes' | 'convertStyle' | 'convertScript' | 'styleChoices' | 'symbolSetTypes' | 'symbolSetPreview'
   | 'brushNodeTypes' | 'brushTypes' | 'readBrush' | 'writeBrush';
 
 /** Whose a file is: the journal's own, the library's, or both (the journal's standing in for the library's). */
@@ -352,6 +352,8 @@ export interface BrushFile {
   author?: string;
   tags?: string[];
   stabilizer?: unknown;
+  /** The settings new_brush_style starts a style in it with: brush_size, min_pressure, ... */
+  defaults?: Record<string, number | string>;
   nodes: Record<string, BrushFileNode>;
   /** Wires, "node.port -> node.port". */
   connections?: string[];

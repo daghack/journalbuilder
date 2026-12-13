@@ -127,8 +127,7 @@ fn card(leaf, numeral, title) {
 // Hatching across `region` (a closed path) `gap` apart at `angle`, with
 // `holes` (a path of closed shapes) left bare. Gives the path.
 fn hatched(region, holes, gap, angle, o) {
-	let lines = region.hatch(gap, #{ angle: [angle], roughness: o.roughness ?? gap * 0.3 });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
+	let lines = region.hatch(gap, #{ angle: [angle], roughness: o.roughness ?? gap * 0.3, holes: holes });
 	lines
 }
 
@@ -161,7 +160,7 @@ fn glow_rings(region, holes, centre, r0, r1, gap, widths, o) {
 		}
 		rings.erase_outside(region, #{ fill_rule: "nonzero" });
 		if !holes.is_empty { rings.erase_inside(holes, #{ fill_rule: "nonzero" }); }
-		c.add(rings, new_style(new_brush_style(colour, "Ink Pen", widths[band], #{ min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)));
+		c.add(rings, new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: widths[band], min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), inks::hand(1, 0.0, 0.0)));
 	}
 	c
 }

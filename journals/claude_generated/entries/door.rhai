@@ -99,8 +99,8 @@ let door_box = new_rectangle(vec2(C, FOOT - 84), 110, 190);
 let in_glass = |p| p.erase_outside(glass);
 let heath = new_canvas().keep_bare(glare).keep_bare(door_box).keep_bare(it, #{ fill_rule: "nonzero" });
 heath.add(in_glass.call(sky.erase_inside(land)), inks::fine(DOOR_TITLE_SEPIA, 0.8));
-heath.add(in_glass.call(land.hatch(3.6, #{ angle: [0.06], roughness: 1.2 }).erase_inside(spill)), inks::detail(DOOR_TITLE_INK, 0.7));
-heath.add(in_glass.call(land.hatch(4.2, #{ angle: [2.5], roughness: 1.2 }).erase_inside(spill)), inks::fine(DOOR_TITLE_INK, 0.7));
+heath.add(in_glass.call(land.hatch(3.6, #{ angle: [0.06], roughness: 1.2, holes: spill })), inks::detail(DOOR_TITLE_INK, 0.7));
+heath.add(in_glass.call(land.hatch(4.2, #{ angle: [2.5], roughness: 1.2, holes: spill })), inks::fine(DOOR_TITLE_INK, 0.7));
 heath.add(in_glass.call(new_polyline(hills)), inks::contour(DOOR_TITLE_INK, 1.4));
 let rays = new_path().append((0..7).map(|j| {
 	let f = j / 6.0;
@@ -250,7 +250,7 @@ let path_shape = shapes::shape(shapes::curve([vec2(470, 1600), vec2(520, 1420), 
 let spill = shapes::shape([vec2(456, FOOT), vec2(744, FOOT), vec2(900, 1440), vec2(300, 1440)]);
 let ground = land.hatch(4.2, #{ angle: [0.08], roughness: 1.6 }).erase_inside(path_shape).erase_inside(spill);
 // The path's dust, lightly, but not where the light lies.
-let dust = path_shape.hatch(6.0, #{ angle: [0.08], roughness: 1.2 }).erase_inside(spill);
+let dust = path_shape.hatch(6.0, #{ angle: [0.08], roughness: 1.2, holes: spill });
 let darker = land.hatch(4.6, #{ angle: [2.5], roughness: 1.4 }).erase_inside(path_shape).erase_inside(spill);
 heath.add(sky, inks::fine(DOOR_HEATH_SEPIA, 0.8));
 heath.add(ground, inks::detail(DOOR_HEATH_INK, 0.7));
@@ -512,7 +512,7 @@ let locks = new_path().append((0..9).map(|j| {
 	let x = -0.05 + j * 0.0125;
 	new_curve([at.call(x * 1.1, -0.66), at.call(x * 1.2 + 0.003 * (j % 2), -0.6), at.call(x * 1.1 + 0.006 * (j % 3), -0.53 - 0.02 * (j % 4))])
 }));
-her.add(locks, new_style(new_brush_style(DOOR_GLASS_INK, "Strands", 3.0, #{ min_pressure: 0.4, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style()));
+her.add(locks, new_style(new_brush_style(DOOR_GLASS_INK, "Strands", #{ brush_size: 3.0, min_pressure: 0.4, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style()));
 // The candle: a saucer, the stick, the flame.
 her.add(new_ellipse(hand + vec2(0, -4), 26, 6), inks::contour(DOOR_GLASS_INK, 1.6));
 let stick = shapes::closed([hand + vec2(-7, -6), hand + vec2(-7, -62), hand + vec2(7, -62), hand + vec2(7, -6)]);
@@ -578,8 +578,8 @@ let cleared_note = leaves::note("Set them under the round glass's word, the leas
 room.keep_bare(cleared_note.hole);
 let lit = new_ellipse(vec2(C, 1500), 380, 150);
 room.add(boards.erase_outside(floor), inks::detail(DOOR_GLASS_INK, 1.0)).add(joints, inks::detail(DOOR_GLASS_INK, 0.9));
-room.add(floor.hatch(4.0, #{ angle: [0.05], roughness: 1.0 }).erase_inside(lit), inks::fine(DOOR_GLASS_INK, 0.8));
-room.add(floor.hatch(5.0, #{ angle: [2.6], roughness: 1.0 }).erase_inside(new_ellipse(vec2(C, 1480), 520, 220)), inks::fine(DOOR_GLASS_INK, 0.8));
+room.add(floor.hatch(4.0, #{ angle: [0.05], roughness: 1.0, holes: lit }), inks::fine(DOOR_GLASS_INK, 0.8));
+room.add(floor.hatch(5.0, #{ angle: [2.6], roughness: 1.0, holes: new_ellipse(vec2(C, 1480), 520, 220) }), inks::fine(DOOR_GLASS_INK, 0.8));
 leaf.figures.add(room);
 
 // The six glasses: their frames, what they show of the gallery (only
@@ -650,8 +650,8 @@ let glass = new_circle(O, R);
 let girandole = new_canvas();
 // The glass is convex: dark round its rim, darker to its lower right,
 // and what it shows bowed: a window, and the stair going down.
-girandole.add(glass.hatch(4.2, #{ angle: [2.4], roughness: 0.8 }).erase_inside(new_circle(O, R - 30)), inks::fine(DOOR_GLASS_INK, 0.8));
-girandole.add(glass.hatch(3.6, #{ angle: [0.8], roughness: 0.8 }).erase_inside(new_circle(O + vec2(-44, -44), R)), inks::detail(DOOR_GLASS_INK, 0.8));
+girandole.add(glass.hatch(4.2, #{ angle: [2.4], roughness: 0.8, holes: new_circle(O, R - 30) }), inks::fine(DOOR_GLASS_INK, 0.8));
+girandole.add(glass.hatch(3.6, #{ angle: [0.8], roughness: 0.8, holes: new_circle(O + vec2(-44, -44), R) }), inks::detail(DOOR_GLASS_INK, 0.8));
 let window = new_path().append((0..3).map(|k| {
 	let x = -230.0 + k * 54.0;
 	new_curve([O + vec2(x, -210 + k * 6), O + vec2(x - 8, -150), O + vec2(x - 14, -90 + k * 4)])
@@ -681,7 +681,7 @@ for k in 0..32 {
 	let at = O + shapes::polar(a) * (R + 39);
 	balls.append(new_circle(at, 15));
 	ball_ink.append(new_circle(at, 15));
-	ball_ink.append(new_circle(at, 15).hatch(2.4, #{ angle: [0.8] }).erase_inside(new_circle(at + vec2(-5, -5), 14)));
+	ball_ink.append(new_circle(at, 15).hatch(2.4, #{ angle: [0.8], holes: new_circle(at + vec2(-5, -5), 14) }));
 }
 girandole.add(engraving::mass(hollow, balls, DOOR_GLASS_INK, 2.0));
 girandole.add(ball_ink, inks::detail(DOOR_GLASS_INK, 1.0));
@@ -717,7 +717,7 @@ for side in [-1.0, 1.0] {
 let bottom = O + vec2(0, R + 80);
 let drop = shapes::closed(shapes::curve([bottom + vec2(-34, -4), bottom + vec2(-26, 30), bottom + vec2(-8, 76), bottom + vec2(0, 110), bottom + vec2(8, 76), bottom + vec2(26, 30), bottom + vec2(34, -4)], 6));
 girandole.add(drop, inks::contour(DOOR_GLASS_INK, 1.8));
-girandole.add(drop.hatch(3.2, #{ angle: [0.9] }).erase_inside(new_circle(bottom + vec2(-10, 26), 20)), inks::detail(DOOR_GLASS_INK, 0.8));
+girandole.add(drop.hatch(3.2, #{ angle: [0.9], holes: new_circle(bottom + vec2(-10, 26), 20) }), inks::detail(DOOR_GLASS_INK, 0.8));
 for y in [16.0, 40.0] { girandole.add(new_line(bottom + vec2(-28, y), bottom + vec2(28, y)), inks::detail(DOOR_GLASS_INK, 1.0)); }
 leaves::place(leaf, girandole, 12);
 
@@ -740,7 +740,7 @@ for side in [-1.0, 1.0] {
 	arm.add(glow, inks::pencil(DOOR_GLASS_SEPIA, 1.0));
 	let candle = shapes::closed([cup + vec2(-11, 0), cup + vec2(-11, -120), cup + vec2(11, -120), cup + vec2(11, 0)]);
 	arm.add(candle, inks::contour(DOOR_GLASS_INK, 1.5), #{ covers: true });
-	arm.add(candle.hatch(3.0, #{ angle: [1.4] }).erase_inside(new_rectangle(cup + vec2(-6, -60), 12, 130)), inks::detail(DOOR_GLASS_INK, 0.7));
+	arm.add(candle.hatch(3.0, #{ angle: [1.4], holes: new_rectangle(cup + vec2(-6, -60), 12, 130) }), inks::detail(DOOR_GLASS_INK, 0.7));
 	arm.add(new_tube([cup + vec2(9, -118), cup + vec2(13, -100), cup + vec2(12, -84)], [5.0, 5.0, 3.0]), inks::detail(DOOR_GLASS_INK, 1.0));
 	let flame = new_tube([cup + vec2(0, -124), cup + vec2(1, -140), cup + vec2(-2, -158), cup + vec2(2, -176)], [8.0, 13.0, 8.0, 1.0]);
 	arm.add(flame, inks::contour(DOOR_GLASS_INK, 1.1));
@@ -922,12 +922,12 @@ let cover_folds = new_path().append([240.0, 320.0, 470.0, 560.0, 650.0, 760.0, 8
 	new_curve([top + vec2(0, 14), vec2(x + 10, 1000), vec2(x - 6, 1080), vec2(x + 4, 1134)])
 }));
 bed.add(cover_folds, inks::detail(DOOR_CHAMBER_INK, 1.0));
-bed.add(coverlet.hatch(3.2, #{ angle: [1.2], roughness: 0.8 }).erase_inside(shapes::shape(coverlet_top.map(|p| p + vec2(0, 60)) + [vec2(1000, 1000), vec2(150, 1000)])), inks::detail(DOOR_CHAMBER_INK, 0.8));
-bed.add(coverlet.hatch(3.6, #{ angle: [0.3], roughness: 0.8 }).erase_inside(new_rectangle(vec2(575, 960), 900, 260)), inks::fine(DOOR_CHAMBER_INK, 0.8));
+bed.add(coverlet.hatch(3.2, #{ angle: [1.2], roughness: 0.8, holes: shapes::shape(coverlet_top.map(|p| p + vec2(0, 60)) + [vec2(1000, 1000), vec2(150, 1000)]) }), inks::detail(DOOR_CHAMBER_INK, 0.8));
+bed.add(coverlet.hatch(3.6, #{ angle: [0.3], roughness: 0.8, holes: new_rectangle(vec2(575, 960), 900, 260) }), inks::fine(DOOR_CHAMBER_INK, 0.8));
 let fringe = new_path().append(hem.map(|p| new_line(p, p + vec2(0, 14))));
 bed.add(fringe, inks::detail(DOOR_CHAMBER_INK, 1.0));
 bed.add(pillow, inks::contour(DOOR_CHAMBER_INK, 1.6));
-bed.add(pillow.hatch(3.0, #{ angle: [0.4] }).erase_inside(new_ellipse(vec2(270, 840), 110, 30)), inks::detail(DOOR_CHAMBER_INK, 0.8));
+bed.add(pillow.hatch(3.0, #{ angle: [0.4], holes: new_ellipse(vec2(270, 840), 110, 30) }), inks::detail(DOOR_CHAMBER_INK, 0.8));
 // Her: the profile, the closed eye, her hair spilt over the pillow and
 // down the side, her arm over the coverlet.
 bed.add(head, inks::contour(DOOR_CHAMBER_INK, 1.6), #{ covers: true });
@@ -937,7 +937,7 @@ let hair = new_path().append((0..16).map(|j| {
 	let s = j / 15.0;
 	new_curve([vec2(226 - 8 * s, 850 + 30 * s), vec2(196 - 20 * s, 880 + 20 * s), vec2(176 - 10 * s, 930 + 30 * s), vec2(170 + 14 * s, 1010 + 60 * s), vec2(186 + 20 * s, 1080 + 50 * s)])
 }));
-bed.add(hair, new_style(new_brush_style(DOOR_CHAMBER_INK, "Strands", 3.2, #{ min_pressure: 0.4, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style()));
+bed.add(hair, new_style(new_brush_style(DOOR_CHAMBER_INK, "Strands", #{ brush_size: 3.2, min_pressure: 0.4, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style()));
 bed.add(arm, inks::contour(DOOR_CHAMBER_INK, 1.6), #{ covers: true }).add(fingers, inks::contour(DOOR_CHAMBER_INK, 1.2));
 bed.add(engraving::shade(arm, 2.8, #{ angle: [0.2], lit: vec2(-8, 0) }), inks::detail(DOOR_CHAMBER_INK, 0.8));
 // It: black, all but its eyes and its grin and the light along its ribs.
@@ -957,7 +957,7 @@ for (r, k) in cut {
 	post.add(written.translate_by(vec2(PX, 660 + k * 84) - b.center));
 	post.add(new_line(vec2(PX - 24, 684 + k * 84), vec2(PX + 22, 686 + k * 84)), inks::fine(DOOR_CHAMBER_INK, 0.8));
 }
-post.add(post_shape.hatch(2.8, #{ angle: [1.5], roughness: 0.6, fill_rule: "nonzero" }).erase_inside(carved, #{ fill_rule: "nonzero" }), inks::detail(DOOR_CHAMBER_INK, 0.9));
+post.add(post_shape.hatch(2.8, #{ angle: [1.5], roughness: 0.6, fill_rule: "nonzero", holes: carved }), inks::detail(DOOR_CHAMBER_INK, 0.9));
 leaf.figures.add(post);
 
 leaves::jot(leaf, "The worst of them. I could not move or cry out. Over its shoulder, the door, and light behind it.", vec2(110, 64), 980, #{ size: 28, turn: 0.004 });
@@ -1035,7 +1035,7 @@ let creases = new_path().append([[800.0, 560.0, 790.0, 730.0], [850.0, 540.0, 84
 	new_curve([vec2(c[0], c[1]), vec2((c[0] + c[2]) / 2.0 + 6, (c[1] + c[3]) / 2.0), vec2(c[2], c[3])])
 }));
 cloth.add(creases, inks::detail(DOOR_CHAMBER_INK, 1.0));
-cloth.add(sheet.hatch(3.2, #{ angle: [1.2], roughness: 0.6, fill_rule: "nonzero" }).erase_inside(new_ellipse(vec2(830, 640), 90, 120)), inks::detail(DOOR_CHAMBER_INK, 0.8));
+cloth.add(sheet.hatch(3.2, #{ angle: [1.2], roughness: 0.6, fill_rule: "nonzero", holes: new_ellipse(vec2(830, 640), 90, 120) }), inks::detail(DOOR_CHAMBER_INK, 0.8));
 leaves::place(leaf, cloth.translate_by(lift), 8);
 
 // The table: its top, its drawers with their rings, its legs, and what's
@@ -1089,7 +1089,7 @@ table.add(new_tube([vec2(898, TABLE - 8), vec2(940, TABLE - 6), vec2(968, TABLE 
 // The drops.
 let bottle = shapes::closed(shapes::curve([vec2(978, TABLE), vec2(974, TABLE - 60), vec2(982, TABLE - 84), vec2(994, TABLE - 92), vec2(994, TABLE - 112), vec2(1006, TABLE - 112), vec2(1006, TABLE - 92), vec2(1018, TABLE - 84), vec2(1026, TABLE - 60), vec2(1022, TABLE)], 4));
 table.add(bottle, inks::contour(DOOR_CHAMBER_INK, 1.5));
-table.add(bottle.hatch(2.6, #{ angle: [1.3], fill_rule: "nonzero" }).erase_inside(new_rectangle(vec2(986, TABLE - 50), 8, 80)), inks::detail(DOOR_CHAMBER_INK, 0.9));
+table.add(bottle.hatch(2.6, #{ angle: [1.3], fill_rule: "nonzero", holes: new_rectangle(vec2(986, TABLE - 50), 8, 80) }), inks::detail(DOOR_CHAMBER_INK, 0.9));
 table.add(new_rectangle(vec2(1000, TABLE - 40), 40, 34), inks::detail(DOOR_CHAMBER_INK, 1.0), #{ covers: true });
 table.add(shapes::closed([vec2(992, TABLE - 112), vec2(1008, TABLE - 112), vec2(1010, TABLE - 128), vec2(990, TABLE - 128)]), inks::contour(DOOR_CHAMBER_INK, 1.3));
 table.add(leaves::centred("TINCT.", vec2(1000, TABLE - 46), leaves::figures_hand(9.0, DOOR_CHAMBER_INK)));
@@ -1254,7 +1254,7 @@ bevel.append(new_rectangle(vec2(DOOR[0].x + 30, 540), 3, 980)).append(new_rectan
 let gap = 2.0;
 // (Erasing changes a path in place: each part hatched afresh.)
 let grain = || door.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero" });
-let black = new_style(new_brush_style(DOOR_THRESHOLD_INK, "Rough Ink", gap / 2.5, #{ min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style());
+let black = new_style(new_brush_style(DOOR_THRESHOLD_INK, "Rough Ink", #{ brush_size: gap / 2.5, min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style());
 let wood = new_canvas();
 wood.add(grain.call().erase_inside(outer, #{ fill_rule: "nonzero" }).erase_inside(cuts, #{ fill_rule: "nonzero" }).erase_inside(bevel), black);
 wood.add(grain.call().erase_outside(inner, #{ fill_rule: "nonzero" }).erase_inside(cuts, #{ fill_rule: "nonzero" }), black);
@@ -1296,7 +1296,7 @@ under.add(boards.erase_outside(floor), inks::detail(DOOR_THRESHOLD_INK, 1.0));
 let shadows = new_path().append(feet.map(|f| {
 	shapes::closed([vec2(f[0] + 4, SILL + 14), vec2(f[1] - 4, SILL + 14), vec2(600 + (f[1] - 600) * 2.4, 1560), vec2(600 + (f[0] - 600) * 2.4, 1560)])
 }));
-under.add(floor.hatch(4.4, #{ angle: [0.02], roughness: 1.0 }).erase_inside(fan), inks::fine(DOOR_THRESHOLD_INK, 0.8));
+under.add(floor.hatch(4.4, #{ angle: [0.02], roughness: 1.0, holes: fan }), inks::fine(DOOR_THRESHOLD_INK, 0.8));
 under.add(floor.hatch(3.0, #{ angle: [0.02, 2.4], roughness: 1.0 }).erase_outside(shadows, #{ fill_rule: "nonzero" }), inks::detail(DOOR_THRESHOLD_INK, 0.9));
 leaf.figures.add(under);
 leaf.figures.add(said.canvas).add(warned.canvas);

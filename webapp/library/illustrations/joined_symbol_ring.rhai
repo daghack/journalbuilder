@@ -54,7 +54,7 @@ fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
 		glyph_style: #{
-			style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand),
+			style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), hand),
 			type: new_type_style(glyphset("loche_upper"), rings::room(o.size, if o.base > 0 { o.base } else { 27 })),
 		},
 		first_style: #{ style: path_pen(o.first_ink, hand) },
@@ -101,5 +101,5 @@ fn example() {
 
 // The pen a walk's lines and middle symbol are drawn in, unwired.
 fn path_pen(ink, hand) {
-	new_style(new_brush_style(ink, "Ink Pen", 1.8, #{ min_pressure: 0.5, max_pressure: 0.8 }), hand)
+	new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: 1.8, min_pressure: 0.5, max_pressure: 0.8 }), hand)
 }

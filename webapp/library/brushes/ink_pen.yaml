@@ -1,5 +1,7 @@
 name: Ink Pen
 description: A crisp-edged nib with a slow pressure ramp, for confident line work that holds its weight.
+defaults:
+  brush_size: 1.6
 nodes:
   brush_settings:
     type: brush_settings

@@ -1,5 +1,10 @@
 name: Rend
 description: Claws drawn across the page. Gouges run side by side, unevenly spaced and ragged at their edges, each biting to its own depth, so that as the hand lifts they give out one after another and the last of them trails off alone.
+defaults:
+  brush_size: 18.0
+  max_pressure: 1.0
+  min_pressure: 0.1
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

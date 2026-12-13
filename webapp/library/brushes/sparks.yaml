@@ -1,6 +1,11 @@
 name: Sparks
 description: Specks scattered across the stroke's width, new ones every dab, as sparks, snow or motes in a beam; more spread the harder it's pressed. A stand-in for a true scatter brush.
 tags: ["svg:dotted"]
+defaults:
+  brush_size: 14.0
+  max_pressure: 1.0
+  min_pressure: 0.3
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

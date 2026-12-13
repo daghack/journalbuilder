@@ -44,10 +44,10 @@ fn fallbacks(o) {
 	let steady = #{ min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant" };
 	#{
 		labels: "", symbol_set: (),
-		ring_style: #{ style: new_style(new_brush_style(o.ring_ink, "Ink Pen", 1.0, steady), hand) },
-		line_style: #{ style: new_style(new_brush_style(o.line_ink, "Ink Pen", 1.8, steady), hand) },
-		label_style: #{ style: new_style(new_brush_style(o.ring_ink, "Ink Pen", 1.6, steady), hand), type: new_type_style(glyphset("plain"), o.label_size) },
-		glyph_style: #{ style: new_style(new_brush_style(o.ring_ink, "Ink Pen", 1.6, steady), hand) },
+		ring_style: #{ style: new_style(new_brush_style(o.ring_ink, "Ink Pen", #{ brush_size: 1.0 } + steady), hand) },
+		line_style: #{ style: new_style(new_brush_style(o.line_ink, "Ink Pen", #{ brush_size: 1.8 } + steady), hand) },
+		label_style: #{ style: new_style(new_brush_style(o.ring_ink, "Ink Pen", #{ brush_size: 1.6 } + steady), hand), type: new_type_style(glyphset("plain"), o.label_size) },
+		glyph_style: #{ style: new_style(new_brush_style(o.ring_ink, "Ink Pen", #{ brush_size: 1.6 } + steady), hand) },
 	}
 }
 

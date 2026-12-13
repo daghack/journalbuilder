@@ -61,7 +61,7 @@ fn hand(passes, stray, warp) {
 // The keeper's dip pen for a drawing's lines: swelling and thinning,
 // pooling a little at the foot of a stroke, the hand not quite steady.
 fn line(ink, w) {
-	new_style(new_brush_style(ink, "Rough Ink", w, #{
+	new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: w,
 		min_pressure: 0.3, max_pressure: 0.72, pressure_profile: "taper", pressure_wander: 0.18,
 		pool: 0.3, pool_depth: 0.3, color_jitter: 0.03,
 	}), hand(1, 0.0, w * 0.5))
@@ -69,52 +69,52 @@ fn line(ink, w) {
 
 // A line gone over twice, not quite on itself: a sketch's outline.
 fn sketch(ink, w) {
-	new_style(new_brush_style(ink, "Rough Ink", w, #{
+	new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: w,
 		min_pressure: 0.25, max_pressure: 0.68, pressure_profile: "taper", pressure_wander: 0.2, color_jitter: 0.03,
 	}), hand(2, w * 1.2, w * 0.8))
 }
 
 // The finest line: hatching, hairs, the grain of wood.
 fn hair(ink, w) {
-	new_style(new_brush_style(ink, "Ink Pen", w, #{
+	new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: w,
 		min_pressure: 0.2, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.25,
 	}), hand(1, 0.0, w * 0.4))
 }
 
 // A heavy even stroke: a solid dark's hatching, a heading's edge.
 fn heavy(ink, w) {
-	new_style(new_brush_style(ink, "Rough Ink", w, #{
+	new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: w,
 		min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant", pressure_wander: 0.1, color_jitter: 0.03,
 	}), hand(1, 0.0, w * 0.2))
 }
 
 // The printer's line: ruled, even, a little faint.
 fn printed_line(ink, w) {
-	new_style(new_brush_style(ink, "Ink Pen", w, #{ min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), hand(1, 0.0, 0.0))
+	new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: w, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), hand(1, 0.0, 0.0))
 }
 
 // The finder's ballpoint: even, thin, skipping now and then.
 fn ballpoint(w) {
-	new_style(new_brush_style(blue(), "Ink Pen", w, #{
+	new_style(new_brush_style(blue(), "Ink Pen", #{ brush_size: w,
 		min_pressure: 0.5, max_pressure: 0.66, pressure_profile: "constant", pressure_wander: 0.3, color_jitter: 0.05,
 	}), hand(1, 0.0, w * 0.4))
 }
 
 // The child's crayon: waxy, broad, pressed hard.
 fn crayon_pen(ink, w) {
-	new_style(new_brush_style(ink, "Charcoal", w, #{
+	new_style(new_brush_style(ink, "Charcoal", #{ brush_size: w,
 		min_pressure: 0.55, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.3,
 	}), hand(1, 0.0, w * 0.6))
 }
 
 // A pencil's line.
 fn pencil(w) {
-	new_style(new_brush_style(graphite(), "Pencil", w, #{ min_pressure: 0.3, max_pressure: 0.55, pressure_profile: "taper" }), hand(1, 0.0, w * 0.4))
+	new_style(new_brush_style(graphite(), "Pencil", #{ brush_size: w, min_pressure: 0.3, max_pressure: 0.55, pressure_profile: "taper" }), hand(1, 0.0, w * 0.4))
 }
 
 // A wash of watercolour under the lines.
 fn wash_pen(ink, w) {
-	new_style(new_brush_style(ink, "Smooth Watercolor", w, #{ min_pressure: 0.2, max_pressure: 0.4, pressure_profile: "taper", pressure_wander: 0.3 }), hand(1, 0.0, 0.0))
+	new_style(new_brush_style(ink, "Smooth Watercolor", #{ brush_size: w, min_pressure: 0.2, max_pressure: 0.4, pressure_profile: "taper", pressure_wander: 0.3 }), hand(1, 0.0, 0.0))
 }
 
 // A closed shape washed in `ink`: thin watercolour laid across it in
@@ -124,7 +124,7 @@ fn tint(region, ink, o) {
 	let c = new_canvas();
 	if region.is_empty { return c; }
 	let gap = o.gap ?? 14.0;
-	c.add(region.hatch(gap, #{ angle: o.angle ?? 0.5, roughness: gap * 0.3, inset: o.inset ?? gap * 0.85, fill_rule: "nonzero" }), new_style(new_brush_style(ink, "Rough Watercolor", gap * 0.8, #{
+	c.add(region.hatch(gap, #{ angle: o.angle ?? 0.5, roughness: gap * 0.3, inset: o.inset ?? gap * 0.85, fill_rule: "nonzero" }), new_style(new_brush_style(ink, "Rough Watercolor", #{ brush_size: gap * 0.8,
 		min_pressure: 0.15, max_pressure: 0.32, pressure_profile: "taper", pressure_wander: 0.35,
 	}), hand(1, 0.0, gap * 0.2)));
 	c
@@ -135,7 +135,7 @@ fn tint(region, ink, o) {
 fn cover(region, name, gap) {
 	let c = new_canvas();
 	if region.is_empty { return c; }
-	c.add(region.hatch(gap, #{ angle: 0.4, fill_rule: "nonzero" }), new_style(new_brush_style(paint(name), "Ink Pen", gap * 1.3, #{
+	c.add(region.hatch(gap, #{ angle: 0.4, fill_rule: "nonzero" }), new_style(new_brush_style(paint(name), "Ink Pen", #{ brush_size: gap * 1.3,
 		min_pressure: 1.0, max_pressure: 1.0, pressure_profile: "constant",
 	}), hand(1, 0.0, 0.0)));
 	c
@@ -146,7 +146,7 @@ fn cover(region, name, gap) {
 fn solid(region, ink, gap) {
 	let c = new_canvas();
 	if region.is_empty { return c; }
-	c.add(region.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero" }), new_style(new_brush_style(ink, "Rough Ink", gap / 2.6, #{
+	c.add(region.hatch(gap, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: gap * 0.4, fill_rule: "nonzero" }), new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: gap / 2.6,
 		min_pressure: 0.78, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04,
 	}), hand(1, 0.0, 0.0)));
 	c
@@ -169,7 +169,7 @@ fn shading(region, gap, angle, o) {
 fn keeper(size) { keeper_in(size, sepia()) }
 fn keeper_in(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.045, #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.045,
 			min_pressure: 0.35, max_pressure: 0.78, pressure_profile: "taper", pressure_wander: 0.2, color_jitter: 0.04,
 			ink_load: 0.3, redip_every: 70,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.035, glyph_position_jitter: [size * 0.02, size * 0.035], glyph_scale_jitter: 0.05, baseline_wander: size * 0.08 })),
@@ -181,7 +181,7 @@ fn keeper_in(size, ink) {
 // The finder's hand: the same letters, larger and upright, in ballpoint.
 fn finder(size) {
 	#{
-		style: new_style(new_brush_style(blue(), "Ink Pen", size * 0.04, #{
+		style: new_style(new_brush_style(blue(), "Ink Pen", #{ brush_size: size * 0.04,
 			min_pressure: 0.5, max_pressure: 0.66, pressure_profile: "constant", pressure_wander: 0.3, color_jitter: 0.05,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [size * 0.03, size * 0.04], glyph_scale_jitter: 0.07, baseline_wander: size * 0.12 })),
 		type: new_type_style(glyphset("nivelia", #{ fallback: "plain" }), size, #{ glyph_tracking: 0.05, skew: -0.04 }),
@@ -192,7 +192,7 @@ fn finder(size) {
 // The child's hand: big plain capitals in crayon, wandering.
 fn pip(size) {
 	#{
-		style: new_style(new_brush_style(crayon(), "Charcoal", size * 0.11, #{
+		style: new_style(new_brush_style(crayon(), "Charcoal", #{ brush_size: size * 0.11,
 			min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant", pressure_wander: 0.3,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.14, glyph_position_jitter: [size * 0.06, size * 0.1], glyph_scale_jitter: 0.16, baseline_wander: size * 0.18 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.14 }),
@@ -203,7 +203,7 @@ fn pip(size) {
 // The printer's type: plain capitals, crisp and even.
 fn type_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Ink Pen", size * 0.055, #{ min_pressure: 0.62, max_pressure: 0.62, pressure_profile: "constant" }), new_handwriting_style()),
+		style: new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: size * 0.055, min_pressure: 0.62, max_pressure: 0.62, pressure_profile: "constant" }), new_handwriting_style()),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.16 }),
 		paragraph: new_paragraph_style(#{ layout: "words", line_height: 1.25, clearance: size * 0.2 }),
 	}
@@ -212,7 +212,7 @@ fn type_hand(size, ink) {
 // A typewriter's: plain letters struck unevenly, a little off the line.
 fn typed(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.05, #{ min_pressure: 0.55, max_pressure: 0.8, pressure_profile: "constant", pressure_wander: 0.25, color_jitter: 0.08 }),
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.05, min_pressure: 0.55, max_pressure: 0.8, pressure_profile: "constant", pressure_wander: 0.25, color_jitter: 0.08 }),
 			new_handwriting_style(#{ glyph_position_jitter: [size * 0.012, size * 0.03], glyph_rotation_jitter: 0.012 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.12 }),
 		paragraph: new_paragraph_style(#{ layout: "words", line_height: 1.3, clearance: size * 0.2 }),
@@ -223,7 +223,7 @@ fn typed(size, ink) {
 // for what she means to be read.
 fn capitals(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.06, #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.06,
 			min_pressure: 0.45, max_pressure: 0.8, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.04,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: [size * 0.02, size * 0.03], glyph_scale_jitter: 0.04, baseline_wander: size * 0.05 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.2 }),
@@ -358,7 +358,7 @@ fn ghost(at, width, seed, ink) {
 		let a = t * 2.0 * PI() * (width / 15.0);
 		pts.push(at + vec2(width * (0.06 + 0.86 * t) - 5.0 * a.sin(), -2.0 - 7.0 * a.cos() + 3.0 * (t * 5.0 + seed).sin()));
 	}
-	c.add(new_curve(pts), new_style(new_brush_style(ink, "Ink Pen", 1.3, #{ min_pressure: 0.2, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.5 }), hand(1, 0.0, 1.5)));
+	c.add(new_curve(pts), new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.2, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.5 }), hand(1, 0.0, 1.5)));
 	c
 }
 
@@ -374,7 +374,7 @@ fn foxing(size, seed, count) {
 		let at = near + vec2(a.cos(), a.sin()) * (30.0 + 170.0 * chance::of(seed, k, 42)) * chance::of(seed, k, 44);
 		dots.append(new_circle(at, 0.5 + 2.0 * (chance::of(seed, k, 45) ** 3.0)));
 	}
-	c.add(dots, new_style(new_brush_style("rgba(118, 70, 28, 0.35)", "Ink Pen", 2.0, #{ min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant" }), hand(1, 0.0, 0.0)));
+	c.add(dots, new_style(new_brush_style("rgba(118, 70, 28, 0.35)", "Ink Pen", #{ brush_size: 2.0, min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant" }), hand(1, 0.0, 0.0)));
 	c
 }
 
@@ -382,10 +382,10 @@ fn foxing(size, seed, count) {
 // fainter piece of another where it was put down again. As a canvas.
 fn stain(at, r, seed) {
 	let c = new_canvas();
-	let pen = new_style(new_brush_style("rgba(122, 78, 36, 0.3)", "Rough Watercolor", 2.0 + r * 0.03, #{ min_pressure: 0.15, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.6 }), hand(1, 0.0, r * 0.01));
+	let pen = new_style(new_brush_style("rgba(122, 78, 36, 0.3)", "Rough Watercolor", #{ brush_size: 2.0 + r * 0.03, min_pressure: 0.15, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.6 }), hand(1, 0.0, r * 0.01));
 	c.add(rim(at, r, 6.283 * chance::of(seed, 1, 1), 6.6, seed), pen);
 	let again = at + vec2(r * 0.18, -r * 0.1).rotated(6.283 * chance::of(seed, 2, 1));
-	c.add(rim(again, r * 0.99, 6.283 * chance::of(seed, 3, 1), 2.2 + 1.5 * chance::of(seed, 4, 1), seed + 7), new_style(new_brush_style("rgba(122, 78, 36, 0.18)", "Rough Watercolor", 1.5 + r * 0.02, #{ min_pressure: 0.1, max_pressure: 0.7, pressure_profile: "taper", pressure_wander: 0.6 }), hand(1, 0.0, r * 0.01)));
+	c.add(rim(again, r * 0.99, 6.283 * chance::of(seed, 3, 1), 2.2 + 1.5 * chance::of(seed, 4, 1), seed + 7), new_style(new_brush_style("rgba(122, 78, 36, 0.18)", "Rough Watercolor", #{ brush_size: 1.5 + r * 0.02, min_pressure: 0.1, max_pressure: 0.7, pressure_profile: "taper", pressure_wander: 0.6 }), hand(1, 0.0, r * 0.01)));
 	c
 }
 
@@ -537,7 +537,7 @@ fn tape(at, w, h, turn, seed) {
 	for k in 0..=n { pts.push(vec2(-w / 2.0 + 3.0 * chance::either_way(seed, k, 2), h / 2.0 - h * k / n)); }
 	let outline = new_polyline(pts, #{ closed: true }).rotate_around(vec2(0, 0), turn).translate_by(at);
 	c.add(cover(outline, "tape", 4.0));
-	c.add(outline, new_style(new_brush_style("rgba(150, 120, 60, 0.35)", "Ink Pen", 1.0, #{ min_pressure: 0.5, max_pressure: 0.5, pressure_profile: "constant" }), hand(1, 0.0, 0.0)));
+	c.add(outline, new_style(new_brush_style("rgba(150, 120, 60, 0.35)", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.5, max_pressure: 0.5, pressure_profile: "constant" }), hand(1, 0.0, 0.0)));
 	c
 }
 
@@ -546,6 +546,6 @@ fn pin(at, ink) {
 	let c = new_canvas();
 	c.add(new_circle(at + vec2(3, 4), 7.0), wash_pen("rgba(40, 30, 20, 0.3)", 6.0));
 	c.add(solid(new_circle(at, 7.0), ink, 2.0));
-	c.add(new_circle(at - vec2(2.5, 2.5), 1.6), new_style(new_brush_style(paint("white"), "Ink Pen", 1.6, #{}), hand(1, 0.0, 0.0)));
+	c.add(new_circle(at - vec2(2.5, 2.5), 1.6), new_style(new_brush_style(paint("white"), "Ink Pen", #{ brush_size: 1.6 }), hand(1, 0.0, 0.0)));
 	c
 }

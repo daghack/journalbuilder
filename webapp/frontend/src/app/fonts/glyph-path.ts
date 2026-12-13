@@ -323,3 +323,11 @@ export function clonePath(path: GlyphPath): GlyphPath {
           : { kind: 'C', c1: { ...s.c1 }, c2: { ...s.c2 }, to: { ...s.to } }),
   }));
 }
+
+/** A glyph's parts: path data by part name, as `{ "outline": "M ...", "eye": "M ..." }`. */
+export type Parts = Record<string, string>;
+
+/** A glyph's parts as one path's data: each part's, in name order, as the engine draws them. */
+export function wholeOf(parts: Parts): string {
+  return Object.keys(parts).sort().map((name) => parts[name].trim()).filter((d) => d).join(' ');
+}

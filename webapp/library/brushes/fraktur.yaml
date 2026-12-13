@@ -1,5 +1,7 @@
 name: Fraktur
 description: A blackletter pen, its nib a flat blade cut dead square and held at a slant. Its strokes are heavy one way and a razor the other, and they begin and end in the nib's own sharp corners, not in a round.
+defaults:
+  brush_size: 9.0
 nodes:
   brush_settings:
     type: brush_settings

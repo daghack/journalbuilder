@@ -183,7 +183,7 @@ let shaded = new_path();
 for flip in [-1.0, 1.0] {
 	let c = rel.call(flip * 62, 46);
 	let brow = socket.call([flip * 62, 46.0], flip).scale_by(vec2(1.4, 1.5)).translate_by(vec2(c.x * -0.4, c.y * -0.5));
-	shaded.append(brow.hatch(3.2, #{ angle: [flip * 0.5 + 1.57], roughness: 0.6 }).erase_inside(socket.call([flip * 62, 46.0], flip), #{ fill_rule: "nonzero" })
+	shaded.append(brow.hatch(3.2, #{ angle: [flip * 0.5 + 1.57], roughness: 0.6, holes: socket.call([flip * 62, 46.0], flip) })
 		.erase_inside(new_rectangle(c + vec2(0, 60), 300, 120)));
 	head.add(socket.call([flip * 62, 46.0], flip).scale_by(vec2(1.15, 1.15)).translate_by(c * -0.15), inks::detail(PSALTER_TITLE_INK, 0.9));
 	shaded.append(shapes::shape([rel.call(flip * 88, 128), rel.call(flip * 146, 116), rel.call(flip * 132, 150), rel.call(flip * 96, 206), rel.call(flip * 84, 186)]).hatch(3.0, #{ angle: [flip * 0.9], roughness: 0.6 }));
@@ -293,12 +293,12 @@ leaves::place_open(leaf, ring.translate_by(corner), 10);
 leaf.under.add(new_circle(heart, PSALTER_VESPERS_SIZE / 2.0 - 30.0), inks::pencil(PSALTER_VESPERS_SEPIA, 1.2));
 
 // The sigil itself, laid over the wall in blood.
-let line = #{ style: new_style(new_brush_style(PSALTER_VESPERS_BLOOD, "Fraktur", 7.0, #{ min_pressure: 0.5, max_pressure: 1.0, pressure_profile: "taper", pressure_wander: 0.15 }),
+let line = #{ style: new_style(new_brush_style(PSALTER_VESPERS_BLOOD, "Fraktur", #{ brush_size: 7.0, min_pressure: 0.5, max_pressure: 1.0, pressure_profile: "taper", pressure_wander: 0.15 }),
 	inks::hand(1, 0.0, 6.0)) };
 let sigil = illustration("sigil", #{ size: PSALTER_VESPERS_SIZE, show_ring: false })
 	.run(#{ word: symbols(27, "LAZARUS"), symbol_set: letters, line_style: line })[0];
 // Gone over again with a finer finger, not quite on the first.
-let again = #{ style: new_style(new_brush_style(PSALTER_VESPERS_BLOOD, "Sanguine", 1.6, #{ min_pressure: 0.4, max_pressure: 0.9, pressure_profile: "taper" }), inks::hand(1, 0.0, 5.0)) };
+let again = #{ style: new_style(new_brush_style(PSALTER_VESPERS_BLOOD, "Sanguine", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.9, pressure_profile: "taper" }), inks::hand(1, 0.0, 5.0)) };
 let echo = illustration("sigil", #{ size: PSALTER_VESPERS_SIZE, show_ring: false })
 	.run(#{ word: symbols(27, "LAZARUS"), symbol_set: letters, line_style: again })[0];
 
@@ -312,7 +312,7 @@ framed.add(new_rectangle(cap, 150, 150), inks::contour(PSALTER_VESPERS_INK, 1.8)
 framed.add(new_rectangle(cap, 136, 136), inks::detail(PSALTER_VESPERS_INK, 0.9));
 framed.add(new_rectangle(cap, 136, 136).hatch(6.0, #{ angle: [0.8], roughness: 1.5 }), inks::fine(PSALTER_VESPERS_SEPIA, 0.7));
 framed.add(write_at("t", cap, #{
-	style: new_style(new_brush_style(PSALTER_VESPERS_BLOOD, "Fraktur", 5.0, #{ min_pressure: 0.6, max_pressure: 0.95, pressure_profile: "taper" }), inks::hand(2, 1.0, 1.0)),
+	style: new_style(new_brush_style(PSALTER_VESPERS_BLOOD, "Fraktur", #{ brush_size: 5.0, min_pressure: 0.6, max_pressure: 0.95, pressure_profile: "taper" }), inks::hand(2, 1.0, 1.0)),
 	type: new_type_style(glyphset("eldritch"), 120),
 }));
 leaves::place(leaf, framed, 6);
@@ -478,8 +478,8 @@ let her = new_canvas();
 // Her hair, standing up out of her as though the water still held it:
 // locks from the crown, each drawn from its tip down to the root, so the
 // pen presses hardest at her head.
-let heavy_lock = new_style(new_brush_style(PSALTER_VESPERS_INK, "Strands", 14.0, #{ min_pressure: 0.06, max_pressure: 1.0, pressure_profile: "ramp" }), new_handwriting_style());
-let fine_lock = new_style(new_brush_style(PSALTER_VESPERS_INK, "Strands", 9.0, #{ min_pressure: 0.04, max_pressure: 0.9, pressure_profile: "ramp" }), new_handwriting_style());
+let heavy_lock = new_style(new_brush_style(PSALTER_VESPERS_INK, "Strands", #{ brush_size: 14.0, min_pressure: 0.06, max_pressure: 1.0, pressure_profile: "ramp" }), new_handwriting_style());
+let fine_lock = new_style(new_brush_style(PSALTER_VESPERS_INK, "Strands", #{ brush_size: 9.0, min_pressure: 0.04, max_pressure: 0.9, pressure_profile: "ramp" }), new_handwriting_style());
 for k in 0..25 {
 	let t = k / 24.0;
 	let a = PI() * (1.06 + 0.88 * t);
@@ -721,11 +721,10 @@ for j in 0..9 {
 }
 // The pillars stand in front of the dark.
 let fronts = new_path().append((0..PSALTER_NAVE_PIERS).map(|k| new_rectangle(vec2(px.call(k), (PSALTER_NAVE_SPRING + PSALTER_NAVE_FLOOR) / 2.0 + 30), 66, PSALTER_NAVE_FLOOR - PSALTER_NAVE_SPRING - 20)));
-let lines = dark.hatch(2.2, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: 0.9, fill_rule: "nonzero" });
-lines.erase_inside(fronts, #{ fill_rule: "nonzero" });
+let lines = dark.hatch(2.2, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: 0.9, fill_rule: "nonzero", holes: fronts });
 lines.erase_inside(her, #{ fill_rule: "nonzero" });
 let night = new_canvas();
-night.add(lines, new_style(new_brush_style(PSALTER_NAVE_INK, "Rough Ink", 0.9, #{ min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()));
+night.add(lines, new_style(new_brush_style(PSALTER_NAVE_INK, "Rough Ink", #{ brush_size: 0.9, min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style()));
 // Her folds, faint.
 for j in 0..4 {
 	let t = (j - 1.5) / 1.5;
@@ -871,8 +870,7 @@ sky.line_to(vec2(1160, 40));
 for k in 0..=24 { let x = 1160.0 - k * 1120.0 / 24.0; sky.line_to(vec2(x, ground.call(x))); }
 sky.close();
 let moon_at = vec2(880, 250);
-let night = sky.hatch(7.0, #{ angle: [0.02], roughness: 2.0 });
-night.erase_inside(new_circle(moon_at, 150));
+let night = sky.hatch(7.0, #{ angle: [0.02], roughness: 2.0, holes: new_circle(moon_at, 150) });
 let night_pen = inks::fine(PSALTER_CHURCHYARD_SEPIA, 0.9);
 // The moon, waning, with its rings.
 let moon = art::moon(moon_at, 104, 0.84);
@@ -902,11 +900,10 @@ let yew_bare = new_path().append((0..9).map(|k| {
 	shapes::sliver([at, at + vec2(26, -10), at + vec2(54, -4)], 2.6)
 }));
 let tree = new_canvas();
-let bristle = new_style(new_brush_style(PSALTER_CHURCHYARD_INK, "Horrid", 9.0, #{ min_pressure: 0.55, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let bristle = new_style(new_brush_style(PSALTER_CHURCHYARD_INK, "Horrid", #{ brush_size: 9.0, min_pressure: 0.55, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 tree.add(yew, bristle);
-let yew_lines = yew.hatch(2.0, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: 0.8 });
-yew_lines.erase_inside(yew_bare);
-let solid_pen = new_style(new_brush_style(PSALTER_CHURCHYARD_INK, "Rough Ink", 0.85, #{ min_pressure: 0.85, max_pressure: 0.95, pressure_profile: "constant" }), new_handwriting_style());
+let yew_lines = yew.hatch(2.0, #{ angle: [0.6, 0.6 + PI() / 2.0], roughness: 0.8, holes: yew_bare });
+let solid_pen = new_style(new_brush_style(PSALTER_CHURCHYARD_INK, "Rough Ink", #{ brush_size: 0.85, min_pressure: 0.85, max_pressure: 0.95, pressure_profile: "constant" }), new_handwriting_style());
 tree.add(yew_lines, solid_pen);
 night.erase_inside(yew);
 
@@ -977,8 +974,7 @@ for k in 1..=40 { let x = 44.0 + k * 1112.0 / 40.0; near.line_to(vec2(x, ground.
 near.line_to(vec2(1156, 1420));
 near.line_to(vec2(44, 1420));
 near.close();
-let soil = near.hatch(4.0, #{ angle: [0.08], roughness: 2.5 });
-soil.erase_inside(new_ellipse(hers + vec2(0, 34), 124, 22));
+let soil = near.hatch(4.0, #{ angle: [0.08], roughness: 2.5, holes: new_ellipse(hers + vec2(0, 34), 124, 22) });
 scene.add(soil, inks::fine(PSALTER_CHURCHYARD_SEPIA, 0.8));
 
 // The rooks that won't settle on the tower.
@@ -1257,7 +1253,7 @@ let front = new_path().append(bell).append(headstock).append(frame);
 // The wheel the rope turns her by.
 let wheel = new_canvas().keep_bare(front, #{ fill_rule: "nonzero" });
 let rim = new_path().append([RW, RW - 6.0, RW - 30.0, RW - 36.0].map(|r| new_circle(AXLE, r)));
-let rim_shade = new_circle(AXLE, RW - 6.0).hatch(5.0, #{ angle: 0.5 }).erase_inside(new_circle(AXLE, RW - 30.0));
+let rim_shade = new_circle(AXLE, RW - 6.0).hatch(5.0, #{ angle: 0.5, holes: new_circle(AXLE, RW - 30.0) });
 let spokes = new_path();
 for k in 0..6 {
 	let a = PI() / 6.0 + PI() * k / 3.0;

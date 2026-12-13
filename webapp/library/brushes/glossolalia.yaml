@@ -1,5 +1,10 @@
 name: Glossolalia
 description: A script no hand wrote. Every dab is a letter of it, a bowl of some number of lobes opened on one side and a stave struck through at one of four angles, and no letter comes twice; draw a line and it writes a line of them.
+defaults:
+  brush_size: 14.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

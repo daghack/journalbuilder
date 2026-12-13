@@ -176,6 +176,36 @@ mod tests {
         }
     }
 
+    /// A brush file's defaults start every style in it; options and
+    /// setters change them as they would any other; a default that isn't
+    /// a brush setting is an error naming the brush.
+    #[test]
+    fn a_brushs_defaults_start_its_styles() {
+        // Ink Pen's own defaults left out, these in their place.
+        let (head, nodes) = ink_pen().split_once("\nnodes:").unwrap();
+        let head = head.split_once("\ndefaults:").map_or(head, |(before, _)| before);
+        let with = |defaults: &str| format!("{}\ndefaults: {}\nnodes:{}", head.replace("name: Ink Pen", "name: Quill"), defaults, nodes);
+        let mut journal = Resources::none();
+        journal.brushes = journal.brushes.with_overlay([
+            ("quill".to_string(), with("{ brush_size: 7.5, max_pressure: 0.95, pressure_profile: constant }")),
+            ("bad".to_string(), with("{ color: red }").replace("name: Quill", "name: Bad")),
+        ]);
+        let resources = journal.over(Resources::library());
+        let book = Rc::new(resources.glyphset_book().unwrap());
+        let mut engine = crate::journal::rhaientries::JournalEngine::with_resources(book, resources);
+        engine.build_entry_str(r#"
+            let pen = new_brush_style("black", "Quill");
+            assert(pen.brush_size == 7.5 && pen.max_pressure == 0.95 && pen.pressure_profile == "constant", "the file's defaults");
+            assert(pen.min_pressure == 0.3, "what the file doesn't give is the usual default");
+            let thin = new_brush_style("black", "Quill", #{ brush_size: 2.0 });
+            assert(thin.brush_size == 2.0 && thin.max_pressure == 0.95, "options over the defaults");
+            let ink_pen = new_brush_style("black", "Ink Pen");
+            assert(ink_pen.brush_size == 1.6 && ink_pen.max_pressure == 0.7, "Ink Pen gives only its size");
+        "#).unwrap();
+        let err = engine.build_entry_str(r#"new_brush_style("black", "Bad");"#).unwrap_err().to_string();
+        assert!(err.contains("brush 'Bad''s defaults") && err.contains("'color'"), "{}", err);
+    }
+
     #[test]
     fn scripts_draw_with_a_journals_brushes() {
         use crate::journal::canvas::Canvas as JournalCanvas;
@@ -186,7 +216,7 @@ mod tests {
         let mut engine = crate::journal::rhaientries::JournalEngine::with_resources(book, resources);
         let entry = engine.build_entry_str(r#"
             assert(brush_names().contains("Quill") && brush_names().contains("Pencil"), "brush_names() has the journal's and the library's");
-            let pen = new_brush_style("black", "Quill", 2.0);
+            let pen = new_brush_style("black", "Quill", #{ brush_size: 2.0 });
             assert(pen.brush == "Quill", "named as its file says");
             let canvas = new_canvas();
             canvas.add(new_line(vec2(0, 0), vec2(10, 0)), new_style(pen, new_handwriting_style()));

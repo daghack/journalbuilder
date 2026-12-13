@@ -1,5 +1,7 @@
 name: Rough Watercolor
 description: The same bleeding pigment over a rougher paper (granulated, with a broken edge).
+defaults:
+  brush_size: 12.0
 nodes:
   pen_input:
     type: pen_input

@@ -195,7 +195,7 @@ mod tests {
     }
 
     const SETUP: &str = r#"
-        let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+        let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
         let drawing = new_canvas();
         drawing.add(new_line(vec2(0, -100), vec2(0, 100)), ink);
         drawing.add(new_circle(vec2(-50, 0), 10), ink);

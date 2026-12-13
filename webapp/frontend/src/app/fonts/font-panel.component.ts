@@ -110,6 +110,34 @@ import { PlacementFieldsComponent } from './placement-fields.component';
           @if (editor.path()?.error; as error) { <p class="problem">{{ error }}</p> }
         </section>
 
+        <section class="panel-section">
+          <h3>Parts</h3>
+          <p class="hint">A glyph in parts is drawn whole by text, and part by part by canvas.add(glyph, styles), each in a style of its own. The other parts show tinted behind the one drawn on.</p>
+          @if (editor.partNames().length) {
+            <label class="field">
+              <span>part</span>
+              <select aria-label="The part drawn on" (change)="editor.part.set($any($event.target).value)">
+                @for (name of editor.partNames(); track name) {
+                  <option [value]="name" [selected]="name === editor.activePart()">{{ name }}</option>
+                }
+              </select>
+            </label>
+            <div class="row">
+              <input type="text" class="key" aria-label="The part's name" [value]="partDraft() ?? editor.activePart() ?? ''"
+                     (input)="partDraft.set($any($event.target).value)" (keydown.enter)="renamePart()" />
+              <button type="button" (click)="renamePart()" [disabled]="partDraft() === null || partDraft() === editor.activePart()">Rename</button>
+              <button type="button" (click)="editor.deletePart()" title="Delete this part's strokes; a variant left with the part 'glyph' alone is drawn as plain path data">Delete part</button>
+            </div>
+          }
+          <div class="row">
+            <input type="text" class="key" aria-label="The new part's name" placeholder="new part's name" [value]="newPart()"
+                   (input)="newPart.set($any($event.target).value)" (keydown.enter)="addPart()" />
+            <button type="button" (click)="addPart()" [disabled]="!newPart()"
+                    [title]="editor.partNames().length ? 'Add an empty part to draw on' : 'Put this variant in parts: what it has becomes the part glyph, and the new part is empty'">Add part</button>
+          </div>
+          @if (partError(); as error) { <p class="problem">{{ error }}</p> }
+        </section>
+
         @if (glyph.link; as link) {
           <section class="panel-section">
             <h3>Linked</h3>
@@ -207,6 +235,9 @@ export class FontPanelComponent {
   protected readonly keyDraft = signal<string | null>(null);
   protected readonly glyphError = signal<string | null>(null);
   protected readonly copyKey = signal('');
+  protected readonly partDraft = signal<string | null>(null);
+  protected readonly newPart = signal('');
+  protected readonly partError = signal<string | null>(null);
   protected readonly linkError = signal<string | null>(null);
   protected readonly referenceError = signal<string | null>(null);
 
@@ -219,6 +250,9 @@ export class FontPanelComponent {
     });
     effect(() => {
       this.editor.selection();
+      this.editor.activePart();
+      this.partDraft.set(null);
+      this.partError.set(null);
       this.keyDraft.set(null);
       this.glyphError.set(null);
       this.linkError.set(null);
@@ -246,6 +280,20 @@ export class FontPanelComponent {
     const error = this.editor.duplicateGlyph(this.copyKey(), linked);
     this.glyphError.set(error);
     if (!error) this.copyKey.set('');
+  }
+
+  protected addPart() {
+    const error = this.editor.addPart(this.newPart());
+    this.partError.set(error);
+    if (!error) this.newPart.set('');
+  }
+
+  protected renamePart() {
+    const name = this.partDraft();
+    if (name === null) return;
+    const error = this.editor.renamePart(name);
+    this.partError.set(error);
+    if (!error) this.partDraft.set(null);
   }
 
   protected relink(from: string) {

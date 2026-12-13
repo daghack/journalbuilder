@@ -34,12 +34,12 @@ fn ABC() { "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }
 // A steady pen: `brush` in `colour`, `w` wide, at an even pressure.
 fn even(colour, brush, w) { even(colour, brush, w, 0.7, 0.92) }
 fn even(colour, brush, w, lo, hi) {
-	new_style(new_brush_style(colour, brush, w, #{ min_pressure: lo, max_pressure: hi, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style())
+	new_style(new_brush_style(colour, brush, #{ brush_size: w, min_pressure: lo, max_pressure: hi, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style())
 }
 // A pen that swells and tapers, as a line drawn quick.
 fn tapered(colour, brush, w) { tapered(colour, brush, w, 0.35, 0.9) }
 fn tapered(colour, brush, w, lo, hi) {
-	new_style(new_brush_style(colour, brush, w, #{ min_pressure: lo, max_pressure: hi, pressure_profile: "taper", pressure_wander: 0.12, color_jitter: 0.03 }), new_handwriting_style())
+	new_style(new_brush_style(colour, brush, #{ brush_size: w, min_pressure: lo, max_pressure: hi, pressure_profile: "taper", pressure_wander: 0.12, color_jitter: 0.03 }), new_handwriting_style())
 }
 
 // ---- the dark ----
@@ -53,8 +53,7 @@ fn wash(region, holes, colour, o) {
 	let c = new_canvas();
 	let w = o.w ?? 34.0;
 	let gap = o.gap ?? w * 0.5;
-	let lines = region.hatch(gap, #{ angle: [o.angle ?? 0.02], roughness: gap * 0.6, fill_rule: "nonzero" });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
+	let lines = region.hatch(gap, #{ angle: [o.angle ?? 0.02], roughness: gap * 0.6, fill_rule: "nonzero", holes: holes });
 	if !lines.is_empty { c.add(lines, even(colour, o.brush ?? "Rough Watercolor", w, o.lo ?? 0.6, o.hi ?? 0.9)); }
 	c
 }
@@ -68,8 +67,7 @@ fn wash_bare(region, holes, bare_at, colour, o) {
 	let w = o.w ?? 34.0;
 	let reach = w * 3.4;
 	c.add(wash(region, holes.copy().append(bare_at.call(reach)), colour, o));
-	let fine = bare_at.call(reach + 12.0).hatch(5.0, #{ angle: [o.angle ?? 0.02], roughness: 3.0, fill_rule: "nonzero" });
-	fine.erase_inside(holes.copy().append(bare_at.call(18.0)), #{ fill_rule: "nonzero" });
+	let fine = bare_at.call(reach + 12.0).hatch(5.0, #{ angle: [o.angle ?? 0.02], roughness: 3.0, fill_rule: "nonzero", holes: holes.copy().append(bare_at.call(18.0)) });
 	fine.erase_outside(region, #{ fill_rule: "nonzero" });
 	if !fine.is_empty { c.add(fine, even(colour, o.brush ?? "Rough Watercolor", 7.0, o.lo ?? 0.6, o.hi ?? 0.9)); }
 	c
@@ -81,8 +79,7 @@ fn velvet(region, holes, colour, o) {
 	let c = new_canvas();
 	let w = o.w ?? 9.0;
 	let gap = o.gap ?? w * 0.42;
-	let lines = region.hatch(gap, #{ angle: [o.angle ?? 1.15], roughness: gap * 0.5, fill_rule: "nonzero" });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
+	let lines = region.hatch(gap, #{ angle: [o.angle ?? 1.15], roughness: gap * 0.5, fill_rule: "nonzero", holes: holes });
 	if !lines.is_empty { c.add(lines, even(colour, "Mezzotint", w, 0.78, 0.96)); }
 	c
 }
@@ -92,8 +89,7 @@ fn velvet(region, holes, colour, o) {
 // canvas.
 fn ruled(region, holes, colour, gap, w, angle) {
 	let c = new_canvas();
-	let lines = region.hatch(gap, #{ angle: [angle], roughness: gap * 0.15, fill_rule: "nonzero" });
-	if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
+	let lines = region.hatch(gap, #{ angle: [angle], roughness: gap * 0.15, fill_rule: "nonzero", holes: holes });
 	if !lines.is_empty { c.add(lines, even(colour, "Rough Ink", w, 0.78, 0.95)); }
 	c
 }
@@ -136,7 +132,7 @@ fn halo(centre, r0, r1, n, colour, squash, o) {
 		let t = k / max(n - 1, 1).to_float();
 		let r = r0 + (r1 - r0) * t;
 		let p = s * (1.0 - t * 0.85);
-		c.add(oval(centre, r, squash), new_style(new_brush_style(colour, "Airbrush", w, #{ min_pressure: p * 0.9, max_pressure: p, pressure_profile: "constant" }), new_handwriting_style()));
+		c.add(oval(centre, r, squash), new_style(new_brush_style(colour, "Airbrush", #{ brush_size: w, min_pressure: p * 0.9, max_pressure: p, pressure_profile: "constant" }), new_handwriting_style()));
 	}
 	c
 }
@@ -145,7 +141,7 @@ fn halo(centre, r0, r1, n, colour, squash, o) {
 // canvas.
 fn haze(points, w, colour, strength) {
 	let c = new_canvas();
-	c.add(new_polyline(points), new_style(new_brush_style(colour, "Airbrush", w, #{ min_pressure: strength * 0.6, max_pressure: strength, pressure_profile: "taper" }), new_handwriting_style()));
+	c.add(new_polyline(points), new_style(new_brush_style(colour, "Airbrush", #{ brush_size: w, min_pressure: strength * 0.6, max_pressure: strength, pressure_profile: "taper" }), new_handwriting_style()));
 	c
 }
 
@@ -173,7 +169,7 @@ fn dead_moon(c, centre, r, o) {
 fn her_hand(size) { her_hand_in(size, gold()) }
 fn her_hand_in(size, colour) {
 	#{
-		style: new_style(new_brush_style(colour, "Iron Gall Quill", size * 0.07, #{
+		style: new_style(new_brush_style(colour, "Iron Gall Quill", #{ brush_size: size * 0.07,
 			min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "taper", pressure_wander: 0.12, color_jitter: 0.04, ink_load: 0.2, redip_every: 80,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.02, glyph_position_jitter: [size * 0.012, size * 0.02], glyph_scale_jitter: 0.03, baseline_wander: size * 0.06 })),
 		type: new_type_style(glyphset("nivelia"), size, #{ glyph_tracking: 0.02 }),
@@ -184,7 +180,7 @@ fn her_hand_in(size, colour) {
 // Headings: loche capitals in gilt.
 fn gilt_hand(size) {
 	#{
-		style: new_style(new_brush_style(gilt(), "Gilt", size * 0.035, #{ min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.01, baseline_wander: size * 0.02 })),
+		style: new_style(new_brush_style(gilt(), "Gilt", #{ brush_size: size * 0.035, min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant" }), new_handwriting_style(#{ glyph_rotation_jitter: 0.01, baseline_wander: size * 0.02 })),
 		type: new_type_style(glyphset("loche_upper"), size, #{ glyph_tracking: 0.08 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.2 }),
 	}
@@ -193,7 +189,7 @@ fn gilt_hand(size) {
 fn card_hand(size) { card_hand_in(size, card_ink()) }
 fn card_hand_in(size, colour) {
 	#{
-		style: new_style(new_brush_style(colour, "Rough Ink", size * 0.075, #{ min_pressure: 0.65, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.015, glyph_position_jitter: [size * 0.01, size * 0.015], baseline_wander: size * 0.03 })),
+		style: new_style(new_brush_style(colour, "Rough Ink", #{ brush_size: size * 0.075, min_pressure: 0.65, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.015, glyph_position_jitter: [size * 0.01, size * 0.015], baseline_wander: size * 0.03 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.1 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.45 }),
 	}
@@ -298,7 +294,7 @@ fn shard(k, at, size, turn, letter) {
 	let heart = at + vec2(size * 0.08, -size * 0.1).rotated(turn);
 	c.add(halo(at, size * 0.66, size * 1.1, 3, glow(), 1.0, #{ strength: 0.35, w: size * 0.3 }));
 	let inside = shapes::closed(shard_outline(k).map(|p| at + p.rotated(turn) * (size * 0.38)));
-	c.add(inside.hatch(max(size * 0.05, 1.5), #{ angle: [0.6 + turn] }), new_style(new_brush_style(song(), "Airbrush", max(size * 0.2, 5.0), #{ min_pressure: 0.9, max_pressure: 0.98, pressure_profile: "constant" }), new_handwriting_style()));
+	c.add(inside.hatch(max(size * 0.05, 1.5), #{ angle: [0.6 + turn] }), new_style(new_brush_style(song(), "Airbrush", #{ brush_size: max(size * 0.2, 5.0), min_pressure: 0.9, max_pressure: 0.98, pressure_profile: "constant" }), new_handwriting_style()));
 	let facets = new_path().append(pts.map(|p| new_line(heart * 0.6 + p * 0.4, p)));
 	c.add(facets, even(glow(), "Ink Pen", max(size * 0.008, 0.5), 0.6, 0.85));
 	c.add(shape, even("#04232a", "Ink Pen", max(size * 0.011, 0.6)));
@@ -313,8 +309,8 @@ fn shard(k, at, size, turn, letter) {
 fn song_thread(points, w) {
 	let c = new_canvas();
 	let pts = shapes::curve(points, 12);
-	c.add(new_polyline(pts), new_style(new_brush_style(song(), "Airbrush", w * 5.0, #{ min_pressure: 0.12, max_pressure: 0.32, pressure_profile: "taper" }), new_handwriting_style()));
-	c.add(new_polyline(pts), new_style(new_brush_style(song(), "Ink Pen", w, #{ min_pressure: 0.2, max_pressure: 0.9, pressure_profile: "taper", pressure_wander: 0.2 }), new_handwriting_style(#{ stroke_warp: 1.2 })));
+	c.add(new_polyline(pts), new_style(new_brush_style(song(), "Airbrush", #{ brush_size: w * 5.0, min_pressure: 0.12, max_pressure: 0.32, pressure_profile: "taper" }), new_handwriting_style()));
+	c.add(new_polyline(pts), new_style(new_brush_style(song(), "Ink Pen", #{ brush_size: w, min_pressure: 0.2, max_pressure: 0.9, pressure_profile: "taper", pressure_wander: 0.2 }), new_handwriting_style(#{ stroke_warp: 1.2 })));
 	let head = pts[pts.len() - 1];
 	c.add(halo(head, w, w * 5.0, 3, song(), 1.0, #{ strength: 0.5 }));
 	c
