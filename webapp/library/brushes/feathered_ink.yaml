@@ -1,5 +1,7 @@
 name: Feathered Ink
 description: Ink on thirsty paper, its line wicking out along the fibres into a faint, hairy halo round a dark core, as on cheap rag paper or a letter left in the damp.
+defaults:
+  brush_size: 8.0
 nodes:
   brush_settings:
     type: brush_settings

@@ -1,5 +1,7 @@
 name: Charcoal
 description: A soft stick that crumbles onto the tooth of the paper, for broad, smoky marks.
+defaults:
+  brush_size: 4.0
 nodes:
   brush_settings:
     type: brush_settings

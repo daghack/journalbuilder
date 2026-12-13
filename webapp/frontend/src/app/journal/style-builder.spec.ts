@@ -23,15 +23,32 @@ describe('style files', () => {
     expect(styleFile(readStyle(styleFile(made)))).toBe(styleFile(made));
   });
 
+  it('writes its version, its lengths in glyph scales', () => {
+    expect(JSON.parse(styleFile(DEFAULT_STYLE)).version).toBe(2);
+  });
+
+  it('brings an older file\'s lengths, in canvas units, into glyph scales of its size', () => {
+    const old = readStyle(JSON.stringify({ brush_size: 1.5, stroke_warp: 2, line_gap_jitter: 4, size: 20, spans: { em: { style: { pass_end_jitter: 1 } } } }));
+    expect(old.brush_size).toBe(0.075);
+    expect(old.stroke_warp).toBe(0.1);
+    expect(old.line_gap_jitter).toBe(0.2);
+    expect(old.spans['em'].style!['pass_end_jitter']).toBe(0.05);
+    // What it left out was in canvas units too.
+    expect(old.stroke_warp_length).toBe(1);
+    expect(old.clearance).toBe(0.15);
+    expect(readStyle(JSON.stringify({ version: 2, brush_size: 0.04 })).brush_size).toBe(0.04);
+    expect(() => readStyle('{ "version": 3 }')).toThrowError(/'version' should be 1 or 2/);
+  });
+
   it('keeps a gradient as data', () => {
     const color = { colors: ['#9b2318', [0.6, '#9b2318'], '#2b1d12'], vertical: true };
     expect(JSON.parse(styleFile({ ...DEFAULT_STYLE, color } as typeof DEFAULT_STYLE)).color).toEqual(color);
   });
 
   it('takes the engine\'s default for what a file leaves out', () => {
-    const s = readStyle('{ "glyphset": "copper", "size": 72 }');
+    const s = readStyle('{ "version": 2, "glyphset": "copper", "size": 72 }');
     expect(s.glyphset).toBe('copper');
-    expect([s.color, s.brush, s.brush_size, s.min_pressure, s.pool_depth, s.paragraph_gap, s.clearance]).toEqual(['black', 'Ink Pen', 1.2, 0.3, 0.3, 0.5, 3]);
+    expect([s.color, s.brush, s.brush_size, s.min_pressure, s.pool_depth, s.paragraph_gap, s.clearance]).toEqual(['black', 'Ink Pen', 0.05, 0.3, 0.3, 0.5, 0.1]);
     expect([s.line_height, s.skew, s.joined, s.layout, s.angle, s.space_width]).toEqual([null, null, null, null, null, null]);
     expect([s.underline, s.split_words, s.spans]).toEqual([false, false, {}]);
   });

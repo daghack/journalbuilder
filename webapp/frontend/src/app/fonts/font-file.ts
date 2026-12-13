@@ -3,7 +3,9 @@
 // (one glyph to a line), so a glyph changed is a line changed.
 
 import { placementProblem, readLink, readReferences, writeLink, writeReference, type GlyphLink, type Reference } from './glyph-link';
-import { parsePath } from './glyph-path';
+import { parsePath, wholeOf, type Parts } from './glyph-path';
+
+export { wholeOf, type Parts };
 
 /** A font: its options other than glyphs, and its glyphs, in file order. */
 export interface Font {
@@ -21,7 +23,13 @@ export interface Font {
  */
 export interface Glyph {
   key: string;
+  /** Each variant's path data: for a variant in parts, all of them, in name order (see `wholeOf`). */
   variants: string[];
+  /**
+   * Each variant's parts, by name, for a glyph drawn in parts (null for a
+   * variant that isn't); left out when none is.
+   */
+  parts?: (Parts | null)[];
   /** Written as a list, even with one variant. */
   list: boolean;
   link?: GlyphLink;
@@ -29,6 +37,36 @@ export interface Glyph {
 }
 
 export type FontsFile = Font[];
+
+
+/** What a part can't be named: a linked glyph's keys. */
+export const LINK_KEYS = ['from', 'move', 'turn', 'scale', 'skew', 'add'] as const;
+
+/** What's wrong with a part's name; null if nothing. */
+export function partNameProblem(name: string): string | null {
+  if (!name) return 'a part needs a name';
+  if ((LINK_KEYS as readonly string[]).includes(name)) return `a part can't be named '${name}'`;
+  return null;
+}
+
+/** A variant's parts as the file writes them, on one line, in name order. */
+export function writeParts(parts: Parts): string {
+  return `{${Object.keys(parts).sort().map((name) => `${jsonString(name, false)}: ${jsonString(parts[name], false)}`).join(', ')}}`;
+}
+
+/** `value`, a variant's parts as the file has them; throws, naming `what`, if they aren't. */
+function readParts(what: string, value: Json): Parts {
+  if (value.kind !== 'object') throw new Error(`${what} should be path data or parts`);
+  if (!value.entries.length) throw new Error(`${what} has a variant with no parts`);
+  const parts: Parts = {};
+  for (const [name, data] of value.entries) {
+    const problem = partNameProblem(name);
+    if (problem) throw new Error(`${what}: ${problem}`);
+    if (data.kind !== 'string') throw new Error(`${what}, part '${name}', should be path data`);
+    parts[name] = data.value;
+  }
+  return parts;
+}
 
 /** The options a font can have besides its glyphs (see FontEntry in src/journal/fonts.rs). */
 export const OPTION_KEYS = ['character_padding', 'space_width', 'fallback', 'glyph_padding', 'joins'] as const;
@@ -166,12 +204,26 @@ export function parseFonts(text: string): FontsFile {
       }
       if (value.kind !== 'object') throw new Error(`font '${name}': glyphs should be an object of glyphs by key`);
       glyphs = value.entries.map(([glyphKey, variants]): Glyph => {
+        const what = `font '${name}': glyph '${glyphKey}'`;
         if (variants.kind === 'string') return { key: glyphKey, variants: [variants.value], list: false };
-        if (variants.kind === 'array' && variants.items.every((item) => item.kind === 'string')) {
-          return { key: glyphKey, variants: variants.items.map((item) => (item as { value: string }).value), list: true };
+        // A linked glyph has a "from"; any other object is a glyph's parts.
+        if (variants.kind === 'object' && variants.entries.some(([key]) => key === 'from')) {
+          return { key: glyphKey, variants: [], list: false, link: readLink(what, variants.raw) };
         }
-        if (variants.kind === 'object') return { key: glyphKey, variants: [], list: false, link: readLink(`font '${name}': glyph '${glyphKey}'`, variants.raw) };
-        throw new Error(`font '${name}': glyph '${glyphKey}' should be path data, a list of it, or a linked glyph`);
+        if (variants.kind === 'object') {
+          const parts = readParts(what, variants);
+          return { key: glyphKey, variants: [wholeOf(parts)], parts: [parts], list: false };
+        }
+        if (variants.kind === 'array' && variants.items.every((item) => item.kind === 'string' || item.kind === 'object')) {
+          const parts = variants.items.map((item) => (item.kind === 'object' ? readParts(what, item) : null));
+          const glyph: Glyph = {
+            key: glyphKey,
+            variants: variants.items.map((item, i) => (item.kind === 'string' ? item.value : wholeOf(parts[i]!))),
+            list: true,
+          };
+          return parts.some((p) => p) ? { ...glyph, parts } : glyph;
+        }
+        throw new Error(`${what} should be path data, its parts, a list of variants, or a linked glyph`);
       });
     }
     if (!glyphs) throw new Error(`font '${name}' has no glyphs`);
@@ -208,9 +260,13 @@ export function serializeFonts(fonts: FontsFile): string {
     lines.push('\t\t"glyphs": {');
     font.glyphs.forEach((glyph, j) => {
       const comma = j < font.glyphs.length - 1 ? ',' : '';
+      const variant = (d: string, i: number) => {
+        const parts = glyph.parts?.[i];
+        return parts ? writeParts(parts) : jsonString(d, false);
+      };
       const value = glyph.link ? writeLink(glyph.link) : glyph.list || glyph.variants.length !== 1
-        ? `[${glyph.variants.map((d) => jsonString(d, false)).join(', ')}]`
-        : jsonString(glyph.variants[0], false);
+        ? `[${glyph.variants.map(variant).join(', ')}]`
+        : variant(glyph.variants[0], 0);
       lines.push(`\t\t\t${jsonString(glyph.key, false)}: ${value}${comma}`);
     });
     lines.push('\t\t}');
@@ -362,12 +418,35 @@ export function checkFonts(fonts: FontsFile): FontProblem[] {
         } catch (err) {
           problem(`glyph '${glyph.key}': ${(err as Error).message}`, where);
         }
+        for (const [part, d] of Object.entries(link.addParts ?? {})) {
+          const named = partNameProblem(part);
+          if (named) problem(`glyph '${glyph.key}': ${named}`, where);
+          try {
+            parsePath(d);
+          } catch (err) {
+            problem(`glyph '${glyph.key}', part '${part}': ${(err as Error).message}`, where);
+          }
+        }
         const loop = linkLoop(font, glyph.key);
         if (loop) problem(`glyphs are linked in a loop: ${loop.join(' -> ')}`, where);
         continue;
       }
       if (glyph.variants.length === 0) problem(`glyph '${glyph.key}' has no variants`, { glyph: glyph.key });
       glyph.variants.forEach((d, variant) => {
+        const parts = glyph.parts?.[variant];
+        if (parts) {
+          if (!Object.keys(parts).length) problem(`glyph '${glyph.key}' has a variant with no parts`, { glyph: glyph.key, variant });
+          for (const [part, data] of Object.entries(parts)) {
+            const named = partNameProblem(part);
+            if (named) problem(`glyph '${glyph.key}': ${named}`, { glyph: glyph.key, variant });
+            try {
+              parsePath(data);
+            } catch (err) {
+              problem(`glyph '${glyph.key}', part '${part}': ${(err as Error).message}`, { glyph: glyph.key, variant });
+            }
+          }
+          return;
+        }
         try {
           parsePath(d);
         } catch (err) {

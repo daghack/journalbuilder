@@ -28,9 +28,9 @@ fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
 		symbol_set: symbol_set("seven_signs"),
-		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
-		line_style: #{ style: new_style(new_brush_style(o.line_ink, "Ink Pen", 1.4, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
-		alt_style: #{ style: new_style(new_brush_style(o.alt_ink, "Ink Pen", 1.4, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		line_style: #{ style: new_style(new_brush_style(o.line_ink, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		alt_style: #{ style: new_style(new_brush_style(o.alt_ink, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
 	}
 }
 

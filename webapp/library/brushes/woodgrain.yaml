@@ -1,5 +1,10 @@
 name: Woodgrain
 description: A plank in a single stroke, its edges hard and its grain running the length of it in close, even lines that swell apart round the knots and close on them in rings, for floors, coffins, the beams of a hall and the boards of a door that mustn't be opened.
+defaults:
+  brush_size: 22.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

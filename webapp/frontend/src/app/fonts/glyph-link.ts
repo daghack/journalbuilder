@@ -7,7 +7,7 @@
 
 import { MAX_SKEW, chain, decompose, normalizeTurn, rotate, scale, skew, translate, type Affine } from '../journal/canvas-edits';
 import type { Font, Glyph } from './font-file';
-import { formatPath, num, parsePath, type GlyphPath, type Point, type Segment } from './glyph-path';
+import { formatPath, num, parsePath, wholeOf, type GlyphPath, type Parts, type Point, type Segment } from './glyph-path';
 
 /** Where a linked glyph's parent, or a reference, is put; every part may be left out. */
 export interface Placement {
@@ -17,10 +17,19 @@ export interface Placement {
   skew?: number;
 }
 
-/** A glyph drawn as another of its glyphset (`from`), placed, with strokes of its own (`add`, path data). */
+/**
+ * A glyph drawn as another of its glyphset (`from`), placed, with strokes
+ * of its own: `add`, path data (the part "glyph"), or `addParts`, by part.
+ */
 export interface GlyphLink extends Placement {
   from: string;
   add?: string;
+  addParts?: Parts;
+}
+
+/** A link's own strokes as one path's data. */
+export function linkAdded(link: GlyphLink): string {
+  return link.addParts ? wholeOf(link.addParts) : (link.add ?? '');
 }
 
 /** A picture (images/IMAGE.png or .jpg) shown behind a glyph to draw over: fitted in -1..1, placed, faded. */
@@ -128,9 +137,12 @@ export function readLink(what: string, raw: string): GlyphLink {
   const value: unknown = JSON.parse(raw);
   if (!isObject(value) || typeof value['from'] !== 'string') throw new Error(`${what} should be path data, a list of it, or a linked glyph, { "from": ... }`);
   checkKeys(what, value, ['from', ...PLACEMENT_KEYS, 'add']);
-  if (value['add'] !== undefined && typeof value['add'] !== 'string') throw new Error(`${what}: add should be path data`);
+  const add = value['add'];
+  const parts = isObject(add) && Object.values(add).every((d) => typeof d === 'string');
+  if (add !== undefined && typeof add !== 'string' && !parts) throw new Error(`${what}: add should be path data, or parts of it by name`);
   const link: GlyphLink = { from: value['from'], ...readPlacement(what, value) };
-  if (value['add'] !== undefined) link.add = value['add'] as string;
+  if (typeof add === 'string') link.add = add;
+  else if (parts) link.addParts = add as Parts;
   return link;
 }
 
@@ -162,7 +174,8 @@ function placementParts(p: Placement): string[] {
 /** A linked glyph as the file has it, on one line. */
 export function writeLink(link: GlyphLink): string {
   const parts = [`"from": ${JSON.stringify(link.from)}`, ...placementParts(link)];
-  if (link.add !== undefined) parts.push(`"add": ${JSON.stringify(link.add)}`);
+  if (link.addParts) parts.push(`"add": {${Object.keys(link.addParts).sort().map((name) => `${JSON.stringify(name)}: ${JSON.stringify(link.addParts![name])}`).join(', ')}}`);
+  else if (link.add !== undefined) parts.push(`"add": ${JSON.stringify(link.add)}`);
   return `{${parts.join(', ')}}`;
 }
 
@@ -212,7 +225,7 @@ function drawLinkOrPaths(glyph: Glyph, byKey: Map<string, Glyph>, parentOf: (gly
   if (!parent) throw new Error(`'${glyph.key}' is linked to '${link.from}', which isn't a glyph`);
   const problem = placementProblem(link);
   if (problem) throw new Error(problem);
-  const own = parsePath(link.add ?? '');
+  const own = parsePath(linkAdded(link));
   const drawn = parentOf(parent);
   if (drawn.error !== null) throw new Error(drawn.error.startsWith('glyphs are linked in a loop') ? drawn.error : `its parent '${link.from}' can't be drawn`);
   const m = placementAffine(link);

@@ -1,6 +1,8 @@
 name: Scatter
 description: "Small round marks thrown across the stroke's width, each dab somewhere new, the middle ones largest: snow, sparks, motes in a beam, stars in a band. They spread wider the harder it's pressed."
 tags: ["svg:dotted"]
+defaults:
+  brush_size: 8.0
 nodes:
   brush_settings:
     type: brush_settings

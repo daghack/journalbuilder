@@ -100,3 +100,32 @@ describe('checking fonts', () => {
     ]);
   });
 });
+
+describe('glyphs in parts', () => {
+  const file = `{
+	"glyphs": {
+		"a": {"eye": "M 0 1 L 0 2", "outline": "M 0 0 L 1 0"},
+		"v": [{"body": "M 0 0 L 1 0"}, "M 0 0 L 2 0"],
+		"m": {"from": "a", "move": [1, 0], "add": {"brow": "M 7 7 L 8 7"}}
+	}
+}
+`;
+
+  it('reads them, each variant whole and by part, and writes them back as they were', () => {
+    const font = parseFont('f', file);
+    const [a, v, m] = font.glyphs;
+    expect(a.variants).toEqual(['M 0 1 L 0 2 M 0 0 L 1 0']);
+    expect(a.parts).toEqual([{ eye: 'M 0 1 L 0 2', outline: 'M 0 0 L 1 0' }]);
+    expect(v.parts).toEqual([{ body: 'M 0 0 L 1 0' }, null]);
+    expect(m.link?.addParts).toEqual({ brow: 'M 7 7 L 8 7' });
+    expect(serializeFont(font)).toBe(file);
+    expect(checkFonts([font])).toEqual([]);
+  });
+
+  it('says what is wrong with a part', () => {
+    expect(() => parseFont('f', '{ "glyphs": { "a": {} } }')).toThrow(/no parts/);
+    expect(() => parseFont('f', '{ "glyphs": { "a": { "move": "M 0 0" } } }')).toThrow(/can't be named 'move'/);
+    const font = parseFont('f', '{ "glyphs": { "a": { "eye": "L 1 1" } } }');
+    expect(checkFonts([font]).map((p) => p.message)).toEqual([expect.stringContaining("glyph 'a', part 'eye'")]);
+  });
+});

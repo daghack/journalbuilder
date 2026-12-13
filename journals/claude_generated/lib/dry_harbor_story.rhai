@@ -7,7 +7,6 @@
 // import "lib/dry_harbor_story" as story;
 
 import "lib/chance" as chance;
-import "lib/labyrinth" as maze;
 
 // The twelve lines, in the order of the leaves.
 fn lines() {
@@ -257,30 +256,14 @@ fn pricks() {
 
 // The way through a maze from cell a to cell b: the cells, in order.
 fn maze_way(m, a, b) {
-	let came = m.cells.map(|c| -1);
-	came[a] = a;
-	let queue = [a];
-	let head = 0;
-	while head < queue.len() {
-		let c = queue[head];
-		head += 1;
-		if c == b { break; }
-		for s in 0..m.cells[c].sides.len() {
-			let t = m.cells[c].sides[s].to;
-			if t >= 0 && m.open[c][s] && came[t] < 0 { came[t] = c; queue.push(t); }
-		}
-	}
-	let way = [b];
-	let c = b;
-	while c != a { c = came[c]; way.insert(0, c); }
-	way
+	m.solve(a, b)
 }
 
 // Orrin's corn: an 11 by 11 maze from the gate (the middle of its foot) to
 // the well (its middle), the fourth line's letters spread along the way
 // between, and other letters down blind ways off it. Gives #{ m, cols,
 // size, gate, well, way, lettered, letters, decoys, decoy_letters }: the
-// maze (lib/labyrinth's), the cells of the way, the cells lettered, in
+// maze (a maze::grid's), the cells of the way, the cells lettered, in
 // order, and the blind ways' cells and theirs.
 fn corn_maze() {
 	let cols = 11;
@@ -292,12 +275,12 @@ fn corn_maze() {
 	let way = [];
 	let tries = 0;
 	loop {
-		m = maze::carve(maze::grid(cols, cols, size, top_left, ()), 400 + tries, #{ from: well, branch: 0.3, straight: 0.25 });
+		m = maze::grid(cols, cols, size, #{ at: top_left }).carve(400 + tries, #{ from: well, branch: 0.3, straight: 0.25 });
 		way = maze_way(m, gate, well);
 		if way.len() >= 30 || tries > 40 { break; }
 		tries += 1;
 	}
-	m = maze::gate(m, gate, 2);
+	m = m.gate(gate, 2);
 	let letters = bare(lines()[3]);
 	let n = way.len();
 	let lettered = [];
@@ -307,7 +290,7 @@ fn corn_maze() {
 	for (cl, c) in m.cells {
 		if way.contains(c) || decoys.len() >= decoy_letters.len() { continue; }
 		let open = 0;
-		for s in 0..4 { if m.open[c][s] { open += 1; } }
+		for s in 0..4 { if cl.open[s] { open += 1; } }
 		if open == 1 && chance::of(1004, c, 1) < 0.75 { decoys.push(c); }
 	}
 	#{ m: m, cols: cols, size: size, gate: gate, well: well, way: way, lettered: lettered, letters: letters, decoys: decoys, decoy_letters: decoy_letters.sub_string(0, decoys.len()) }

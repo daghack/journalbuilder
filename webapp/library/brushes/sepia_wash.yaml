@@ -1,5 +1,10 @@
 name: Sepia Wash
 description: A thin wash of sepia, its edge broken and every dab's different, that pools dark at its rim as it dries, for shading a coast, a mountain's flank or the stain of age.
+defaults:
+  brush_size: 12.0
+  max_pressure: 0.8
+  min_pressure: 0.3
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

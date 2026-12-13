@@ -618,7 +618,7 @@ mod tests {
     /// role's settings.
     fn typeset(body: &str, role: &str, setup: &str) -> Result<Entry, String> {
         engine().build_entry_str(&format!(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{{ brush_size: 1.0 }}), new_handwriting_style());
             {}
             let one = new_layout("one", |n, info| column([flow("body", #{{ flex: #{{ grow: 1 }} }})], #{{ flex: #{{ padding: 20 }} }}));
             journal_entry.add(one.typeset(#{{
@@ -705,7 +705,7 @@ mod tests {
         // Three words underlined, the line too narrow for all three: one
         // run on each line, under the words, not past them.
         let entry = engine().build_entry_str(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let one = new_layout("one", |n, info| column([flow("body", #{ flex: #{ grow: 1 } })], #{ flex: #{ padding: 20 } }));
             journal_entry.add(one.typeset(#{
                 width: 160, height: 400,
@@ -786,7 +786,7 @@ mod tests {
         // A post through the line: the words split round it, and so does
         // their underline.
         let entry = engine().build_entry_str(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let page = |n, info| column([
                 figure("post", #{ flex: #{ position: "absolute", top: 0, left: 150, width: 10, height: 300 } }),
                 flow("body", #{ flex: #{ grow: 1 }, paragraph: #{ split_words: true } }),
@@ -831,7 +831,7 @@ mod tests {
     /// `text` settings to write in.
     fn drawn(script: &str) -> Result<Drawn, String> {
         let entry = engine().build_entry_str(&format!(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{{ brush_size: 1.0 }}), new_handwriting_style());
             let text = #{{ style: ink, type: new_type_style(glyphset("plain"), 20) }};
             let c = new_canvas();
             {}

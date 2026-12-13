@@ -1,5 +1,5 @@
-// Every Way: the look of the book, over the engine its labyrinths are
-// built with (lib/labyrinth). Hands for the builder's voice and the old
+// Every Way: the look of the book, over the mazes its labyrinths are
+// built with (maze::). Hands for the builder's voice and the old
 // books' walls, the writing laid along the walls, the letters at the ends
 // of the blind ways, the gates, and the stuff each wing's walls are made
 // of.
@@ -8,7 +8,6 @@
 import "lib/inks" as inks;
 import "lib/chance" as chance;
 import "lib/leaves" as leaves;
-import "lib/labyrinth" as maze;
 
 // ---- inks ----
 
@@ -25,7 +24,7 @@ fn silver() { "#c9cdd2" }
 // notes, its words kept whole along the walls.
 fn builder_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.042, #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.042,
 			min_pressure: 0.35, max_pressure: 0.8, pressure_profile: "taper", pressure_wander: 0.2, color_jitter: 0.04,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: [size * 0.02, size * 0.03], glyph_scale_jitter: 0.03 })),
 		type: new_type_style(glyphset("ayan"), size, #{ glyph_tracking: 0.02 }),
@@ -37,7 +36,7 @@ fn builder_hand(size, ink) {
 // capitals, worn.
 fn old_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.05, #{ min_pressure: 0.45, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.08 }),
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.05, min_pressure: 0.45, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.08 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.04, glyph_position_jitter: [size * 0.03, size * 0.04], glyph_scale_jitter: 0.04 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.1 }),
 		paragraph: new_paragraph_style(#{ layout: "words", clearance: 0.0 }),
@@ -48,7 +47,7 @@ fn old_hand(size, ink) {
 // ways, the gates' words.
 fn mark_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.032, #{ min_pressure: 0.6, max_pressure: 0.85, pressure_profile: "taper", color_jitter: 0.04 }),
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.032, min_pressure: 0.6, max_pressure: 0.85, pressure_profile: "taper", color_jitter: 0.04 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.03 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.12 }),
 		paragraph: new_paragraph_style(#{ layout: "words", clearance: 0.0 }),
@@ -67,32 +66,30 @@ fn mark_hand(size, ink) {
 fn inscribe(m, walked, d, h, text, hand, o) {
 	let ends = [];
 	for x in walked.dead { ends.push(x.at); }
-	let r = maze::runs(m, walked.touched, d, h, #{ bare: ends, room: h * 0.8 });
-	if o.fit ?? false { text = as_fits(text, r.path, hand); }
+	let r = m.runs(walked.touched, d, h, #{ bare: ends, room: h * 0.8 });
 	let out = new_canvas();
 	if text == "" { return #{ canvas: out, copies: 1, runs: r, used: 0, text: text }; }
-	let written = r.path.fill_with_text(text, hand);
-	out.add(written[0]);
-	let used = r.runs.len();
-	let refrain = o.refrain ?? "";
-	if written.len() == 1 {
-		// the fewest runs the text fits in: those after are bare
-		let lo = 1;
-		let hi = r.runs.len();
-		while lo < hi {
-			let mid = (lo + hi) / 2;
-			let p = new_path();
-			for i in 0..mid { p.append(r.runs[i].path); }
-			if p.fill_with_text(text, hand).len() == 1 { hi = mid; } else { lo = mid + 1; }
-		}
-		used = lo;
-		if refrain != "" && used < r.runs.len() {
-			let rest = new_path();
-			for i in used..r.runs.len() { rest.append(r.runs[i].path); }
-			out.add(rest.fill_with_text(leaves::repeated(refrain, 6000), o.refrain_hand)[0]);
-		}
+	// with fit, as much as goes, ending at the end of a sentence, or if no
+	// sentence fits, of a word
+	let w = r.path.write_along(text, hand + if o.fit ?? false { #{ stop_at: "sentence" } } else { #{} });
+	if (o.fit ?? false) && w.rest == text { w = r.path.write_along(text, hand + #{ stop_at: "word" }); }
+	out.add(w.canvas);
+	let written = text.sub_string(0, text.len() - w.rest.len());
+	// the runs the text goes along: those after are bare
+	let used = 0;
+	let at = 0.0;
+	for run in r.runs {
+		if at >= w.length { break; }
+		at += run.path.length();
+		used += 1;
 	}
-	#{ canvas: out, copies: written.len(), runs: r, used: used, text: text }
+	let refrain = o.refrain ?? "";
+	if w.rest == "" && refrain != "" && used < r.runs.len() {
+		let rest = new_path();
+		for i in used..r.runs.len() { rest.append(r.runs[i].path); }
+		out.add(rest.write_along(leaves::repeated(refrain, 6000), o.refrain_hand).canvas);
+	}
+	#{ canvas: out, copies: if w.rest == "" { 1 } else { 2 }, runs: r, used: used, text: written }
 }
 
 // The letters at the blind ways' ends, in walking order: letters[i]
@@ -103,12 +100,12 @@ fn blind_letters(m, walked, letters, hand, ring_ink, back) {
 	for i in 0..walked.dead.len() {
 		let x = walked.dead[i];
 		let t = walked.touched[x.at];
-		let w = maze::side_middle(m, t[0], t[1]);
+		let w = side_middle(m, t[0], t[1]);
 		let at = w.at + w.inward * back;
 		if i < letters.len() {
 			out.add(write_at(letters.sub_string(i, 1), at, hand));
 		} else {
-			out.add(new_circle(at, 3.0), new_style(new_brush_style(ring_ink, "Ink Pen", 1.2, #{}), new_handwriting_style(#{})));
+			out.add(new_circle(at, 3.0), new_style(new_brush_style(ring_ink, "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style(#{})));
 		}
 	}
 	out
@@ -133,7 +130,7 @@ fn gate_marks(m, g, inward, red_word, gilt_word, o) {
 	let size = o.size ?? 16.0;
 	let reach = o.reach ?? 64.0;
 	let far = o.at ?? 98.0;
-	let w = maze::side_middle(m, g[0], g[1]);
+	let w = side_middle(m, g[0], g[1]);
 	let n = w.inward;
 	let across = vec2(-n.y, n.x);
 	let turn = across.angle();
@@ -150,7 +147,7 @@ fn gate_marks(m, g, inward, red_word, gilt_word, o) {
 // out, reach long. As a canvas.
 fn arrow(at, n, inward, reach, ink) {
 	let out = new_canvas();
-	let pen = new_style(new_brush_style(ink, "Rough Ink", 1.6, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style(#{}));
+	let pen = new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: 1.6, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style(#{}));
 	let from = if inward { at - n * reach } else { at + n * 4.0 };
 	let to = if inward { at + n * 4.0 } else { at - n * reach };
 	let dir = (to - from).normalized();
@@ -167,47 +164,13 @@ fn arrow(at, n, inward, reach, ink) {
 // from gin to gout; coming out, from gout back to gin, the left hand on
 // the other wall. As #{ m, going_in, coming_out }.
 fn walked(m, gin, gout) {
-	m = maze::gate(m, gin[0], gin[1]);
-	m = maze::gate(m, gout[0], gout[1]);
+	m = m.gate(gin[0], gin[1]);
+	m = m.gate(gout[0], gout[1]);
 	#{
 		m: m,
-		going_in: maze::walk(m, gin[0], gin[1], gout[0], gout[1]),
-		coming_out: maze::walk(m, gout[0], gout[1], gin[0], gin[1]),
+		going_in: m.walk(gin[0], gin[1], gout[0], gout[1]),
+		coming_out: m.walk(gout[0], gout[1], gin[0], gin[1]),
 	}
-}
-
-// As much of `text` as goes along `path` in one copy, ending at the end
-// of a sentence (". ", "! ", "? "), or if no sentence fits, of a word.
-fn as_fits(text, path, hand) {
-	if path.fill_with_text(text, hand).len() == 1 { return text; }
-	let best = longest_fit(text, path, hand, breaks(text, true));
-	if best == "" { best = longest_fit(text, path, hand, breaks(text, false)); }
-	best
-}
-
-// Where `text` may be cut: after its sentences' ends (sentences true) or
-// before its blanks. As places in it.
-fn breaks(text, sentences) {
-	let at = [];
-	let chars = text.to_chars();
-	for i in 0..chars.len() - 1 {
-		if chars[i + 1] != ' ' { continue; }
-		if !sentences || chars[i] == '.' || chars[i] == '!' || chars[i] == '?' { at.push(i + 1); }
-	}
-	at
-}
-
-// The longest of the text's beginnings cut at `ends` that fits the path.
-fn longest_fit(text, path, hand, ends) {
-	let lo = 0;
-	let hi = ends.len() - 1;
-	let best = "";
-	while lo <= hi {
-		let mid = (lo + hi) / 2;
-		let t = text.sub_string(0, ends[mid]);
-		if path.fill_with_text(t, hand).len() == 1 { best = t; lo = mid + 1; } else { hi = mid - 1; }
-	}
-	best
 }
 
 // A leaf's labyrinth, written: the maze m with its gates opened, in at
@@ -237,7 +200,7 @@ fn labyrinth(m, gin, gout, o) {
 	let size = o.letter_size ?? 30.0;
 	writing.add(blind_letters(w.m, w.going_in, o.a_letters, mark_hand(size, red()), red(), o.back ?? size * 1.15));
 	writing.add(blind_letters(w.m, w.coming_out, o.b_letters, mark_hand(size * 0.87, gilt()), gilt(), o.back ?? size * 1.1));
-	#{ m: w.m, w: w, walls: maze::walls(w.m, o.thick ?? 20.0), a: a, b: b, writing: writing }
+	#{ m: w.m, w: w, walls: w.m.walls(#{ thick: o.thick ?? 20.0 }), a: a, b: b, writing: writing }
 }
 
 // A leaf's heading: its number and name in the black letter, and below,
@@ -313,10 +276,10 @@ fn seven_circuits(c, r_in, step, u) {
 // where light lies on them, edged in ink. As a canvas.
 fn water(walls, seed) {
 	let out = new_canvas();
-	let deep = new_style(new_brush_style(water_ink(), "Ink Pen", 1.5, #{ min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style(#{ stroke_warp: 0.6, stroke_warp_length: 40.0 }));
+	let deep = new_style(new_brush_style(water_ink(), "Ink Pen", #{ brush_size: 1.5, min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.04 }), new_handwriting_style(#{ stroke_warp: 0.6, stroke_warp_length: 40.0 }));
 	out.add(walls.copy().hatch(2.2, #{ angle: 0.0 }), deep);
-	out.add(walls.copy().hatch(6.0, #{ angle: 0.04 }), new_style(new_brush_style("#1b2638", "Ink Pen", 1.0, #{ min_pressure: 0.6, max_pressure: 0.8, pressure_profile: "constant" }), new_handwriting_style(#{})));
-	out.add(walls, new_style(new_brush_style(ink(), "Rough Ink", 1.3, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style(#{})));
+	out.add(walls.copy().hatch(6.0, #{ angle: 0.04 }), new_style(new_brush_style("#1b2638", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.6, max_pressure: 0.8, pressure_profile: "constant" }), new_handwriting_style(#{})));
+	out.add(walls, new_style(new_brush_style(ink(), "Rough Ink", #{ brush_size: 1.3, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper" }), new_handwriting_style(#{})));
 	out
 }
 
@@ -368,7 +331,7 @@ fn mere_round(box, wide, seed, o) {
 	let moon_r = reach * 0.3;
 	let moon = new_ellipse(moon_at, moon_r, moon_r * 0.92);
 	let dress = new_canvas();
-	let thin = new_style(new_brush_style(water_ink(), "Ink Pen", 1.1, #{ min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{ stroke_warp: 0.6, stroke_warp_length: 30.0 }));
+	let thin = new_style(new_brush_style(water_ink(), "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{ stroke_warp: 0.6, stroke_warp_length: 30.0 }));
 	// ripples over the moon, broken, and light on the water about it
 	for k in 0..3 {
 		let y = moon_at.y - moon_r * 0.45 + k * moon_r * 0.45;
@@ -384,7 +347,7 @@ fn mere_round(box, wide, seed, o) {
 	}
 	// the boards over the water at the gates
 	let boards = new_path();
-	let plank = new_style(new_brush_style("#3a2a18", "Rough Ink", 1.0, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.06 }), new_handwriting_style(#{ stroke_warp: 0.4, stroke_warp_length: 20.0 }));
+	let plank = new_style(new_brush_style("#3a2a18", "Rough Ink", #{ brush_size: 1.0, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.06 }), new_handwriting_style(#{ stroke_warp: 0.4, stroke_warp_length: 20.0 }));
 	for g in o.bridges ?? [] {
 		let at = g[0]; let way = g[1]; let half = g[2] / 2.0;
 		let across = vec2(-way.y, way.x);
@@ -403,8 +366,8 @@ fn mere_round(box, wide, seed, o) {
 	}
 	band.subtract(boards);
 	// reeds, in clumps on the shore
-	let reed = new_style(new_brush_style("#2a2216", "Rough Ink", 0.8, #{ min_pressure: 0.25, max_pressure: 0.8, pressure_profile: "taper", color_jitter: 0.06 }), new_handwriting_style(#{ stroke_warp: 1.0, stroke_warp_length: 30.0 }));
-	let head = new_style(new_brush_style("#3a2414", "Rough Ink", 2.2, #{ min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{}));
+	let reed = new_style(new_brush_style("#2a2216", "Rough Ink", #{ brush_size: 0.8, min_pressure: 0.25, max_pressure: 0.8, pressure_profile: "taper", color_jitter: 0.06 }), new_handwriting_style(#{ stroke_warp: 1.0, stroke_warp_length: 30.0 }));
+	let head = new_style(new_brush_style("#3a2414", "Rough Ink", #{ brush_size: 2.2, min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{}));
 	let clumps = o.reeds ?? 26;
 	for c in 0..clumps {
 		let s = around * (c + 0.5 * chance::of(seed, c, 16)) / clumps;
@@ -450,18 +413,18 @@ fn shore(s, wide, seed, pool, depth, around) {
 
 // I: the church, a cross of cells.
 fn church_ground() {
-	let m = maze::grid(11, 16, 76.0, vec2(182, 290), |c, r| (c >= 3 && c <= 7) || (r >= 3 && r <= 7));
+	let m = maze::grid(11, 16, 76.0, #{ at: vec2(182, 290), keep: |c, r| (c >= 3 && c <= 7) || (r >= 3 && r <= 7) });
 	#{ m: m, gin: [5 * 11, 3], gout: [5 * 11 + 10, 1] }
 }
 
 // II: the heath, a ragged ring of walls on open ground.
 fn heath_ground() {
-	let m = maze::grid(12, 15, 78.0, vec2(132, 320), |c, r| {
+	let m = maze::grid(12, 15, 78.0, #{ at: vec2(132, 320), keep: |c, r| {
 		let x = (c + 0.5 - 6.0) / 6.0;
 		let y = (r + 0.5 - 7.5) / 7.5;
 		let t = y.atan(x);
 		x * x + y * y < 1.0 + 0.16 * (3.0 * t + 1.3).sin() + 0.1 * (5.0 * t + 0.4).sin()
-	});
+	} });
 	// in at the left of the sixth row, out at the right of the tenth
 	let gin = (); let gout = ();
 	for c in 0..12 { if type_of(gin) == "()" && !m.cells[5 * 12 + c].out { gin = [5 * 12 + c, 3]; } }
@@ -471,22 +434,22 @@ fn heath_ground() {
 
 // IV: the drowned moon, rings about the moon's disc.
 fn moon_ground() {
-	let m = maze::rings(vec2(600, 900), 84.0, 84.0, [8, 16, 16, 16, 32], -PI() / 2.0);
+	let m = maze::rings([8, 16, 16, 16, 32], #{ at: vec2(600, 900), inner: 84.0, wide: 84.0 });
 	let outer = m.first[4];
 	#{ m: m, gin: [outer, 0], gout: [outer + 16, 0] }
 }
 
 // V: the thirteen, rings of thirteen about their table.
 fn thirteen_ground() {
-	let m = maze::rings(vec2(600, 930), 140.0, 76.0, [13, 13, 26, 26, 26], -PI() / 2.0);
+	let m = maze::rings([13, 13, 26, 26, 26], #{ at: vec2(600, 930), inner: 140.0, wide: 76.0 });
 	let outer = m.first[4];
 	#{ m: m, gin: [outer, 0], gout: [outer + 13, 0] }
 }
 
 // VI: the night almanac, a grid turned on its corner.
 fn almanac_ground() {
-	let m = maze::grid(10, 10, 72.0, vec2(-360, -360), ());
-	m = maze::moved(m, |p| vec2(600, 905) + vec2(p.x - p.y, p.x + p.y) * 0.70710678);
+	let m = maze::grid(10, 10, 72.0, #{ at: vec2(-360, -360) });
+	m = m.warp(|p| vec2(600, 905) + vec2(p.x - p.y, p.x + p.y) * 0.70710678);
 	#{ m: m, gin: [4 * 10, 3], gout: [5 * 10 + 9, 1] }
 }
 
@@ -497,8 +460,8 @@ fn halls_ground() {
 	let floors = [];
 	for k in 0..2 {
 		let top = vec2(600, 236 + k * 650);
-		let m = maze::grid(7, 7, 84.0, vec2(0, 0), ());
-		m = maze::moved(m, |p| top + vec2((p.x - p.y) * 0.8660254, (p.x + p.y) * 0.5));
+		let m = maze::grid(7, 7, 84.0);
+		m = m.warp(|p| top + vec2((p.x - p.y) * 0.8660254, (p.x + p.y) * 0.5));
 		floors.push(m);
 	}
 	#{
@@ -513,7 +476,7 @@ fn halls_ground() {
 // The middle: rings about the place where the way turns round, the way
 // out of the maze going into it.
 fn middle_ground() {
-	let m = maze::rings(vec2(600, 920), 120.0, 78.0, [8, 16, 16, 32, 32], -PI() / 2.0);
+	let m = maze::rings([8, 16, 16, 32, 32], #{ at: vec2(600, 920), inner: 120.0, wide: 78.0 });
 	let split = m.cells[0].split;
 	#{ m: m, gin: [m.first[4] + 16, 0], gout: [0, split + 1] }
 }
@@ -536,27 +499,34 @@ fn builder_words(leaf) {
 // ---- what the walls are made of, by wing ----
 
 fn pen(ink, width) {
-	new_style(new_brush_style(ink, "Ink Pen", width, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.05 }), new_handwriting_style(#{ stroke_warp: 0.3, stroke_warp_length: 30.0 }))
+	new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: width, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant", color_jitter: 0.05 }), new_handwriting_style(#{ stroke_warp: 0.3, stroke_warp_length: 30.0 }))
 }
 
 fn rough(ink, width) {
-	new_style(new_brush_style(ink, "Rough Ink", width, #{ min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{}))
+	new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: width, min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{}))
 }
 
-// The closed sides of the maze, each once: [cell, side].
+// The closed sides of the maze, each once: [cell, side, the side].
 fn closed_sides(m) {
 	let out = [];
-	for c in 0..m.cells.len() {
-		let cell = m.cells[c];
+	let cells = m.cells;
+	for c in 0..cells.len() {
+		let cell = cells[c];
 		if cell.out { continue; }
 		for s in 0..cell.sides.len() {
-			if m.open[c][s] { continue; }
+			if cell.open[s] { continue; }
 			let t = cell.sides[s].to;
 			if t >= 0 && t < c { continue; }
-			out.push([c, s]);
+			out.push([c, s, cell.sides[s]]);
 		}
 	}
 	out
+}
+
+// The middle of side s of cell c, and the way into the cell from it.
+fn side_middle(m, c, s) {
+	let side = m.cells[c].sides[s];
+	#{ at: side.middle, inward: side.inward }
 }
 
 // I: ledger stones. The walls hatched across and edged, a joint across
@@ -564,7 +534,7 @@ fn closed_sides(m) {
 fn slabs(m, walls, thick) {
 	let joints = new_path();
 	for cs in closed_sides(m) {
-		let side = m.cells[cs[0]].sides[cs[1]];
+		let side = cs[2];
 		if side.arc { continue; }
 		let u = (side.b - side.a).normalized();
 		let n = vec2(-u.y, u.x);
@@ -587,7 +557,7 @@ fn drystone(m, thick, seed) {
 	let dark = pen(ink(), 0.8);
 	let k = 0;
 	for cs in closed_sides(m) {
-		let side = m.cells[cs[0]].sides[cs[1]];
+		let side = cs[2];
 		let u = (side.b - side.a).normalized();
 		let n = vec2(-u.y, u.x);
 		let len = (side.b - side.a).length() + thick;
@@ -654,7 +624,7 @@ fn stars(box, count, seed, keep_out, clear) {
 // A black door standing open at gate g, swung out on its hinge: seen from
 // above, a slab as wide as the way. As a canvas.
 fn black_door(m, g, wide, swing) {
-	let w = maze::side_middle(m, g[0], g[1]);
+	let w = side_middle(m, g[0], g[1]);
 	let n = w.inward;
 	let across = vec2(-n.y, n.x);
 	let hinge = w.at + across * (wide / 2.0);

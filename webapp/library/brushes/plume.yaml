@@ -1,5 +1,10 @@
 name: Plume
 description: "A feather in a single stroke: its shaft down the middle and its barbs raked back on either side, close and fine and fading toward their tips, each its own length, the vane parting here and there as a feather's does; broad where the hand presses and drawn to a point as it lifts, for quills, wings and a raven's black."
+defaults:
+  brush_size: 30.0
+  max_pressure: 1.0
+  min_pressure: 0.1
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

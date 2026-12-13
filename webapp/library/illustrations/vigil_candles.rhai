@@ -23,10 +23,10 @@ fn inputs(o) {
 fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
-		candle_style: #{ style: new_style(new_brush_style(o.ink, "Ink Pen", 1.3, #{ min_pressure: 0.5, max_pressure: 0.85 }), hand) },
-		flame_style: #{ style: new_style(new_brush_style(o.flame_ink, "Ink Pen", 1.4, #{ min_pressure: 0.5, max_pressure: 0.9 }), hand) },
+		candle_style: #{ style: new_style(new_brush_style(o.ink, "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.5, max_pressure: 0.85 }), hand) },
+		flame_style: #{ style: new_style(new_brush_style(o.flame_ink, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.5, max_pressure: 0.9 }), hand) },
 		number_style: #{
-			style: new_style(new_brush_style(o.ink, "Ink Pen", 1.1, #{ min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), hand),
+			style: new_style(new_brush_style(o.ink, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), hand),
 			type: new_type_style(glyphset("plain"), o.number_size),
 		},
 	}

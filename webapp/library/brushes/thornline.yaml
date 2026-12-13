@@ -1,5 +1,10 @@
 name: Thornline
 description: A bramble's stem in a single stroke, a fine line that sprouts a hooked thorn now and then on one side or the other, each raked back toward where the stroke began, for briar borders, hedges and cursed vines.
+defaults:
+  brush_size: 6.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn trees_block_near_what_was_added() {
         let ok: bool = eval(r#"
-            let style = new_style(new_brush_style("black", "Ink Pen", 2.0), new_handwriting_style());
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
             let c = new_canvas();
             c.add(new_line(vec2(0.0, 100.0), vec2(100.0, 100.0)), style);
             let avoid = new_avoidance_tree();
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn hulls_cover_the_gaps_inside_a_drawing() {
         let ok: bool = eval(r#"
-            let style = new_style(new_brush_style("black", "Ink Pen", 2.0), new_handwriting_style());
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
             let c = new_canvas();
             c.add(new_line(vec2(0.0, 0.0), vec2(100.0, 0.0)), style);
             c.add(new_line(vec2(0.0, 100.0), vec2(100.0, 100.0)), style);

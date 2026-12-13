@@ -109,7 +109,7 @@ let patch_frost = new_path().append((0..22).map(|j| {
 	bg::frost(PATCH + vec2(a.cos() * 132.0, a.sin() * 71.0), a + 0.3 * chance::either_way(9, j, 1), 24.0 + 20.0 * chance::of(9, j, 2), 1, 40 + j)
 }));
 let finger_hand = bg::ghost_hand(38.0);
-finger_hand.style = new_style(new_brush_style(WINDOW_NIGHT, "Rough Ink", 1.25, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [1.2, 1.6], baseline_wander: 4.0 }));
+finger_hand.style = new_style(new_brush_style(WINDOW_NIGHT, "Rough Ink", #{ brush_size: 1.25, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [1.2, 1.6], baseline_wander: 4.0 }));
 let writing = bg::backwards_in(story::ghost("window"), vec2(0, 0), 230, 0.0, finger_hand);
 let wb = writing.bounds();
 writing.translate_by(PATCH - (wb.min + wb.max) / 2.0);
@@ -388,7 +388,7 @@ for k in 0..110 {
 }
 land.add(reeds, inks::fine(CHART_INK, 0.8));
 land.add(thumb, inks::detail(CHART_INK, 1.0));
-land.add(thumb.hatch(3.4, #{ angle: [0.5], roughness: 0.5 }).erase_inside(shapes::closed(shapes::ellipse_points(THUMB + vec2(-8, -4), 26.0, 12.0, 20)), #{ fill_rule: "nonzero" }), inks::fine(bg::shadow(), 0.6));
+land.add(thumb.hatch(3.4, #{ angle: [0.5], roughness: 0.5, holes: shapes::closed(shapes::ellipse_points(THUMB + vec2(-8, -4), 26.0, 12.0, 20)) }), inks::fine(bg::shadow(), 0.6));
 let tree = THUMB + vec2(4, -2);
 land.add(new_polyline([tree + vec2(0, 4), tree + vec2(-1, -24), tree + vec2(-10, -36)]), inks::detail(CHART_INK, 1.1));
 land.add(new_polyline([tree + vec2(-1, -14), tree + vec2(9, -24), tree + vec2(12, -32)]), inks::detail(CHART_INK, 0.9));
@@ -440,7 +440,7 @@ let leaf = bg::leaf("ledger", 17);
 // a steadier pen for the ledger's cells, every word of them to be read
 let cell_hand = |size| {
 	let h = bg::her_hand(size);
-	h.style = new_style(new_brush_style(LEDGER_INK, "Rough Ink", size * 0.034, #{ min_pressure: 0.55, max_pressure: 0.72, pressure_profile: "taper", color_jitter: 0.03 }),
+	h.style = new_style(new_brush_style(LEDGER_INK, "Rough Ink", #{ brush_size: size * 0.034, min_pressure: 0.55, max_pressure: 0.72, pressure_profile: "taper", color_jitter: 0.03 }),
 		new_handwriting_style(#{ glyph_rotation_jitter: 0.02, glyph_position_jitter: [size * 0.012, size * 0.02], baseline_wander: size * 0.05 }));
 	h
 };
@@ -477,7 +477,7 @@ fn brooch(o) {
 	let head = shapes::closed(pts_at(o, [[4.5, 13], [5, 5], [8, 0], [8, -6], [5, -10], [0, -12], [-4, -10], [-5, -6], [-7.5, -3.5], [-5.5, -2], [-6.5, 0], [-5, 1.5], [-6, 3], [-4, 5.5], [-3, 9], [-4, 13]]));
 	let ink = new_canvas();
 	ink.add(ledger_oval(o, 11.0, 15.0), inks::detail(global::LEDGER_INK, 0.8));
-	ink.add(ledger_oval(o, 11.0, 15.0).hatch(1.5, #{ angle: [0.8] }).erase_inside(head, #{ fill_rule: "nonzero" }), inks::fine(global::LEDGER_SHADOW, 0.55));
+	ink.add(ledger_oval(o, 11.0, 15.0).hatch(1.5, #{ angle: [0.8], holes: head }), inks::fine(global::LEDGER_SHADOW, 0.55));
 	ink.add(head, inks::fine(global::LEDGER_INK, 0.6));
 	#{ hole: hole, ink: ink }
 }
@@ -752,7 +752,7 @@ child.call("SELA", SLIP + vec2(56 + 23 * 26 + 14, 462), 15.0);
 // the signatures: Sela's backwards, Ione's the right way round
 let sig = |size| {
 	let h = bg::her_hand(size);
-	h.style = new_style(new_brush_style(COPYBOOK_CHILD, "Rough Ink", size * 0.04, #{ min_pressure: 0.45, max_pressure: 0.75, pressure_profile: "taper", color_jitter: 0.05 }),
+	h.style = new_style(new_brush_style(COPYBOOK_CHILD, "Rough Ink", #{ brush_size: size * 0.04, min_pressure: 0.45, max_pressure: 0.75, pressure_profile: "taper", color_jitter: 0.05 }),
 		new_handwriting_style(#{ glyph_rotation_jitter: 0.07, glyph_position_jitter: [size * 0.04, size * 0.06], glyph_scale_jitter: 0.08, baseline_wander: size * 0.15 }));
 	h
 };
@@ -764,7 +764,7 @@ page_bits.add(ione.translate_by(SLIP + vec2(220, 526) - ib.min));
 // their drawing: the two of them from behind, holding hands, on the ice
 let D = SLIP + vec2(560, 600);
 let doodle = new_canvas();
-let pen = new_style(new_brush_style(COPYBOOK_CHILD, "Rough Ink", 1.5, #{ min_pressure: 0.5, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.05 }), inks::hand(1, 1.2, 1.4));
+let pen = new_style(new_brush_style(COPYBOOK_CHILD, "Rough Ink", #{ brush_size: 1.5, min_pressure: 0.5, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.05 }), inks::hand(1, 1.2, 1.4));
 let red = bg::red();
 doodle.add(new_line(D + vec2(-150, 0), D + vec2(130, 0)), pen);
 for g in [[-52.0, "SELA", -1.0], [52.0, "IONE", 1.0]] {
@@ -848,8 +848,7 @@ let vel = new_canvas();
 let holes = new_path().append(snow).append(slip).append(lint);
 // the nap: laid aslant, heavier away from the candle, a soft fold of
 // light across it
-let base = velvet.hatch(1.7, #{ angle: [1.15], roughness: 0.25 });
-base.erase_inside(holes, #{ fill_rule: "nonzero" });
+let base = velvet.hatch(1.7, #{ angle: [1.15], roughness: 0.25, holes: holes });
 let candle = vec2(300, 440);
 let radii = [160.0, 260.0, 360.0, 480.0, 620.0, 780.0];
 let widths = [0.62, 0.7, 0.78, 0.86, 0.94, 1.02, 1.1];
@@ -858,7 +857,7 @@ for k in 0..=radii.len() {
 	if k < radii.len() { l.erase_outside(new_circle(candle, radii[k]), #{ fill_rule: "nonzero" }); }
 	if k > 0 { l.erase_inside(new_circle(candle, radii[k - 1]), #{ fill_rule: "nonzero" }); }
 	if l.is_empty { continue; }
-	vel.add(l, new_style(new_brush_style(bg::glow([[0.0, bg::deep()], [0.45, "#101a2c"], [1.0, bg::night()]], candle, 900.0), "Mezzotint", widths[k], #{ min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant" }), new_handwriting_style()));
+	vel.add(l, new_style(new_brush_style(bg::glow([[0.0, bg::deep()], [0.45, "#101a2c"], [1.0, bg::night()]], candle, 900.0), "Mezzotint", #{ brush_size: widths[k], min_pressure: 0.8, max_pressure: 0.95, pressure_profile: "constant" }), new_handwriting_style()));
 }
 // the fold: the pile turned to the light along a long diagonal
 vel.add(velvet, inks::detail(bg::night(), 1.0));
@@ -948,9 +947,9 @@ line.call([[-0.04, 0.345], [0.0, 0.352], [0.04, 0.345]], inks::fine(FACE_SHADOW,
 let MARK = fp.call(0.16, 0.03);
 ink.add(inks::solid(new_circle(MARK, 4.2), 0.9), inks::fill(FACE_INK, 0.9));
 // the far side of her face and her jaw in the lantern's shadow
-ink.add(face.hatch(2.8, #{ angle: [FACE_FT + 1.0], roughness: 0.6 }).erase_inside(shapes::closed(shapes::ellipse_points(fp.call(0.07, 0.02), FACE_FS * 0.31, FACE_FS * 0.56, 40)).rotate_around(fp.call(0.07, 0.02), FACE_FT), #{ fill_rule: "nonzero" }), inks::fine(FACE_SHADOW, 0.45));
+ink.add(face.hatch(2.8, #{ angle: [FACE_FT + 1.0], roughness: 0.6, holes: shapes::closed(shapes::ellipse_points(fp.call(0.07, 0.02), FACE_FS * 0.31, FACE_FS * 0.56, 40)).rotate_around(fp.call(0.07, 0.02), FACE_FT) }), inks::fine(FACE_SHADOW, 0.45));
 line.call([[-0.27, 0.27], [-0.17, 0.42], [-0.07, 0.5], [0.0, 0.515]], inks::fine(FACE_INK, 0.8));
-ink.add(neck.hatch(2.2, #{ angle: [FACE_FT + 1.0], roughness: 0.6 }).erase_inside(shapes::closed(shapes::ellipse_points(fp.call(0.06, 0.52), FACE_FS * 0.085, FACE_FS * 0.14, 20)), #{ fill_rule: "nonzero" }), inks::fine(FACE_SHADOW, 0.5));
+ink.add(neck.hatch(2.2, #{ angle: [FACE_FT + 1.0], roughness: 0.6, holes: shapes::closed(shapes::ellipse_points(fp.call(0.06, 0.52), FACE_FS * 0.085, FACE_FS * 0.14, 20)) }), inks::fine(FACE_SHADOW, 0.5));
 line.call([[-0.06, 0.43], [-0.02, 0.46], [0.04, 0.45]], inks::fine(FACE_SHADOW, 0.55));
 ink.add(neck.hatch(1.4, #{ angle: [FACE_FT + 0.2], roughness: 0.6 }).erase_outside(shapes::closed([fp.call(-0.3, 0.58), fp.call(0.3, 0.58), fp.call(0.3, 0.8), fp.call(-0.3, 0.8)]), #{ fill_rule: "nonzero" }), inks::fine(bg::deep(), 0.85));
 // the hairline, the parting, the strands over her brow
@@ -1343,7 +1342,7 @@ line.call([[-0.04, 0.345], [0.0, 0.352], [0.04, 0.345]], inks::fine(GLASS_SHADOW
 // the mark: on our right, as on the drowned girl's
 ink.add(inks::solid(new_circle(fp.call(0.16, 0.03), 3.9), 0.9), inks::fill(GLASS_INK, 0.9));
 // the candle is on our left: the far side of her face in its shadow
-ink.add(face.hatch(2.8, #{ angle: [1.0], roughness: 0.6 }).erase_inside(shapes::closed(shapes::ellipse_points(fp.call(-0.07, 0.12), GLASS_FS * 0.32, GLASS_FS * 0.62, 40)), #{ fill_rule: "nonzero" }), inks::fine(GLASS_SHADOW, 0.45));
+ink.add(face.hatch(2.8, #{ angle: [1.0], roughness: 0.6, holes: shapes::closed(shapes::ellipse_points(fp.call(-0.07, 0.12), GLASS_FS * 0.32, GLASS_FS * 0.62, 40)) }), inks::fine(GLASS_SHADOW, 0.45));
 // the shadow her jaw throws on her throat, and down its far side
 let under_jaw = shapes::closed(curve.call([[-0.15, 0.4], [-0.07, 0.48], [0.0, 0.5], [0.07, 0.48], [0.15, 0.4], [0.14, 0.5], [0.06, 0.57], [0.0, 0.58], [-0.06, 0.57], [-0.13, 0.5]]));
 ink.add(under_jaw.hatch(1.6, #{ angle: [0.9], roughness: 0.4 }).erase_outside(neck, #{ fill_rule: "nonzero" }), inks::fine(GLASS_SHADOW, 0.6));
@@ -1426,11 +1425,11 @@ let glow = bg::glow([[0.0, "#3b5864"], [0.35, bg::deep()], [1.0, GLASS_NIGHT]], 
 dark.add(bg::dark_about(glass, holes, FC + vec2(-60, 40), 0.82, [210.0, 270.0, 330.0, 390.0], [0.32, 0.44, 0.56, 0.68, 0.8], glow, 1.7));
 // the candle in the glass: its wax shaded, its light
 let in_ink = new_canvas();
-in_ink.add(candle_in.hatch(2.0, #{ angle: [0.0] }).erase_inside(bg::rect(FLAME_IN.x - 9, FLAME_IN.y + 10, FLAME_IN.x - 2, FLAME_IN.y + 90), #{ fill_rule: "nonzero" }), inks::fine(GLASS_SHADOW, 0.6));
+in_ink.add(candle_in.hatch(2.0, #{ angle: [0.0], holes: bg::rect(FLAME_IN.x - 9, FLAME_IN.y + 10, FLAME_IN.x - 2, FLAME_IN.y + 90) }), inks::fine(GLASS_SHADOW, 0.6));
 in_ink.add(new_line(FLAME_IN + vec2(0, 4), FLAME_IN + vec2(0, 10)), inks::detail(GLASS_INK, 0.9));
 // the breath, and what was written in it, backwards
 let finger = bg::ghost_hand(34.0);
-finger.style = new_style(new_brush_style(GLASS_NIGHT, "Rough Ink", 1.2, #{ min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [1.2, 1.6], baseline_wander: 3.0 }));
+finger.style = new_style(new_brush_style(GLASS_NIGHT, "Rough Ink", #{ brush_size: 1.2, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "taper", color_jitter: 0.05 }), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [1.2, 1.6], baseline_wander: 3.0 }));
 let writing = bg::backwards_in(story::ghost("glass"), vec2(0, 0), 200, 0.0, finger);
 let wb = writing.bounds();
 writing.translate_by(breath_at - (wb.min + wb.max) / 2.0);
@@ -1456,7 +1455,7 @@ for k in 0..24 {
 }
 frame.add(segs, inks::fine(GLASS_INK, 0.6));
 // the etched border's sheen, and the bevel inside it
-frame.add(shapes::closed(shapes::ellipse_points(M, GLASS_RX + 30.0, GLASS_RY + 30.0, 140)).hatch(3.4, #{ angle: [0.9], roughness: 0.6 }).erase_inside(glass, #{ fill_rule: "nonzero" }).erase_outside(shapes::closed(shapes::ellipse_points(M + vec2(30, 30), GLASS_RX + 20.0, GLASS_RY + 20.0, 100)), #{ fill_rule: "nonzero" }), inks::fine(GLASS_SHADOW, 0.5));
+frame.add(shapes::closed(shapes::ellipse_points(M, GLASS_RX + 30.0, GLASS_RY + 30.0, 140)).hatch(3.4, #{ angle: [0.9], roughness: 0.6, holes: glass }).erase_outside(shapes::closed(shapes::ellipse_points(M + vec2(30, 30), GLASS_RX + 20.0, GLASS_RY + 20.0, 100)), #{ fill_rule: "nonzero" }), inks::fine(GLASS_SHADOW, 0.5));
 // a crest of glass leaves at the top
 let crest = new_path();
 for k in 0..7 {
@@ -2143,7 +2142,7 @@ fn light_lines(p, w) {
 }
 fn old_way(size) {
 	#{
-		style: new_style(new_brush_style(bg::ink(), "Rough Ink", size * 0.04, #{ min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.06 }),
+		style: new_style(new_brush_style(bg::ink(), "Rough Ink", #{ brush_size: size * 0.04, min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.06 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.07, glyph_position_jitter: [size * 0.04, size * 0.06], glyph_scale_jitter: 0.09, baseline_wander: size * 0.16 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.16 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.6, line_start_jitter: size * 0.12 }),

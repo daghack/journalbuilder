@@ -25,9 +25,9 @@ fn inputs(o) {
 fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
-		thread_style: #{ style: new_style(new_brush_style(o.thread_ink, "Ink Pen", 1.0, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		thread_style: #{ style: new_style(new_brush_style(o.thread_ink, "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
 		number_style: #{
-			style: new_style(new_brush_style(o.ink, "Ink Pen", 1.2, #{ min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), hand),
+			style: new_style(new_brush_style(o.ink, "Ink Pen", #{ brush_size: 1.2, min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), hand),
 			type: new_type_style(glyphset("plain"), o.number_size),
 		},
 	}

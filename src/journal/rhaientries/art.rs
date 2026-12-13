@@ -85,8 +85,8 @@
 //! let eye = art::eye(vec2(0.0, 0.0), 300.0, #{ gaze_angle: -PI() / 4.0, messiness: 0.5, seed: 7 });
 //! let r = eye.iris_radius;
 //! canvas.add(eye, #{
-//!     wash: new_style(new_brush_style(BLUE, "Smooth Watercolor", r * 0.3, #{ min_pressure: 0.2, max_pressure: 0.35 }), new_handwriting_style()),
-//!     rim: new_style(new_brush_style(BLUE, "Rough Watercolor", r * 0.12, #{ min_pressure: 0.6, max_pressure: 0.95 }), new_handwriting_style()),
+//!     wash: new_style(new_brush_style(BLUE, "Smooth Watercolor", #{ brush_size: r * 0.3, min_pressure: 0.2, max_pressure: 0.35 }), new_handwriting_style()),
+//!     rim: new_style(new_brush_style(BLUE, "Rough Watercolor", #{ brush_size: r * 0.12, min_pressure: 0.6, max_pressure: 0.95 }), new_handwriting_style()),
 //!     accent: new_style(BLUE, pen), lines: ink,
 //! });
 //! ```
@@ -628,7 +628,7 @@ mod tests {
             let spine = art::snake(vec2(0.0, 0.0), vec2(20.0, 300.0), 900.0, #{ head_angle: -PI() / 2.0, max_width: 30.0, seed: 7 }).spine;
             if spine.to_string() == snake.to_string() { throw "the spine should be another path"; }
             let c = new_canvas();
-            c.add(snake, new_style(new_brush_style("#f2ead8", "Ink Pen", 1.0), new_handwriting_style()));
+            c.add(snake, new_style(new_brush_style("#f2ead8", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
             // The tail's tip reaches the tail end (the outline's bounds include
             // the stroke's width).
             if c.bounds().max.y < 300.0 { throw "the tail should reach the tail end: " + c.bounds(); }
@@ -649,7 +649,7 @@ mod tests {
     fn bramble_gives_its_three_parts() {
         let script = r##"
             let plant = art::bramble(vec2(0.0, 0.0), 1000.0, #{ angle: -PI() / 2.0, flower_size: 150.0, seed: 5 });
-            let ink = |colour| new_style(new_brush_style(colour, "Ink Pen", 1.0), new_handwriting_style());
+            let ink = |colour| new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let c = new_canvas();
             c.add(plant.vines, ink.call("#c8a27a"));
             c.add(plant.leaves, ink.call("#9fd17a"));
@@ -670,7 +670,7 @@ mod tests {
         let script = r##"
             let path = new_maze(3, 2, #{ seed: 2 }).path().scale_by(vec2(70.0, 70.0));
             let plant = art::bramble_along(path, 40.0, #{ seed: 1 });
-            let ink = |colour| new_style(new_brush_style(colour, "Ink Pen", 1.0), new_handwriting_style());
+            let ink = |colour| new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let c = new_canvas();
             c.add(plant.vines, ink.call("#c8a27a"));
             c.add(plant.leaves, ink.call("#a8d68a"));
@@ -715,7 +715,7 @@ mod tests {
         let script = r##"
             let path = new_maze(3, 2, #{ seed: 2 }).path().scale_by(vec2(70.0, 70.0));
             let c = new_canvas();
-            c.add(art::snake_along(path, 30.0, #{ seed: 1 }), new_style(new_brush_style("#f2ead8", "Ink Pen", 1.0), new_handwriting_style()));
+            c.add(art::snake_along(path, 30.0, #{ seed: 1 }), new_style(new_brush_style("#f2ead8", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
             if c.bounds().width < 140.0 { throw "the serpent should cross the maze: " + c.bounds(); }
             let p = new_page();
             p.add(c);
@@ -742,7 +742,7 @@ mod tests {
             let tilted = art::eye(vec2(0.0, 0.0), 200.0, #{ gaze_angle: PI(), messiness: 0.0, seed: 1, angle: PI() / 2.0, gaze: 1.0, openness: 0.3 });
             if tilted.lines.bounds().height < 190.0 { throw "turned upright, the eye should be tall: " + tilted.lines.bounds(); }
             let flat = art::eye(vec2(0.0, 0.0), 200.0, #{ gaze_angle: 0.0, messiness: 0.5, seed: 1, flat: true });
-            let ink = new_style(new_brush_style("#123", "Ink Pen", 1.2, #{ min_pressure: 0.2, max_pressure: 0.6 }), new_handwriting_style());
+            let ink = new_style(new_brush_style("#123", "Ink Pen", #{ brush_size: 1.2, min_pressure: 0.2, max_pressure: 0.6 }), new_handwriting_style());
             let p = new_page();
             p.add(new_canvas().add(e, #{ lines: ink, accent: ink, wash: ink, rim: ink }).add(flat.lines, ink));
             journal_entry.add(p);
@@ -793,7 +793,7 @@ mod tests {
             // Without smoothing, only the six symbols used are stars, and
             // base 3 joins them under three more.
             let tight = art::huffman_stars(symbols(27, "SEE THE SEA"), 3, vec2(100, 100), 400, 400, #{ smoothing: 0, round: true, star_size: 10, gap: 0, variation: 0, iterations: 0 });
-            let b = new_canvas().add(tight.stars, new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style())).bounds();
+            let b = new_canvas().add(tight.stars, new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style())).bounds();
             [chart.nodes.len() == 53, chart.points.len() == 53, chart.edges.len() == 52, leaves.len() == 27,
              e.code.len() < z.code.len(), e.weight == 5 && z.weight == 1, chart.nodes[0].parent == () && chart.nodes[0].depth == 0,
              chart.nodes[0].weight == 38 && chart.nodes[0].text == (), chart.edges[0][0] == 0,
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn ribbons_give_each_tree_its_parts() {
         let ok: rhai::Array = engine().engine.eval(r#"
-            let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let trees = [
                 #{ points: [vec2(0, 0), vec2(200, 40), vec2(400, 0)], edges: [[0, 1], [1, 2]], text: "lorem ipsum", style: ink },
                 #{ points: [vec2(0, 60), vec2(200, -40), vec2(400, 60)], edges: [[0, 1], [1, 2]], text: "dolor sit amet", style: ink },

@@ -1,5 +1,10 @@
 name: Sponge
 description: A textured brush useful for laying down big, smooth shapes
+defaults:
+  brush_size: 14.0
+  max_pressure: 0.8
+  min_pressure: 0.3
+  pressure_profile: taper
 nodes:
   add:
     type: add

@@ -1,6 +1,11 @@
 name: Stitch
 description: A line of stitches, dashes along the stroke with even gaps, dots where it's pressed lightly and long dashes where it's pressed hard.
 tags: ["svg:dashed"]
+defaults:
+  brush_size: 3.0
+  max_pressure: 0.65
+  min_pressure: 0.65
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

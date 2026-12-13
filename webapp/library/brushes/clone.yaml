@@ -1,5 +1,10 @@
 name: Clone
 description: Paints with pixels sampled from elsewhere on the canvas rather than with the current color.
+defaults:
+  brush_size: 20.0
+  max_pressure: 0.9
+  min_pressure: 0.6
+  pressure_profile: taper
 nodes:
   pen_input:
     type: pen_input

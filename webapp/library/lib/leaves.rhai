@@ -191,7 +191,7 @@ fn repeated(text, want) {
 // lighter by turns, as the old books are.
 fn wall_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Iron Gall Quill", size * 0.075, #{
+		style: new_style(new_brush_style(ink, "Iron Gall Quill", #{ brush_size: size * 0.075,
 			min_pressure: 0.45, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.2,
 			color_jitter: 0.06, ink_load: 0.5, redip_every: 80,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [size * 0.04, size * 0.06], glyph_scale_jitter: 0.08, baseline_wander: size * 0.1 })),
@@ -204,7 +204,7 @@ fn wall_hand(size, ink) {
 // is, the lines not quite level.
 fn note_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.034, #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.034,
 			min_pressure: 0.3, max_pressure: 0.75, pressure_profile: "taper", pressure_wander: 0.25, color_jitter: 0.05,
 			ink_load: 0.6, redip_every: 120,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: [size * 0.02, size * 0.03], glyph_scale_jitter: 0.04, baseline_wander: size * 0.1 })),
@@ -217,7 +217,7 @@ fn note_hand(size, ink) {
 // every sign the cursive lacks), in a steady pen whose stops don't taper.
 fn figures_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.038, #{ min_pressure: 0.55, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.05 }),
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.038, min_pressure: 0.55, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.05 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.04, glyph_position_jitter: [size * 0.028, size * 0.042], baseline_wander: size * 0.06 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.08 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.3 }),
@@ -227,7 +227,7 @@ fn figures_hand(size, ink) {
 // Headings: loche capitals cut with a blackletter blade.
 fn title_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Fraktur", size * 0.07, #{ min_pressure: 0.6, max_pressure: 0.95, pressure_profile: "taper", color_jitter: 0.04 }),
+		style: new_style(new_brush_style(ink, "Fraktur", #{ brush_size: size * 0.07, min_pressure: 0.6, max_pressure: 0.95, pressure_profile: "taper", color_jitter: 0.04 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.015, glyph_scale_jitter: 0.02, passes: 2, pass_end_jitter: size * 0.01 })),
 		type: new_type_style(glyphset("loche_upper"), size, #{ glyph_tracking: 0.12 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.1, align: "center" }),
@@ -237,7 +237,7 @@ fn title_hand(size, ink) {
 // Letters cut in stone or iron, to be read: loche capitals, heavy, in `ink`.
 fn carved_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.06, #{ min_pressure: 0.6, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.04 }),
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.06, min_pressure: 0.6, max_pressure: 0.85, pressure_profile: "taper", pressure_wander: 0.15, color_jitter: 0.04 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_scale_jitter: 0.04 })),
 		type: new_type_style(glyphset("loche_upper"), size, #{ glyph_tracking: 0.1 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.1, align: "center" }),
@@ -347,10 +347,10 @@ fn scorch(leaf, depth, o) {
 		let browned = [];
 		let rim = [];
 		for j in 0..=_n { browned.push(at.call(j, 1.0) + _inward * 9.0); rim.push(at.call(j, 1.0)); }
-		leaf.over.add(new_polyline(browned), new_style(new_brush_style(o.brown ?? "rgba(92, 52, 18, 0.55)", "Scorch", o.brown_width ?? 9.0, #{
+		leaf.over.add(new_polyline(browned), new_style(new_brush_style(o.brown ?? "rgba(92, 52, 18, 0.55)", "Scorch", #{ brush_size: o.brown_width ?? 9.0,
 			min_pressure: 0.3, max_pressure: 0.7, pressure_profile: "constant", pressure_wander: 0.5,
 		}), new_handwriting_style()));
-		leaf.over.add(new_polyline(rim), new_style(new_brush_style(o.rim ?? "#1e1209", "Cinder", 5.0, #{
+		leaf.over.add(new_polyline(rim), new_style(new_brush_style(o.rim ?? "#1e1209", "Cinder", #{ brush_size: 5.0,
 			min_pressure: 0.4, max_pressure: 0.8, pressure_profile: "constant", pressure_wander: 0.5,
 		}), new_handwriting_style()));
 	}

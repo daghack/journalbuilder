@@ -25,6 +25,7 @@ import "lib/shapes" as shapes;
 import "lib/leaves" as leaves;
 import "lib/engraving" as engraving;
 import "lib/black_halls_first_draft" as halls;
+import "lib/black_halls_common" as common;
 
 // ==== title ====
 
@@ -36,8 +37,8 @@ import "lib/black_halls_first_draft" as halls;
 
 seed(4101);
 
-const TITLE_INK = halls::ink();
-const TITLE_SAND = halls::sand();
+const TITLE_INK = common::ink();
+const TITLE_SAND = common::sand();
 // How deep each arch stands (the near one at 1), and how dark its face.
 const TITLE_ARCHES = [1.0, 1.62, 2.24, 2.86, 3.48, 4.1, 4.72];
 const TITLE_FACES = [0.08, 0.6, 0.76, 0.9, 0.42, 0.95, 1.0];
@@ -84,15 +85,15 @@ fn title_shadow(outline, foot, length, lean) {
 // its mouth. #{ canvas, covers }.
 fn title_arch(z, t) {
 	let c = new_canvas();
-	let ink = halls::ink();
+	let ink = common::ink();
 	let mouth = title_mouth(z, 290.0);
 	let back = title_mouth(z + 0.1, 290.0);
 	let face = title_section(z);
 	face.append(shapes::closed(mouth));
-	c.add(halls::tone(face, t, PI() / 2.0 + 0.05, #{}));
+	c.add(halls::toned(face, t, PI() / 2.0 + 0.05, #{}));
 	let reveal = shapes::closed(mouth);
 	reveal.append(shapes::closed(back));
-	c.add(halls::tone(reveal, min(t + 0.3, 1.0), 0.0, #{}));
+	c.add(halls::toned(reveal, min(t + 0.3, 1.0), 0.0, #{}));
 	let w = 1.0 / z.sqrt();
 	if t < 0.9 {
 		// Ashlar, its courses stopped by the voussoirs round the mouth.
@@ -140,12 +141,12 @@ for k in 0..6 {
 	let z0 = A[k];
 	let z1 = A[k + 1];
 	let q = shapes::closed([title_at(-440.0, 520.0, z0), title_at(440.0, 520.0, z0), title_at(440.0, 520.0, z1), title_at(-440.0, 520.0, z1)]);
-	dim.add(halls::tone(q, min(0.5 + (z0 - 1.0) * 0.32, 1.0), 0.0, #{}));
+	dim.add(halls::toned(q, min(0.5 + (z0 - 1.0) * 0.32, 1.0), 0.0, #{}));
 	// the walls and the vault
 	for side in [-440.0, 440.0] {
-		dim.add(halls::tone(shapes::closed([title_at(side, -400.0, z0), title_at(side, -400.0, z1), title_at(side, 520.0, z1), title_at(side, 520.0, z0)]), min(0.7 + (z0 - 1.0) * 0.3, 1.0), PI() / 2.0, #{}));
+		dim.add(halls::toned(shapes::closed([title_at(side, -400.0, z0), title_at(side, -400.0, z1), title_at(side, 520.0, z1), title_at(side, 520.0, z0)]), min(0.7 + (z0 - 1.0) * 0.3, 1.0), PI() / 2.0, #{}));
 	}
-	dim.add(halls::tone(shapes::closed([title_at(-440.0, -400.0, z0), title_at(440.0, -400.0, z0), title_at(440.0, -400.0, z1), title_at(-440.0, -400.0, z1)]), 1.0, 0.0, #{}));
+	dim.add(halls::toned(shapes::closed([title_at(-440.0, -400.0, z0), title_at(440.0, -400.0, z0), title_at(440.0, -400.0, z1), title_at(-440.0, -400.0, z1)]), 1.0, 0.0, #{}));
 }
 // Where the far stream lands, the floor's lit too.
 let pool = shapes::closed(shapes::ellipse_points(title_floor(-40.0, 1720.0), 70, 16, 24));
@@ -247,10 +248,10 @@ for line in [["THE BLACK HALLS", 104.0, 62.0]] {
 	leaves::clear(leaf, new_rectangle(vec2(600, line[1]), b.max.x - b.min.x + 40, b.max.y - b.min.y + 24), 6);
 }
 leaf.figures.add(words);
-halls::jot(leaf, "Being the halls under the sand, drawn as I went through them, and the way, so that whoever finds this will know it, and not take it.", vec2(96, 1206), 1010, #{ size: 28, turn: -0.003 });
-halls::jot(leaf, "The light is behind me. There are two shadows.", vec2(330, 1300), 560, #{ size: 30, ink: halls::rust(), turn: 0.01 });
+common::jot(leaf, "Being the halls under the sand, drawn as I went through them, and the way, so that whoever finds this will know it, and not take it.", vec2(96, 1206), 1010, #{ size: 28, turn: -0.003 });
+common::jot(leaf, "The light is behind me. There are two shadows.", vec2(330, 1300), 560, #{ size: 30, ink: common::rust(), turn: 0.01 });
 
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{}));
 
 // ==== stair ====
 
@@ -262,10 +263,10 @@ journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
 
 seed(4201);
 
-const STAIR_INK = halls::ink();
-const STAIR_SAND = halls::sand();
+const STAIR_INK = common::ink();
+const STAIR_SAND = common::sand();
 const STAIR_RISE = 0.25;
-fn STAIR_RUST() { halls::rust() }
+fn STAIR_RUST() { common::rust() }
 
 let leaf = halls::leaf("stair", 42, #{});
 let v = halls::view(vec2(430, 330), 64.0);
@@ -375,12 +376,12 @@ for k in [0, 9, 18, 21] {
 	unrolled.add(leaves::centred(`${k + 1}`, EL + vec2(k * 15.0 + 7.5, -k * 4.5 - 18.0), leaves::figures_hand(15.0, STAIR_INK)));
 }
 leaves::place(leaf, unrolled, 8);
-halls::jot(leaf, "Twenty-four up, and back where I began.", vec2(p.x + 70, 1262), 300, #{ size: 27, ink: STAIR_RUST(), turn: -0.01 });
+common::jot(leaf, "Twenty-four up, and back where I began.", vec2(p.x + 70, 1262), 300, #{ size: 27, ink: STAIR_RUST(), turn: -0.01 });
 
-halls::jot(leaf, "The stair in the third hall. Four flights round a well, every step of them up: nine, nine, three and three.", vec2(90, 48), 1010, #{ size: 28, turn: -0.004 });
-halls::jot(leaf, "I have come round to the first step eleven times. There are other tracks on it, a flight behind mine, and they are fresher every time round.", vec2(80, 1400), 1040, #{ size: 27, turn: 0.004 });
+common::jot(leaf, "The stair in the third hall. Four flights round a well, every step of them up: nine, nine, three and three.", vec2(90, 48), 1010, #{ size: 28, turn: -0.004 });
+common::jot(leaf, "I have come round to the first step eleven times. There are other tracks on it, a flight behind mine, and they are fresher every time round.", vec2(80, 1400), 1040, #{ size: 27, turn: 0.004 });
 
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{}));
 
 // ==== corner ====
 
@@ -392,8 +393,8 @@ journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
 
 seed(4301);
 
-const CORNER_INK = halls::ink();
-const CORNER_SAND = halls::sand();
+const CORNER_INK = common::ink();
+const CORNER_SAND = common::sand();
 // The room: n by n by n, the corner at the origin.
 const CORNER_N = 10.0;
 
@@ -418,7 +419,7 @@ let outline = halls::blob(vec2(600, 700), 520, 560, 3, 0.05);
 let LIT = vec2(600, 700);
 plate.add(halls::dark(outline, LIT, #{ clear: 380.0, black: 620.0 }).keep_bare(room.copy().offset(3.0)));
 for g in grounds {
-	plate.add(halls::tone(g[0], g[3], PI() / 2.0, #{}));
+	plate.add(halls::toned(g[0], g[3], PI() / 2.0, #{}));
 	let tiles = new_path();
 	for k in 1..10 {
 		tiles.append(new_line(halls::iso(v, g[1] * k), halls::iso(v, g[1] * k + g[2] * N)));
@@ -473,11 +474,11 @@ let words = write_line("WHERE THE SAND FALLS", vec2(0, 0), leaves::title_hand(40
 let b = words.bounds();
 leaf.figures.add(words.translate_by(vec2(600, 82) - b.center));
 leaves::clear(leaf, new_rectangle(vec2(600, 82), b.max.x - b.min.x + 40, b.max.y - b.min.y + 24), 6);
-halls::jot(leaf, "In the fifth hall every wall is a floor. Down is wherever the sand says.", vec2(110, 1262), 980, #{ size: 28, turn: -0.004 });
-halls::jot(leaf, "I walked up the wall to see. When I turned, the floor I had crossed stood up behind me like a wall, and my water ran out sideways.", vec2(90, 1372), 1020, #{ size: 27, turn: 0.004 });
-halls::jot(leaf, "And its furrow goes up the other.", vec2(640, 1478), 460, #{ size: 30, ink: halls::rust(), turn: -0.012 });
+common::jot(leaf, "In the fifth hall every wall is a floor. Down is wherever the sand says.", vec2(110, 1262), 980, #{ size: 28, turn: -0.004 });
+common::jot(leaf, "I walked up the wall to see. When I turned, the floor I had crossed stood up behind me like a wall, and my water ran out sideways.", vec2(90, 1372), 1020, #{ size: 27, turn: 0.004 });
+common::jot(leaf, "And its furrow goes up the other.", vec2(640, 1478), 460, #{ size: 30, ink: common::rust(), turn: -0.012 });
 
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{}));
 
 // ==== bridge ====
 
@@ -488,8 +489,8 @@ journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
 
 seed(4401);
 
-const BRIDGE_INK = halls::ink();
-const BRIDGE_SAND = halls::sand();
+const BRIDGE_INK = common::ink();
+const BRIDGE_SAND = common::sand();
 const BRIDGE_N = 7.0;
 
 let leaf = halls::leaf("bridge", 44, #{});
@@ -553,11 +554,11 @@ halls::draw_faces(plate, v, y_bar, ["top", "left", "right"], #{ ink: BRIDGE_INK 
 halls::draw_faces(plate, v, low, ["left", "right"], #{ ink: BRIDGE_INK });
 leaves::place(leaf, plate, 10);
 
-halls::jot(leaf, "The bridge over the pit in the sixth hall: three beams, and each one lies on the one before it.", vec2(90, 56), 1010, #{ size: 28, turn: -0.004 });
-halls::jot(leaf, "I crossed it three times and came off it where I got on. The sand runs off it into the pit, and I never heard it land.", vec2(80, 1262), 1040, #{ size: 27, turn: 0.004 });
-halls::jot(leaf, "Something climbs the third beam. Its marks go up, and none come down.", vec2(380, 1376), 700, #{ size: 30, ink: halls::rust(), turn: -0.008 });
+common::jot(leaf, "The bridge over the pit in the sixth hall: three beams, and each one lies on the one before it.", vec2(90, 56), 1010, #{ size: 28, turn: -0.004 });
+common::jot(leaf, "I crossed it three times and came off it where I got on. The sand runs off it into the pit, and I never heard it land.", vec2(80, 1262), 1040, #{ size: 27, turn: 0.004 });
+common::jot(leaf, "Something climbs the third beam. Its marks go up, and none come down.", vec2(380, 1376), 700, #{ size: 30, ink: common::rust(), turn: -0.008 });
 
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{}));
 
 // ==== plan ====
 
@@ -568,11 +569,11 @@ journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
 
 seed(4501);
 
-const PLAN_INK = halls::ink();
-const PLAN_SAND = halls::sand();
+const PLAN_INK = common::ink();
+const PLAN_SAND = common::sand();
 
 fn plan_rect(x0, y0, x1, y1) { shapes::closed([vec2(x0, y0), vec2(x1, y0), vec2(x1, y1), vec2(x0, y1)]) }
-fn plan_label(c, text, at, size) { c.add(leaves::centred(text, at, leaves::figures_hand(size, halls::ink()))) }
+fn plan_label(c, text, at, size) { c.add(leaves::centred(text, at, leaves::figures_hand(size, common::ink()))) }
 // An arrow from a to b, its head `head` long.
 fn plan_arrow(a, b, head) {
 	let d = (b - a).normalized();
@@ -690,7 +691,7 @@ for p in route.points_along(220) { dots.append(new_circle(p.position, 1.6)); }
 map.add(dots, inks::detail(PLAN_INK, 1.4));
 // Where I heard it.
 for at in [vec2(640, 340), vec2(440, 680), vec2(1000, 820), vec2(760, 1172)] {
-	map.add(new_path().append(new_line(at + vec2(-9, -9), at + vec2(9, 9))).append(new_line(at + vec2(-9, 9), at + vec2(9, -9))), inks::contour(halls::rust(), 1.6));
+	map.add(new_path().append(new_line(at + vec2(-9, -9), at + vec2(9, 9))).append(new_line(at + vec2(-9, 9), at + vec2(9, -9))), inks::contour(common::rust(), 1.6));
 }
 leaves::place(leaf, map, 6);
 
@@ -698,10 +699,10 @@ let words = write_line("THE HALLS AS I HAVE WALKED THEM", vec2(0, 0), leaves::ti
 let b = words.bounds();
 leaf.figures.add(words.translate_by(vec2(600, 82) - b.center));
 leaves::clear(leaf, new_rectangle(vec2(600, 82), b.max.x - b.min.x + 40, b.max.y - b.min.y + 24), 6);
-halls::jot(leaf, "Drawn as I walked it, and it cannot be drawn. Every way out of the seventh hall comes into the first.", vec2(90, 1276), 1020, #{ size: 28, turn: -0.003 });
-halls::jot(leaf, "Where I have marked a cross, I heard it. They are closer every time round.", vec2(300, 1394), 760, #{ size: 30, ink: halls::rust(), turn: 0.008 });
+common::jot(leaf, "Drawn as I walked it, and it cannot be drawn. Every way out of the seventh hall comes into the first.", vec2(90, 1276), 1020, #{ size: 28, turn: -0.003 });
+common::jot(leaf, "Where I have marked a cross, I heard it. They are closer every time round.", vec2(300, 1394), 760, #{ size: 30, ink: common::rust(), turn: 0.008 });
 
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{}));
 
 // ==== maw ====
 
@@ -712,8 +713,8 @@ journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
 
 seed(4601);
 
-const MAW_INK = halls::ink();
-const MAW_SAND = halls::sand();
+const MAW_INK = common::ink();
+const MAW_SAND = common::sand();
 
 let leaf = halls::leaf("maw", 46, #{});
 let plate = new_canvas();
@@ -731,7 +732,7 @@ let eye = vec2(548, 468);
 let wall = shapes::closed([vec2(150, 170), vec2(1050, 170), vec2(1050, 1090), vec2(150, 1090)]);
 let face = wall.copy();
 face.subtract(door);
-plate.add(halls::tone(face, 0.16, 0.0, #{}));
+plate.add(halls::toned(face, 0.16, 0.0, #{}));
 let joints = new_path();
 let y = 170.0;
 let row = 0;
@@ -748,7 +749,7 @@ while y < 1090.0 {
 joints.erase_inside(door);
 plate.add(joints, halls::joint_pen(MAW_INK, 1.0));
 // Its stones worn round the door, darker toward it.
-plate.add(halls::tone(door.copy().offset(16.0).subtract(door.copy()), 0.42, 0.9, #{}));
+plate.add(halls::toned(door.copy().offset(16.0).subtract(door.copy()), 0.42, 0.9, #{}));
 plate.add(wall, halls::edge_pen(MAW_INK, 1.4));
 
 // Through it: the dark, the steps going down into it, the light at the eye
@@ -760,7 +761,7 @@ let treads = [[1062.0, 1090.0, 0.0], [1036.0, 1054.0, 26.0], [1014.0, 1028.0, 46
 for (t, k) in treads {
 	let tread = shapes::closed([vec2(420 + t[2], t[0]), vec2(930 - t[2], t[0]), vec2(930 - t[2], t[1]), vec2(420 + t[2], t[1])]);
 	tread.intersect(door);
-	steps.add(halls::tone(tread, 0.25 + 0.12 * k, 0.0, #{}));
+	steps.add(halls::toned(tread, 0.25 + 0.12 * k, 0.0, #{}));
 	steps.add(new_line(vec2(420 + t[2], t[0]), vec2(930 - t[2], t[0])).erase_outside(door), halls::edge_pen(MAW_INK, 1.2 - 0.12 * k));
 	let drift = shapes::closed(shapes::ellipse_points(vec2(560 + 40 * k, (t[0] + t[1]) / 2.0), 60 - 7 * k, (t[1] - t[0]) * 0.35, 18));
 	steps.add(halls::heap(drift, #{ gap: 2.4, grain: 2.6, edge: false }));
@@ -801,11 +802,11 @@ fore.add(prints.hatch(1.5, #{ angle: 0.9 }), inks::fine(MAW_INK, 0.7));
 plate.add(fore, #{ covers: drift });
 leaves::place(leaf, plate, 10);
 
-halls::jot(leaf, "The way on from the sixth hall: a door, and steps going down.", vec2(110, 66), 980, #{ size: 29, turn: -0.004 });
-halls::jot(leaf, "There are tracks going down the steps already. They are mine. I have not gone down them yet.", vec2(90, 1228), 1020, #{ size: 28, turn: 0.004 });
-halls::jot(leaf, "I thought it was a door.", vec2(420, 1352), 420, #{ size: 36, ink: halls::rust(), turn: -0.012 });
+common::jot(leaf, "The way on from the sixth hall: a door, and steps going down.", vec2(110, 66), 980, #{ size: 29, turn: -0.004 });
+common::jot(leaf, "There are tracks going down the steps already. They are mine. I have not gone down them yet.", vec2(90, 1228), 1020, #{ size: 28, turn: 0.004 });
+common::jot(leaf, "I thought it was a door.", vec2(420, 1352), 420, #{ size: 36, ink: common::rust(), turn: -0.012 });
 
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{}));
 
 // ==== last ====
 
@@ -817,8 +818,8 @@ journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{}));
 
 seed(4701);
 
-const LAST_INK = halls::ink();
-const LAST_SAND = halls::sand();
+const LAST_INK = common::ink();
+const LAST_SAND = common::sand();
 
 let leaf = halls::leaf("last", 47, #{ grit: 2.2, stains: 5, tide: 1 });
 let plate = new_canvas();
@@ -858,8 +859,8 @@ plate.add(engraving::velvet(dark, LAST_INK, 2.6).keep_bare(door.copy().offset(1.
 plate.add(door, halls::edge_pen(LAST_INK, 1.4));
 // The steps: treads lit from the door, risers dark.
 for (s, k) in steps {
-	plate.add(halls::tone(s.tread, 0.1 + 0.04 * k, 0.0, #{}));
-	plate.add(halls::tone(s.riser, 0.7, PI() / 2.0, #{}));
+	plate.add(halls::toned(s.tread, 0.1 + 0.04 * k, 0.0, #{}));
+	plate.add(halls::toned(s.riser, 0.7, PI() / 2.0, #{}));
 	plate.add(new_line(vec2(600 - s.w, s.front), vec2(600 + s.w, s.front)), halls::edge_pen(LAST_INK, 1.0 + 0.08 * k));
 }
 // The shadow from beside the door, down the steps toward us: what stands
@@ -895,10 +896,10 @@ for (x, k) in [560.0, 600.0, 646.0] {
 plate.add(frame, halls::edge_pen(LAST_INK, 1.4));
 leaves::place(leaf, plate, 10);
 
-halls::jot(leaf, "Day ten. I went down.", vec2(140, 60), 900, #{ size: 34, turn: -0.02, hand: halls::failing_hand(34.0, LAST_INK) });
-halls::jot(leaf, "It is on the steps above me. I can hear the sand moving under it. The water is gone.", vec2(100, 1052), 1000, #{ size: 32, turn: 0.012, hand: halls::failing_hand(32.0, LAST_INK) });
-halls::jot(leaf, "A flight behind is a flight ahead. It was never following me.", vec2(260, 1196), 700, #{ size: 34, turn: -0.03, hand: halls::failing_hand(34.0, halls::rust()) });
-halls::jot(leaf, "Whoever finds this, do not come down the", vec2(96, 1296), 1040, #{ size: 34, turn: 0.025, hand: halls::failing_hand(34.0, LAST_INK) });
+common::jot(leaf, "Day ten. I went down.", vec2(140, 60), 900, #{ size: 34, turn: -0.02, hand: common::failing_hand(34.0, LAST_INK) });
+common::jot(leaf, "It is on the steps above me. I can hear the sand moving under it. The water is gone.", vec2(100, 1052), 1000, #{ size: 32, turn: 0.012, hand: common::failing_hand(32.0, LAST_INK) });
+common::jot(leaf, "A flight behind is a flight ahead. It was never following me.", vec2(260, 1196), 700, #{ size: 34, turn: -0.03, hand: common::failing_hand(34.0, common::rust()) });
+common::jot(leaf, "Whoever finds this, do not come down the", vec2(96, 1296), 1040, #{ size: 34, turn: 0.025, hand: common::failing_hand(34.0, LAST_INK) });
 
 // The drift over the foot of the page, over the writing.
 let crest = [vec2(-20, 1420), vec2(180, 1392), vec2(400, 1366), vec2(620, 1310), vec2(820, 1290), vec2(1000, 1250), vec2(1220, 1236)];
@@ -907,4 +908,4 @@ let sand = new_canvas();
 sand.add(halls::heap(drift, #{ gap: 4.6, grain: 3.2, light: vec2(0.3, -1), edge: false }));
 sand.add(halls::ripples(drift, #{ gap: 26.0, angle: -0.12, wave: 4.0, seed: 9 }), inks::fine(LAST_SAND, 1.1));
 sand.add(new_polyline(shapes::curve(crest, 8)), inks::detail(LAST_SAND, 1.5));
-journal_entry.add(halls::bind(leaf, content("black_halls_first_draft"), #{ buried: #{ canvas: sand, shape: drift } }));
+journal_entry.add(common::bind(leaf, content("black_halls_first_draft"), #{ buried: #{ canvas: sand, shape: drift } }));

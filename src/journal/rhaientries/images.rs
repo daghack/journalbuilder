@@ -9,7 +9,7 @@
 //! // drawn in it (each subpath of a path) is all one colour: the
 //! // picture's where the stroke is halfway along.
 //! let paint = new_image_paint(sky, #{ at: vec2(100, 100), width: 800 });
-//! let style = new_style(new_brush_style(paint, "Ink Pen", 3), steady);
+//! let style = new_style(new_brush_style(paint, "Ink Pen", #{ brush_size: 3 }), steady);
 //! // Keeping clear of the picture's parts in a colour (or colours), or
 //! // near enough to it (in OKLab; 0.1 unless given): text drawn in it
 //! // wraps round them, as round what it's told to avoid.
@@ -171,7 +171,7 @@ mod tests {
             assert(`${new_image_paint(flag, #{ width: 10, height: 70 })}` == "image paint of 'flag' at (0, 0), 10 by 70", "both");
             // In place of a colour.
             let paint = new_image_paint(flag);
-            let style = new_style(new_brush_style(paint, "Ink Pen", 1.6), new_handwriting_style());
+            let style = new_style(new_brush_style(paint, "Ink Pen", #{ brush_size: 1.6 }), new_handwriting_style());
             assert(type_of(style.color) == "ImagePaint", "read back");
             style.color = "gold";
             style.color = paint;
@@ -187,7 +187,7 @@ mod tests {
             assert(new_avoidance_tree().add(both, #{ margin: 1 }).blocks(vec2(150, 50)), "colours, with a margin");
             // Text in it wraps round them by itself: a box over the whole
             // flag only sets text on its blue right half.
-            let pen = new_style(new_brush_style(red_half, "Ink Pen", 1.0), new_handwriting_style());
+            let pen = new_style(new_brush_style(red_half, "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let words = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
             let box = new_textbox(#{ center: vec2(100, 50), width: 200, height: 100, type: #{ glyph_scale: 8 }, style: pen });
             let placed = box.fill(glyphset("plain").glyphs(words)).placed;
@@ -208,7 +208,7 @@ mod tests {
             (r#"new_image_paint(image("flag"), #{ avoid: 3 })"#, "'avoid' should be a colour or an array of them"),
             (r#"new_image_paint(image("flag"), #{ avoid: ["red", "nope"] })"#, "'avoid': Invalid color 'nope'"),
             (r#"new_image_paint(image("flag"), #{ avoid: "red", avoid_tolerance: -1 })"#, "'avoid_tolerance' must be a number of at least 0"),
-            (r#"new_brush_style(3, "Ink Pen", 1.6)"#, "expected a colour string, a gradient or image paint"),
+            (r#"new_brush_style(3, "Ink Pen", #{ brush_size: 1.6 })"#, "expected a colour string, a gradient or image paint"),
         ] {
             let err = engine().build_entry_str(script).expect_err(script);
             assert!(err.contains(want), "{}\n  wanted: {}\n  got: {}", script, want, err);

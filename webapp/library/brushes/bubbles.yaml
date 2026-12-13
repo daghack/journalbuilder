@@ -1,6 +1,11 @@
 name: Bubbles
 description: Rings of every size rising along the stroke with gaps between, bigger the harder it's pressed, for breath and boiling and the foam of things.
 tags: ["svg:dotted"]
+defaults:
+  brush_size: 12.0
+  max_pressure: 1.0
+  min_pressure: 0.5
+  pressure_profile: ramp
 nodes:
   brush_settings:
     type: brush_settings

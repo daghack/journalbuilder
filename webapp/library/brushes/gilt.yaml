@@ -1,5 +1,7 @@
 name: Gilt
 description: Gold leaf laid on and burnished unevenly, bright where it caught the burnisher, dull where it didn't, with a glint here and there, for illuminated capitals and seals.
+defaults:
+  brush_size: 4.0
 nodes:
   brush_settings:
     type: brush_settings

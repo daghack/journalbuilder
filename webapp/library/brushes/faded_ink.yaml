@@ -1,5 +1,10 @@
 name: Faded Ink
 description: Old ink gone brown and patchy with age, each stroke faded its own amount and the page fading in broad, soft blotches, as on a scroll left in the sun.
+defaults:
+  brush_size: 8.0
+  max_pressure: 0.9
+  min_pressure: 0.2
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

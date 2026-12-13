@@ -1,6 +1,8 @@
 name: Hatcher
 description: Hatching laid along the stroke, a fine line at a fixed slant every little way, reaching further across the harder it's pressed.
 tags: ["svg:hatched"]
+defaults:
+  brush_size: 10.0
 nodes:
   brush_settings:
     type: brush_settings

@@ -1,5 +1,7 @@
 name: Mezzotint
 description: A black with no bottom to it. Along the stroke's middle it is solid and velvet; toward the edge it breaks into grain, coarser and sparser the further out, as a mezzotint's darks do and soot rubbed into paper, for shadows that have weight.
+defaults:
+  brush_size: 26.0
 nodes:
   brush_settings:
     type: brush_settings

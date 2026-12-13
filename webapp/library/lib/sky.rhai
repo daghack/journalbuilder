@@ -16,7 +16,7 @@ import "lib/engraving" as engraving;
 
 // `brush` in `colour`, `w` wide, pressed evenly from lo to hi.
 fn pen(colour, brush, w, lo, hi) {
-	new_style(new_brush_style(colour, brush, w, #{ min_pressure: lo, max_pressure: hi, pressure_profile: "constant" }), new_handwriting_style())
+	new_style(new_brush_style(colour, brush, #{ brush_size: w, min_pressure: lo, max_pressure: hi, pressure_profile: "constant" }), new_handwriting_style())
 }
 
 // ---- the dark ----

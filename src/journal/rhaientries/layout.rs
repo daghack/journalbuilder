@@ -1225,8 +1225,8 @@ mod tests {
     }
 
     const SETUP: &str = r#"
-        let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
-        let red = new_style(new_brush_style("darkred", "Ink Pen", 1.0), new_handwriting_style());
+        let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
+        let red = new_style(new_brush_style("darkred", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
         let font = glyphset("loche_upper");
         let words = "the quick brown fox jumps over the lazy dog ";
         let roles = #{

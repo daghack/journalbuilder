@@ -38,7 +38,7 @@ let spacing = box_size + size;
 
 // Nib sizes are in canvas units, like everything else; 2.43 keeps the look
 // of the legacy render (which fit this page to 1080 px with a 1.75 nib).
-let brush = new_brush_style("black", "Calligraphy", 2.43, #{ min_pressure: 0.3, max_pressure: 0.5 });
+let brush = new_brush_style("black", "Calligraphy", #{ brush_size: 2.43, min_pressure: 0.3, max_pressure: 0.5 });
 let steady = new_handwriting_style();
 let fateful_style = new_style(brush, steady);
 brush.color = "hsl(160, 50%, 40%, 0.8)";

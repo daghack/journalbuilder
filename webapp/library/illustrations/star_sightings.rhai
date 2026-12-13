@@ -66,7 +66,7 @@ fn fallbacks(o) {
 		corners_set: stars, corners: [],
 		months_set: symbol_set("priests"),
 		month_marks_set: symbol_set("small_marks", #{ ink: o.ink }), month_marks: [],
-		glyph_style: #{ style: new_style(new_brush_style(o.ink, "Ink Pen", o.size * 0.002, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style()) },
+		glyph_style: #{ style: new_style(new_brush_style(o.ink, "Ink Pen", #{ brush_size: o.size * 0.002, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style()) },
 	}
 }
 

@@ -43,7 +43,7 @@ fn fallbacks(o) {
 	let ink = "#2b1d12";
 	let red = "#9b2318";
 	let hand = new_handwriting_style();
-	let pen = |color, width| new_style(new_brush_style(color, "Ink Pen", width), hand);
+	let pen = |color, width| new_style(new_brush_style(color, "Ink Pen", #{ brush_size: width }), hand);
 	let names = glyphset("plain");
 	#{
 		heading_style: #{ style: pen.call(red, 1.6), type: new_type_style(glyphset("loche_upper"), o.heading_size) },

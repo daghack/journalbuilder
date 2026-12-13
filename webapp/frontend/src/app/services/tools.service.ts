@@ -120,6 +120,11 @@ export class ToolsService {
     return JSON.parse(await this.call<string>('convertStyle', name, source));
   }
 
+  /** A script written for an older API, brought up to date, and whether anything changed. */
+  async convertScript(source: string): Promise<{ source: string; changed: boolean }> {
+    return JSON.parse(await this.call<string>('convertScript', source));
+  }
+
   /** What a style can be made of: every Darkly brush's name and every glyphset's, sorted. */
   async styleChoices(): Promise<{ brushes: string[]; glyphsets: string[] }> {
     return JSON.parse(await this.call<string>('styleChoices'));

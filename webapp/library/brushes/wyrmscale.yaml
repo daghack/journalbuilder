@@ -1,5 +1,10 @@
 name: Wyrmscale
 description: "A serpent's belly in a single stroke: broad scales laid one over the next down its length, each a curved lip facing the way the stroke goes, shadowed just under its edge, as close as the hand draws them, for wyrms, eels and the coils of what sleeps under the hill."
+defaults:
+  brush_size: 28.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

@@ -63,6 +63,9 @@ let placings = 0;
         <path class="ink inherited-ink" [attr.d]="d" />
         <path class="inherited" [attr.d]="d" />
       }
+      @for (part of otherPartsData(); track part.name) {
+        <path class="part" [attr.d]="part.d" [style.stroke]="part.tint"><title>{{ part.name }}</title></path>
+      }
       @if (shownData(); as d) {
         <path class="ink" [attr.d]="d" />
         <path class="centre" [attr.d]="d" />
@@ -125,6 +128,7 @@ let placings = 0;
     .ink { fill: none; stroke: #2b1d12; stroke-opacity: 0.18; stroke-width: 0.09; stroke-linecap: round; stroke-linejoin: round; }
     .centre { fill: none; stroke: #2b1d12; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
     .inherited-ink { stroke: #2a5d8a; stroke-opacity: 0.16; }
+    .part { fill: none; stroke-width: 1.5px; stroke-opacity: 0.55; vector-effect: non-scaling-stroke; pointer-events: none; }
     .inherited { fill: none; stroke: #2a5d8a; stroke-width: 1.5px; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
     .gizmo .frame { fill: rgb(42 93 138 / 0.04); stroke: #2a5d8a; stroke-width: 1px; vector-effect: non-scaling-stroke; cursor: move; }
     .gizmo .stem { stroke: #2a5d8a; stroke-width: 1px; vector-effect: non-scaling-stroke; }
@@ -192,6 +196,13 @@ export class GlyphCanvasComponent implements OnDestroy {
     { text: '-1', x: 0, y: -1, dx: 0, dy: -1, anchor: 'middle', baseline: 'auto' },
     { text: '1', x: 0, y: 1, dx: 0, dy: 1, anchor: 'middle', baseline: 'hanging' },
   ];
+
+  /** The variant's other parts, each in a tint of its own: drawn, not edited. */
+  protected readonly otherPartsData = computed(() => {
+    const tints = ['#9b2318', '#2a7a4b', '#6a3d9a', '#b8860b', '#1f6f8b', '#a0522d'];
+    const names = this.editor.partNames();
+    return this.editor.otherParts().map(({ name, path }) => ({ name, d: formatPath(path), tint: tints[names.indexOf(name) % tints.length] }));
+  });
 
   /** A linked glyph's parent, as placed: drawn, not edited. */
   protected readonly inheritedData = computed(() => {

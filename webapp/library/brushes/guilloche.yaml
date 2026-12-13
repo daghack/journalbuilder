@@ -1,5 +1,10 @@
 name: Guilloche
 description: An engraver's rosette stamped close along the stroke and drawn only in outline, so its lobes cross and weave into the turned ribbon of a banknote, a deed or a guild charter's border, twisting wherever the stroke bends.
+defaults:
+  brush_size: 10.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

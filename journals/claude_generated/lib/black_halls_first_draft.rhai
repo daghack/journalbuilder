@@ -1,11 +1,11 @@
-// The Black Halls: the inks a traveller's notebook of the halls is drawn
-// in, and the drawing tools its plates share. Blocks of stone in an
-// isometric view, where a step up and a step away can look the same, so
-// stairs close on themselves and a beam meets itself; faces engraved by
-// how they take the light, coursed in ashlar, opened by arches; and the
-// sand that pours into the halls through holes in the vaults, in streams,
-// cones, drifts and ripples, that keeps whatever way down the floor under
-// it has.
+// The Black Halls, first draft: the drawing tools its plates share. Blocks
+// of stone in an isometric view, as iso:: blocks a quarter of a unit
+// across, where a step up and a step away can look the same, so stairs
+// close on themselves and a beam lies on itself; and the sand that pours
+// into the halls through holes in the vaults, in streams, cones, drifts
+// and ripples, that keeps whatever way down the floor under it has. The
+// inks and the notebook it shares with the later drafts are in
+// lib/black_halls_common.
 // import "lib/black_halls_first_draft" as halls;
 //
 //   let v = halls::view(vec2(600, 500), 40.0);
@@ -17,15 +17,8 @@ import "lib/chance" as chance;
 import "lib/shapes" as shapes;
 import "lib/engraving" as engraving;
 import "lib/leaves" as leaves;
-
-// ---- inks ----
-
-// Lamp-black: the stone, the dark.
-fn ink() { "#17120d" }
-// The sand: ochre, a little dull.
-fn sand() { "#8c6531" }
-// Ink gone brown-grey: pencil, the paler lines.
-fn dust() { "#5a4a3a" }
+import "lib/halls" as build;
+import "lib/black_halls_common" as common;
 
 // ---- the notebook ----
 
@@ -33,64 +26,11 @@ fn dust() { "#5a4a3a" }
 // burnt, the grit of the halls in its gutter. o as leaves::leaf takes it.
 fn leaf(name, seed, o) {
 	let l = leaves::leaf(name, seed, #{
-		ink: ink(), tea: [112, 84, 46], stain_size: [130, 90], stain_strength: [0.1, 0.07],
+		ink: common::ink(), tea: [112, 84, 46], stain_size: [130, 90], stain_strength: [0.1, 0.07],
 		fox: [122, 90, 46], foxing: 130, foxing_margin: 40, burn: 0.0,
 	} + o);
-	l.over.add(grit(l.size, seed, o.grit ?? 1.0));
+	l.over.add(common::grit(l.size, seed, o.grit ?? 1.0));
 	l
-}
-
-// Sand caught in the book: grains drifted along its foot and the gutter,
-// a few strays over the rest, `amount` times as many (1 is a little).
-fn grit(size, seed, amount) {
-	let c = new_canvas();
-	let dots = new_path();
-	let n = (420.0 * amount).to_int();
-	for k in 0..n {
-		let f = chance::of(seed, k, 91);
-		let y = size.y - 6.0 - (size.y * 0.22) * (f ** 3.0);
-		let x = 10.0 + (size.x - 20.0) * chance::of(seed, k, 92);
-		if k % 5 == 0 { y = 20.0 + (size.y - 40.0) * chance::of(seed, k, 93); }
-		dots.append(new_circle(vec2(x, y), 0.6 + 1.2 * (chance::of(seed, k, 94) ** 2.0)));
-	}
-	c.add(dots, sand_pen("Ink Pen", 1.1, 0.6, 0.95, "constant", #{ ink: "rgba(140, 101, 49, 0.8)" }));
-	c
-}
-
-// The leaf as a page, walled with the account (leaves::bind; o as it
-// takes it, the wall's glyphs 17 across by default). o.buried, #{ canvas,
-// shape }: what lies over the writing, the wall and the notes cut back out
-// of its shape: a drift of sand across the page.
-fn bind(leaf, account, o) {
-	let oo = #{ size: 17.0, density: 0.5 } + o;
-	if o.buried == () { return leaves::bind(leaf, account, oo); }
-	let page = new_canvas();
-	page.add(leaf.under);
-	page.add(leaves::wall(account, new_rectangle(leaf.size / 2.0, leaf.size.x - 100, leaf.size.y - 100), leaf.avoid, leaves::wall_hand(oo.size, leaf.ink), oo));
-	page.add(leaf.figures);
-	page.add(o.buried.canvas, #{ covers: o.buried.shape });
-	page.add(leaf.over);
-	new_page(#{ name: leaf.name, size: leaf.size }).add(page)
-}
-
-// A note in the cursive, on the leaf (leaves::jot, o as it takes it;
-// 30 across unless o.size says).
-fn jot(leaf, text, at, width, o) { leaves::jot(leaf, text, at, width, #{ size: 30.0 } + o) }
-
-// Rust: the ink of the one note a page that matters.
-fn rust() { "#7c2c17" }
-
-// The notes' cursive (leaves::note_hand) as it's written at the end, by a
-// hand that's failing: bigger, shaking, the lines running off level.
-fn failing_hand(size, ink) {
-	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.036, #{
-			min_pressure: 0.25, max_pressure: 0.7, pressure_profile: "taper", pressure_wander: 0.3, color_jitter: 0.06,
-			ink_load: 0.5, redip_every: 90,
-		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.09, glyph_position_jitter: [size * 0.05, size * 0.07], glyph_scale_jitter: 0.1, baseline_wander: size * 0.3, stroke_warp: size * 0.04, stroke_warp_length: 30.0 })),
-		type: new_type_style(glyphset("ayan"), size, #{ glyph_tracking: 0.04 }),
-		paragraph: new_paragraph_style(#{ line_height: 1.4, line_start_jitter: size * 0.5, line_gap_jitter: size * 0.15 }),
-	}
 }
 
 // ---- the isometric view ----
@@ -102,9 +42,6 @@ fn view(at, s) { #{ at: at, s: s } }
 
 // Where the point p (a vec3) is drawn.
 fn iso(v, p) { v.at + vec2((p.x - p.y) * 0.8660254, (p.x + p.y) * 0.5 - p.z) * v.s }
-
-// How near p is to whoever looks: what's nearer is drawn over.
-fn depth(p) { p.x + p.y + p.z }
 
 // A closed shape through the vec3s `pts`, drawn.
 fn poly(v, pts) {
@@ -118,17 +55,38 @@ fn quad(v, a, u, w) { poly(v, [a, a + u, a + u + w, a + w]) }
 
 // ---- blocks ----
 
+// The blocks are iso:: blocks, of a quarter of a unit's cells, so a step
+// can rise a quarter: the world's view, and a point in its cells.
+fn cells() { 4.0 }
+fn world_view(v) { iso::view(v.at, v.s / cells()) }
+fn in_cells(p) { p * cells() }
+
 // A block of stone from its least corner `m` (vec3), `d` (vec3) across,
-// along and up: a map the drawing calls take. o: tone (1, how dark its
-// faces are hatched), courses (0, how high its courses of stone are, 0
-// for none), top (true, whether its top is drawn), sand (0, how much sand
-// lies on its top, 0 to 1).
+// along and up, in units: a map the drawing calls take, as many quarters
+// as it rounds to. o: what lies on its top (after, a canvas, hidden where
+// stone stands in front of it), its faces going black down into a well
+// (gloom, #{ face: "left" or "right", from: a height, fade: 0.5 }), and
+// anything else it's to carry.
 fn block(m, d) { #{ m: m, d: d } }
 fn block(m, d, o) { #{ m: m, d: d } + o }
 
+// The block as an iso:: block. o: course (1, how high a course of stone
+// is, 0 for none), stone (1.5, how long a stone), and its faces shown
+// (names: "top", "left", "right").
+fn stone(b, o) {
+	let k = cells();
+	let r = |x| (x * k).round().to_int();
+	let names = o.names ?? ["top", "left", "right"];
+	let course = o.course ?? 1.0;
+	iso::block(r.call(b.m.x), r.call(b.m.y), r.call(b.m.z), r.call(b.d.x), r.call(b.d.y), r.call(b.d.z), #{
+		joints: course > 0.0, course: max(r.call(course), 1), stretch: r.call(o.stone ?? 1.5), paving: 0,
+		top: "top" in names, xface: "right" in names, yface: "left" in names,
+	})
+}
+
 // The three faces of a block that show: top (+z), right (+x) and left
-// (+y), drawn, each with what spans it, #{ shape, a, u, w }.
-fn faces(v, b) {
+// (+y), each with what spans it, #{ a, u, w }.
+fn faces(b) {
 	let m = b.m;
 	let d = b.d;
 	#{
@@ -145,286 +103,110 @@ fn silhouette(v, b) {
 	poly(v, [m + vec3(0, 0, d.z), m + vec3(d.x, 0, d.z), m + vec3(d.x, 0, 0), m + vec3(d.x, d.y, 0), m + vec3(0, d.y, 0), m + vec3(0, d.y, d.z)])
 }
 
-// A face's shape, drawn.
-fn face_shape(v, f) { quad(v, f.a, f.u, f.w) }
-
-// The point (s, t) of the way across a face, drawn.
-fn on_face(v, f, s, t) { iso(v, f.a + f.u * s + f.w * t) }
-
-// Lines across a face, `n` of them, evenly, each along u (or w, with
-// along_w), as a path.
-fn face_lines(v, f, n, along_w) {
-	let p = new_path();
-	for k in 1..n {
-		let t = k * 1.0 / n;
-		if along_w {
-			p.append(new_line(on_face(v, f, t, 0.0), on_face(v, f, t, 1.0)));
-		} else {
-			p.append(new_line(on_face(v, f, 0.0, t), on_face(v, f, 1.0, t)));
-		}
-	}
-	p
-}
-
-// The pens a block is drawn in, by how heavy: its edges, its joints, its
-// hatching.
+// The pens: edges, joints and hatching.
 fn edge_pen(ink, w) { inks::contour(ink, w) }
 fn joint_pen(ink, w) { inks::detail(ink, w) }
 fn hatch_pen(ink, w) {
-	new_style(new_brush_style(ink, "Ink Pen", w, #{ min_pressure: 0.55, max_pressure: 0.75, pressure_profile: "constant", pressure_wander: 0.15, color_jitter: 0.03 }),
+	new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: w, min_pressure: 0.55, max_pressure: 0.75, pressure_profile: "constant", pressure_wander: 0.15, color_jitter: 0.03 }),
 		new_handwriting_style(#{ stroke_warp: w * 0.25, stroke_warp_length: 60.0 }))
 }
 
-// Hatching across the closed `shape`, lines `gap` apart at `angle`, on a
-// grid the same for every shape (each line at a whole number of gaps from
-// the page's corner), so shapes side by side are hatched as one.
-fn ruled(shape, gap, angle) {
-	let b = shape.bounds();
-	let along = vec2(angle.cos(), angle.sin());
-	let across = vec2(-along.y, along.x);
-	let lo = 1e9;
-	let hi = -1e9;
-	let tlo = 1e9;
-	let thi = -1e9;
-	for p in [b.min, b.max, vec2(b.min.x, b.max.y), vec2(b.max.x, b.min.y)] {
-		let d = p.dot(across);
-		let t = p.dot(along);
-		lo = min(lo, d);
-		hi = max(hi, d);
-		tlo = min(tlo, t);
-		thi = max(thi, t);
-	}
-	let lines = new_path();
-	let k = (lo / gap).floor().to_int();
-	while k * gap <= hi {
-		let d = k * gap;
-		lines.append(new_line(across * d + along * (tlo - 2.0), across * d + along * (thi + 2.0)));
-		k += 1;
-	}
-	lines.erase_outside(shape)
+// The closed `shape` laid in a tone `t`, 0 bare to 1 black, its lines at
+// `angle`, as an engraver lays it. As a canvas. o: ink (common::ink()),
+// weight (1), gap (2.1, how close its closest lines are).
+fn toned(shape, t, angle, o) {
+	shape.tone(t, hatch_pen(o.ink ?? common::ink(), 0.75 * (o.weight ?? 1.0)), #{ angle: angle, gap: o.gap ?? 2.1 })
 }
 
-// The closed `shape` (holes wound the other way) laid in a tone `t`, 0
-// bare to 1 black: hatched at `angle`, crossed from 0.6, velvet from 0.92.
-// As a canvas. o: ink (ink()), weight (1), gap (2.1, how far apart the
-// lines are at a tone of 1).
-fn tone(shape, t, angle, o) {
-	let c = new_canvas();
-	let ink = o.ink ?? ink();
-	let wt = o.weight ?? 1.0;
-	if t >= 0.92 { c.add(engraving::velvet(shape, ink, 2.6)); return c; }
-	if t > 0.04 {
-		let g = o.gap ?? 2.1;
-		c.add(ruled(shape, g / t, angle), hatch_pen(ink, 0.75 * wt));
-		if t > 0.6 { c.add(ruled(shape, g * 1.6 / t, angle + 1.05), hatch_pen(ink, 0.7 * wt)); }
-	}
-	c
+// How the blocks are engraved: lit all over, the tops bare, the left
+// faces a little dark and the right darker. o: ink (common::ink()), gap
+// (4.2, the hatching's closest lines, in the page's units).
+fn engraving_of(o) {
+	#{ ambient: 1.0, lit: [0.0, 0.48, 0.22], ink: o.ink ?? common::ink(), gap: o.gap ?? 4.2 }
 }
 
-// The blocks drawn, nearest last, each lying over what's behind it, as a
-// canvas. o: ink (ink()), weight (1, how heavy the lines are), light
-// ([0, 0.22, 0.48]: how dark the top, left and right faces are, 0 bare to 1
-// black), gap (4.2, the hatching's gap at a tone of 0.5), course (1, how
-// high a course of stone is, 0 for none), stone (1.5, how long a stone),
-// order (by depth; or "given", as the array has them).
+// The blocks as one iso:: world, engraved, each face hidden where another
+// stands in front of it, and what lies on each block's top (its after)
+// hidden the same way; a block's faces going down into a well (gloom)
+// black below its from. As a canvas. o: ink, gap, course, stone.
 fn draw_blocks(v, blocks, o) {
-	let c = new_canvas();
-	let order = blocks;
-	if (o.order ?? "depth") == "depth" {
-		order.sort(|a, b| {
-			let da = depth(a.m + a.d * 0.5);
-			let db = depth(b.m + b.d * 0.5);
-			if da < db { -1 } else if da > db { 1 } else { 0 }
-		});
+	let wv = world_view(v);
+	let zb = new_iso_world();
+	for b in blocks { zb.add(stone(b, o)); }
+	let c = zb.engrave(wv, engraving_of(o)).canvas;
+	let ink = o.ink ?? common::ink();
+	for b in blocks {
+		if b.gloom != () { c.add(gloom(zb, wv, b, ink)); }
 	}
-	for b in order {
-		draw_block(c, v, b, o);
+	for b in blocks {
+		if b.after == () { continue; }
+		// what of its top shows: a grid of points over it
+		let top = in_cells(b.m + vec3(0, 0, b.d.z));
+		let span = in_cells(b.d);
+		let pts = [];
+		for i in 0..span.x.to_int() {
+			for j in 0..span.y.to_int() { pts.push(top + vec3(i + 0.5, j + 0.5, 0)); }
+		}
+		c.add(b.after.keep_bare(zb.hiding(wv, pts, #{ eps: 0.3 })));
 	}
 	c
 }
 
-// One block onto canvas c, over what's there. A block's own keys stand in
-// for o's: tone (1, a factor on how dark its faces are), light, ink;
-// joints, #{ e5, e6, e7 }: how high (z) its right, left and front upright
-// edges run on into a neighbour's face, so are drawn as joints, not edges;
-// after, a canvas drawn over it as part of it (what lies on its top);
-// gloom, #{ face, from, fade }: its "left" or "right" face black below
-// the height from, darkening over fade (0.5) above it.
-fn draw_block(under, v, b, o) {
+// A block's face going down into the dark (b.gloom: face, "left" or
+// "right"; from, a height; fade, 0.5): black below from, darkening over
+// fade above it, where the face shows. As a canvas.
+fn gloom(zb, wv, b, ink) {
 	let c = new_canvas();
-	let ink = b.ink ?? (o.ink ?? ink());
-	let wt = o.weight ?? 1.0;
-	let light = b.light ?? (o.light ?? [0.0, 0.22, 0.48]);
-	let gap = o.gap ?? 4.2;
-	let tone = b.tone ?? 1.0;
-	let f = faces(v, b);
-	let m = b.m;
-	let d = b.d;
-	for (name, k) in ["top", "left", "right"] {
-		let shade = min(light[k] * tone, 1.0);
-		let face = f[name];
-		let shape = face_shape(v, face);
-		if shade > 0.04 {
-			let spacing = gap * 0.5 / shade;
-			let angle = if name == "top" { 0.5236 } else { PI() / 2.0 };
-			c.add(ruled(shape, spacing, angle), hatch_pen(ink, 0.75 * wt));
-			if shade > 0.75 {
-				let across = if name == "right" { 2.618 } else { 0.5236 };
-				c.add(ruled(shape, spacing * 1.5, across), hatch_pen(ink, 0.7 * wt));
-			}
-		}
-		if name != "top" { c.add(masonry(v, face, o), joint_pen(ink, 0.75 * wt)); }
+	let g = b.gloom;
+	let m = in_cells(b.m);
+	let e = in_cells(b.m + b.d);
+	let from = g.from * cells();
+	let fade = (g.fade ?? 0.5) * cells();
+	let f = if g.face == "left" { 2 } else { 1 };
+	let plane = if f == 2 { #{ f: 2, p: e.y } } else { #{ f: 1, p: e.x } };
+	let a = if f == 2 { m.x } else { m.y };
+	let z = if f == 2 { e.x } else { e.y };
+	let black = zb.showing(wv, plane, a, m.z, z, min(from, e.z));
+	if !black.is_empty { c.add(build::face_tone(black, 1.0, f, #{ ink: ink })); }
+	if from < e.z {
+		let band = zb.showing(wv, plane, a, from, z, min(from + fade, e.z));
+		if !band.is_empty { c.add(build::face_tone(band, 0.8, f, #{ ink: ink })); }
 	}
-	// A face going down into the dark: black below gloom.from (a z), the
-	// dark gathering over gloom.fade above it.
-	if b.gloom != () {
-		let face = f[b.gloom.face];
-		let z0 = face.a.z;
-		let from = b.gloom.from;
-		let fade = b.gloom.fade ?? 0.5;
-		if from > z0 {
-			let t = (from - z0) / face.w.z;
-			let black = poly(v, [face.a, face.a + face.u, face.a + face.u + face.w * t, face.a + face.w * t]);
-			c.add(engraving::velvet(black, ink, 2.6));
-			let t1 = min((from + fade - z0) / face.w.z, 1.0);
-			let band = poly(v, [face.a + face.w * t, face.a + face.u + face.w * t, face.a + face.u + face.w * t1, face.a + face.w * t1]);
-			c.add(ruled(band, 2.2, PI() / 2.0 + 0.04), hatch_pen(ink, 0.9 * wt));
-		}
-	}
-	// Edges: the tread all round, and the uprights, but where an upright
-	// runs on into a neighbour's face, only above where the neighbour stops.
-	let top = m.z + d.z;
-	c.add(quad(v, f.top.a, f.top.u, f.top.w), edge_pen(ink, 1.4 * wt));
-	let j = b.joints ?? #{};
-	upright(c, v, vec3(m.x + d.x, m.y, m.z), j.e5 ?? m.z, top, edge_pen(ink, 1.3 * wt));
-	upright(c, v, vec3(m.x, m.y + d.y, m.z), j.e6 ?? m.z, top, edge_pen(ink, 1.3 * wt));
-	upright(c, v, vec3(m.x + d.x, m.y + d.y, m.z), j.e7 ?? m.z, top, edge_pen(ink, 1.3 * wt));
-	if b.foot ?? true {
-		c.add(new_polyline([iso(v, m + vec3(d.x, 0, 0)), iso(v, m + vec3(d.x, d.y, 0)), iso(v, m + vec3(0, d.y, 0))]), edge_pen(ink, 1.3 * wt));
-	}
-	if b.after != () { c.add(b.after); }
-	under.add(c, #{ covers: silhouette(v, b), reach: o.reach ?? 0.0 });
+	c
 }
 
 // One block onto canvas `under` with only the faces named in `names`
-// ("top", "left", "right") drawn, each outlined, and only they lying over
-// what's there: where the bars of a figure that can't be built meet, each
-// lying on the next. A block's keys as draw_block takes them (but joints
-// and foot), o as draw_blocks takes it.
+// ("top", "left", "right") engraved, and only they lying over what's
+// there: where the bars of a figure that can't be built meet, each lying
+// on the next. Its after drawn over it, as part of it. o as draw_blocks
+// takes it.
 fn draw_faces(under, v, b, names, o) {
-	let c = new_canvas();
-	let ink = b.ink ?? (o.ink ?? ink());
-	let light = b.light ?? (o.light ?? [0.0, 0.22, 0.48]);
-	let f = faces(v, b);
-	let cover = new_path();
-	for name in names {
-		let k = if name == "top" { 0 } else if name == "left" { 1 } else { 2 };
-		let shape = face_shape(v, f[name]);
-		c.add(tone(shape, light[k] * (b.tone ?? 1.0), if name == "top" { 0.5236 } else { PI() / 2.0 }, o));
-		if name != "top" { c.add(masonry(v, f[name], o), joint_pen(ink, 0.75 * (o.weight ?? 1.0))); }
-		cover.append(shape);
-	}
-	for name in names { c.add(face_shape(v, f[name]), edge_pen(ink, 1.4 * (o.weight ?? 1.0))); }
+	let c = new_iso_world().add(stone(b, o + #{ names: names })).engrave(world_view(v), engraving_of(o)).canvas;
 	if b.after != () { c.add(b.after); }
+	let f = faces(b);
+	let cover = new_path();
+	for name in names { cover.append(quad(v, f[name].a, f[name].u, f[name].w)); }
 	under.add(c, #{ covers: cover });
-}
-
-// An upright edge at `foot` (a vec3) up to `top`, drawn from `from` up.
-fn upright(c, v, foot, from, top, pen) {
-	if from < top - 0.01 { c.add(new_line(iso(v, vec3(foot.x, foot.y, max(from, foot.z))), iso(v, vec3(foot.x, foot.y, top))), pen); }
-}
-
-// The joints of coursed stone across an upright face, as a path: a bed
-// joint every course (o.course, 1) up, at heights the same on every face,
-// so courses run on from block to block, and a joint up between stones
-// every o.stone (1.5) along, each course's halfway along from the last's.
-fn masonry(v, f, o) {
-	let ch = o.course ?? 1.0;
-	let sl = o.stone ?? 1.5;
-	let p = new_path();
-	if ch <= 0.0 { return p; }
-	let z0 = f.a.z;
-	let z1 = f.a.z + f.w.z;
-	// Along: the face's u runs along x or along y.
-	let ax = if f.u.x.abs() > 0.0 { "x" } else { "y" };
-	let s0 = if ax == "x" { f.a.x } else { f.a.y };
-	let len = if ax == "x" { f.u.x } else { f.u.y };
-	let s1 = s0 + len;
-	let lo = min(s0, s1);
-	let hi = max(s0, s1);
-	let _f = f;
-	let _v = v;
-	let _z0 = z0;
-	let _ax = ax;
-	let at = |s, z| {
-		let q = _f.a + vec3(0, 0, z - _z0);
-		if _ax == "x" { q.x = s; } else { q.y = s; }
-		iso(_v, q)
-	};
-	let k = (z0 / ch).floor().to_int();
-	while k * ch < z1 {
-		let za = max(k * ch, z0);
-		let zb = min((k + 1) * ch, z1);
-		if k * ch > z0 + 0.02 { p.append(new_line(at.call(lo, k * ch), at.call(hi, k * ch))); }
-		let off = if k % 2 == 0 { 0.0 } else { sl / 2.0 };
-		let j = ((lo - off) / sl).ceiling().to_int();
-		while j * sl + off < hi - 0.02 {
-			let s = j * sl + off;
-			if s > lo + 0.02 && zb - za > 0.05 { p.append(new_line(at.call(s, za), at.call(s, zb))); }
-			j += 1;
-		}
-		k += 1;
-	}
-	p
 }
 
 // ---- stairs that close on themselves ----
 
-// A ring of steps round a well, each a block `h` higher than the last, the
-// way round set by `flights`, [[dx, dy, n], ...] (n steps each way): to
-// close, the steps out (+x, +y) must outnumber the steps back by the rise
-// all round, n * h, each way. Each step is a block `deep` tall from its
-// tread down, from `start` (a vec3, the first step's least corner at its
-// tread). Gives the blocks, with their joints set, each with step (its
-// place round) and way (the flight's [dx, dy]).
+// A ring of stairs from `start` (a vec3), each flight [dx, dy, steps]
+// along x or y, each step `h` higher than the last and `deep` deep: the
+// blocks, each knowing its step and the way it goes (#{ step, way }). Its
+// last step comes round to its first, a whole rise away along (1, 1, 1),
+// so drawn where the first is.
 fn stair_ring(start, flights, h, deep) {
-	let cells = [];
+	let out = [];
 	let at = start;
 	let k = 0;
 	for fl in flights {
 		for i in 0..fl[2] {
-			cells.push(#{ x: at.x, y: at.y, top: start.z + k * h, k: k, way: [fl[0], fl[1]] });
+			let top = start.z + k * h;
+			out.push(block(vec3(at.x, at.y, top - deep), vec3(1, 1, deep), #{ step: k, way: [fl[0], fl[1]] }));
 			at = at + vec3(fl[0], fl[1], 0);
 			k += 1;
 		}
-	}
-	let n = cells.len();
-	let out = [];
-	for (cell, i) in cells {
-		let b = block(vec3(cell.x, cell.y, cell.top - deep), vec3(1, 1, deep), #{ step: cell.k, way: cell.way });
-		let j = #{};
-		// A neighbour in the ring: the one before and after, and the
-		// first and last, which meet where the ring closes.
-		for nb in [cells[(i + n - 1) % n], cells[(i + 1) % n]] {
-			let dx = nb.x - cell.x;
-			let dy = nb.y - cell.y;
-			let ntop = nb.top;
-			// Where the ring closes the neighbour is a whole rise away,
-			// out of sight along (1, 1, 1): bring it back.
-			if (dx.abs() + dy.abs()) > 1.5 {
-				let r = n * h * (if i == 0 { 1.0 } else { -1.0 });
-				dx = nb.x - r - cell.x;
-				dy = nb.y - r - cell.y;
-				ntop = nb.top - r;
-			}
-			let up = min(ntop, cell.top);
-			if dx > 0.5 { j.e7 = up; }
-			if dx < -0.5 { j.e6 = up; }
-			if dy > 0.5 { j.e7 = up; }
-			if dy < -0.5 { j.e5 = up; }
-		}
-		b.joints = j;
-		out.push(b);
 	}
 	out
 }
@@ -438,17 +220,10 @@ fn blocks_outline(v, blocks) {
 
 // ---- sand ----
 
-// A pen for sand: `brush` in the sand's ink (or o.ink), `w` wide, pressed
-// from lo to hi as `profile` says.
-fn sand_pen(brush, w, lo, hi, profile, o) {
-	new_style(new_brush_style(o.ink ?? sand(), brush, w, #{ min_pressure: lo, max_pressure: hi, pressure_profile: profile, color_jitter: 0.05 }),
-		new_handwriting_style(#{ stroke_warp: o.warp ?? 1.2, stroke_warp_length: 50.0 }))
-}
-
 // A stream of sand falling from `from` to `to` (points on the page), `w`
 // across where it leaves the hole and spreading as it falls, the loose
 // grains about it, and a splash where it lands: as a canvas. o: ink
-// (sand()), spread (1.5), grains (1, how many loose grains), splash (true),
+// (common::sand()), spread (1.5), grains (1, how many loose grains), splash (true),
 // seed (0).
 fn stream(from, to, w, o) {
 	let c = new_canvas();
@@ -464,7 +239,7 @@ fn stream(from, to, w, o) {
 		let a = from + across * (f * w * 0.6);
 		let b = end + across * (f * w * spread * 0.9);
 		let width = if k == 0 { w * 0.8 } else { w * 0.45 };
-		c.add(new_curve([a, (a + b) / 2.0 + across * (w * 0.06 * chance::either_way(seed, k, 2)), b]), sand_pen("Strands", width, 0.35, 0.95, "ramp", o));
+		c.add(new_curve([a, (a + b) / 2.0 + across * (w * 0.06 * chance::either_way(seed, k, 2)), b]), common::sand_pen("Strands", width, 0.35, 0.95, "ramp", o));
 	}
 	// Loose grains falling with it, more toward its foot.
 	let n = ((len / 9.0) * (o.grains ?? 1.0)).to_int();
@@ -475,7 +250,7 @@ fn stream(from, to, w, o) {
 		let at = from + dir * (len * t) + across * off;
 		dots.append(new_circle(at, 0.5 + 0.9 * chance::of(seed, k, 5)));
 	}
-	c.add(dots, sand_pen("Ink Pen", 1.0, 0.6, 0.9, "constant", o));
+	c.add(dots, common::sand_pen("Ink Pen", 1.0, 0.6, 0.9, "constant", o));
 	if o.splash ?? true { c.add(splash(to, w * 1.6, seed, o)); }
 	c
 }
@@ -491,7 +266,7 @@ fn splash(at, r, seed, o) {
 		let p = at + vec2(a.cos() * d, a.sin() * d * 0.45);
 		dots.append(new_circle(p, 0.5 + 1.0 * chance::of(seed, k, 13)));
 	}
-	c.add(dots, sand_pen("Ink Pen", 1.0, 0.6, 0.9, "constant", o));
+	c.add(dots, common::sand_pen("Ink Pen", 1.0, 0.6, 0.9, "constant", o));
 	c
 }
 
@@ -511,9 +286,9 @@ fn heap(region, o) {
 		let f = ((p - _mid).dot(_l) / _r) * 0.5 + 0.5;
 		_g * (0.55 + 0.9 * f)
 	};
-	c.add(region.hatch(spacing, #{ angle: 0.15, roughness: gap * 0.5 }), sand_pen("Scatter", o.grain ?? 4.5, 0.3, 0.6, "constant", o));
+	c.add(region.hatch(spacing, #{ angle: 0.15, roughness: gap * 0.5 }), common::sand_pen("Scatter", o.grain ?? 4.5, 0.3, 0.6, "constant", o));
 	if o.edge ?? true {
-		c.add(region.facing(vec2(0, 0) - _l, #{ spread: 1.3 }), sand_pen("Ink Pen", 0.9, 0.2, 0.6, "taper", o));
+		c.add(region.facing(vec2(0, 0) - _l, #{ spread: 1.3 }), common::sand_pen("Ink Pen", 0.9, 0.2, 0.6, "taper", o));
 	}
 	c
 }
@@ -569,23 +344,20 @@ fn hull(points) {
 	pts.sort(|a, b| if a.x < b.x { -1 } else if a.x > b.x { 1 } else if a.y < b.y { -1 } else if a.y > b.y { 1 } else { 0 });
 	let lower = [];
 	for p in pts {
-		while lower.len() >= 2 && turn(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 { lower.pop(); }
+		while lower.len() >= 2 && common::turn(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 { lower.pop(); }
 		lower.push(p);
 	}
 	let upper = [];
 	let n = pts.len();
 	for i in 0..n {
 		let p = pts[n - 1 - i];
-		while upper.len() >= 2 && turn(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 { upper.pop(); }
+		while upper.len() >= 2 && common::turn(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 { upper.pop(); }
 		upper.push(p);
 	}
 	lower.pop();
 	upper.pop();
 	lower + upper
 }
-
-// Which way a, b, c turn: positive one way, negative the other.
-fn turn(a, b, c) { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
 
 // ---- tracks ----
 
@@ -698,7 +470,7 @@ fn dark(region, lit, o) {
 		let f = if d >= _black { 0.0 } else if d <= _clear { 1.0 } else { 1.0 - (d - _clear) / (_black - _clear) };
 		_g * (1.0 + 5.0 * f * f)
 	};
-	c.add(region.hatch(spacing, #{ angle: o.angle ?? 1.15, roughness: g * 0.6 }), new_style(new_brush_style(o.ink ?? ink(), "Mezzotint", g * 0.95, #{
+	c.add(region.hatch(spacing, #{ angle: o.angle ?? 1.15, roughness: g * 0.6 }), new_style(new_brush_style(o.ink ?? common::ink(), "Mezzotint", #{ brush_size: g * 0.95,
 		min_pressure: 0.7, max_pressure: 0.95, pressure_profile: "constant",
 	}), new_handwriting_style()));
 	c

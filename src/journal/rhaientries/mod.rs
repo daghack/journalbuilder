@@ -1,5 +1,6 @@
 mod art;
 mod avoid;
+mod blend;
 mod book;
 mod brushes;
 mod canvas;
@@ -35,7 +36,11 @@ mod style;
 mod text;
 mod text_settings;
 mod old_text_styles;
+pub mod old_scripts;
 mod text_styles;
+mod tone;
+mod iso;
+mod cellmaze;
 mod vec;
 
 pub use sources::Sources;
@@ -254,6 +259,10 @@ impl JournalEngine {
         brushes.use_here();
         brushes::register(&mut engine, brushes.clone());
         canvas::register(&mut engine, rng.clone());
+        tone::register(&mut engine, rng.clone());
+        // iso::view, iso::block, new_iso_world and the rest.
+        iso::register(&mut engine, rng.clone());
+        cellmaze::register(&mut engine);
         let editor = edits::SharedEditor::default();
         path::register(&mut engine, text);
         path_tools::register(&mut engine);
@@ -325,6 +334,7 @@ impl JournalEngine {
         layout::register(&mut engine, symdict.clone(), rng.clone(), resources.layouts.clone());
         markdown::register(&mut engine);
         text_settings::register(&mut engine);
+        blend::register(&mut engine);
         glyphs::register(&mut engine, symdict.clone(), rng.clone());
         gradient::register(&mut engine);
         generate::register(&mut engine, rng.clone());
@@ -534,7 +544,9 @@ impl JournalEngine {
     /// `old_text_styles`), or why it can't be run.
     pub fn convert_old_text_style(&self, name: &str, source: &str) -> Result<ConvertedStyle, String> {
         self.brushes.use_here();
-        old_text_styles::convert(&self.engine, self.text_styles.book(), name, source)
+        // written for the API as it was then
+        let (source, _) = old_scripts::convert(source);
+        old_text_styles::convert(&self.engine, self.text_styles.book(), name, &source)
     }
     /// The layouts' names.
     pub fn layout_names(&self) -> Vec<String> {
@@ -637,7 +649,7 @@ mod tests {
         JournalEngine::new(Rc::new(symd))
     }
 
-    const BRUSH: &str = r#"let brush = new_brush_style("black", "Calligraphy", 1.0, #{ min_pressure: 0.25, max_pressure: 0.5 }); let hand = new_handwriting_style();"#;
+    const BRUSH: &str = r#"let brush = new_brush_style("black", "Calligraphy", #{ brush_size: 1.0, min_pressure: 0.25, max_pressure: 0.5 }); let hand = new_handwriting_style();"#;
 
     #[test]
     fn script_errors_say_where_in_the_script() {
@@ -691,7 +703,7 @@ mod tests {
         let script = format!(r#"{}
             brush.color = "darkred";
             brush.color = "hsl(160, 50%, 40%, 0.8)";
-            let a = new_brush_style(new_gradient(["red", "blue"]), "Ink Pen", 1.0);
+            let a = new_brush_style(new_gradient(["red", "blue"]), "Ink Pen", #{{ brush_size: 1.0 }});
         "#, BRUSH);
         assert!(engine().build_entry_str(&script).is_ok());
         let err = engine().build_entry_str(&format!("{}
@@ -701,7 +713,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
 
     #[test]
     fn brush_styles_check_their_brush_with_line() {
-        let err = engine().build_entry_str("let ok = new_brush_style(\"black\", \"Ink Pen\", 1.0);\nlet bad = new_brush_style(\"black\", \"Crayon\", 1.0);")
+        let err = engine().build_entry_str("let ok = new_brush_style(\"black\", \"Ink Pen\", #{ brush_size: 1.0 });\nlet bad = new_brush_style(\"black\", \"Crayon\", #{ brush_size: 1.0 });")
             .expect_err("unknown brush should fail").to_string();
         assert!(err.contains("unknown brush 'Crayon'"), "{}", err);
         assert!(err.contains("Calligraphy"), "error should list available brushes: {}", err);
@@ -719,18 +731,19 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         }
         assert!(names.contains(&"Iron Gall Quill".to_string()), "brush_names() should list the library's own: {:?}", names);
         for name in &names {
-            engine().engine.run(&format!("new_brush_style(\"black\", {:?}, 1.0);", name)).unwrap();
+            engine().engine.run(&format!("new_brush_style(\"black\", {:?}, #{{ brush_size: 1.0 }});", name)).unwrap();
         }
     }
 
     #[test]
     fn brush_styles_reject_bad_pressures_and_sizes() {
         for (args, want) in [
-            ("1.0, #{ min_pressure: 0.8, max_pressure: 0.2 }", "'min_pressure' (0.8) can't be above 'max_pressure' (0.2)"),
-            ("1.0, #{ min_pressure: -0.1 }", "'min_pressure' must be from 0 to 1, got -0.1"),
-            ("1.0, #{ max_pressure: 1.5 }", "'max_pressure' must be from 0 to 1, got 1.5"),
-            ("0.0", "'brush_size' must be positive, got 0"),
-            ("-1.0", "'brush_size' must be positive"),
+            ("#{ brush_size: 1.0, min_pressure: 0.8, max_pressure: 0.2 }", "'min_pressure' (0.8) can't be above 'max_pressure' (0.2)"),
+            ("#{ brush_size: 1.0, min_pressure: -0.1 }", "'min_pressure' must be from 0 to 1, got -0.1"),
+            ("#{ brush_size: 1.0, max_pressure: 1.5 }", "'max_pressure' must be from 0 to 1, got 1.5"),
+            ("#{ brush_size: 0.0 }", "'brush_size' must be positive, got 0"),
+            ("#{ brush_size: -1.0 }", "'brush_size' must be positive"),
+            ("1.0", "a size goes in them"),
         ] {
             let err = engine().build_entry_str(&format!("let ok = 1;\nnew_brush_style(\"black\", \"Ink Pen\", {});", args))
                 .expect_err(args).to_string();
@@ -738,7 +751,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         }
         // Equal pressures (a fixed pressure) are fine, and pressures set
         // together are checked together.
-        assert!(engine().build_entry_str("new_brush_style(\"black\", \"Calligraphy\", 0.8, #{ min_pressure: 0.9, max_pressure: 1.0 }); journal_entry.add(new_page());").is_ok());
+        assert!(engine().build_entry_str("new_brush_style(\"black\", \"Calligraphy\", #{ brush_size: 0.8, min_pressure: 0.9, max_pressure: 1.0 }); journal_entry.add(new_page());").is_ok());
     }
 
     #[test]
@@ -809,7 +822,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
             c.translate_by(vec2(5.0, 0.0));
             if a.to_string() == c.to_string() { throw "copy() should be independent"; }
 
-            let style = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let canvas = new_canvas();
             canvas.add(a, style);
             a.translate_by(vec2(100.0, 0.0));   // after adding: the canvas keeps its copy
@@ -847,7 +860,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     fn sized_pages_are_their_size_whatever_is_drawn() {
         let entry = engine().build_entry_str(r#"
             let c = new_canvas();
-            c.add(new_line(vec2(10, 10), vec2(500, 10)), new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style()));
+            c.add(new_line(vec2(10, 10), vec2(500, 10)), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
             let p = new_page();
             p.name = "sized";
             p.size = vec2(200, 100);
@@ -876,7 +889,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn missing_glyphs_are_drawn_and_reported() {
         let script = r#"
-            let style = new_style(new_brush_style("black", "Ink Pen", 1.0, #{ min_pressure: 0.45, max_pressure: 1 }), new_handwriting_style());
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.45, max_pressure: 1 }), new_handwriting_style());
             let font = glyphset("copper");
             let canvas = new_line(vec2(0.0, 0.0), vec2(400.0, 0.0)).fit_text("a~b~", #{ style: style, type: #{ glyphset: font } });
             let missing = missing_glyphs();
@@ -914,7 +927,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     }
 
     const NAMED: &str = r#"
-        let style = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+        let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
         let ring = new_canvas();
         ring.add(new_circle(vec2(0.0, 0.0), 10.0), style);
         let named = ring.copy();
@@ -945,7 +958,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn text_that_cannot_fit_its_path_is_an_error() {
         let setup = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let font = glyphset("copper");
             let short = new_line(vec2(0.0, 0.0), vec2(10.0, 0.0));
         "#;
@@ -966,7 +979,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     /// scale 20, `tracking` glyph scales apart.
     fn glyph_xs(msg: &str, tracking: f32) -> Vec<f32> {
         let script = format!(r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{{ brush_size: 1.0 }}), new_handwriting_style());
             let font = glyphset("loche_upper");
             let line = new_line(vec2(0.0, 0.0), vec2(2000.0, 0.0));
             let page = new_page();
@@ -1006,7 +1019,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         // A small circle can't hold the message twice over: glyphs coming
         // round again must not land on the first ones.
         let script = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let font = glyphset("loche_upper");
             let ring = new_circle(vec2(0.0, 0.0), 30.0);
             ring.fill_with_text("abcdefghijklmnopqrstuvwxyz", #{ style: s, type: new_type_style(font, 20.0) }).len()
@@ -1021,7 +1034,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         // comes within the clearance (2) of it, and with the words layout no
         // word is split around it.
         let script = |layout: &str| format!(r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{{ brush_size: 1.0 }}), new_handwriting_style());
             let font = glyphset("loche_upper");
             let post = new_line(vec2(300.0, -100.0), vec2(300.0, 100.0));
             let line = new_line(vec2(0.0, 0.0), vec2(2000.0, 0.0));
@@ -1056,12 +1069,12 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         let hand = new_handwriting_style();
         let c = new_canvas();
         for i in 0..8 {
-            c.add(new_line(vec2(i * 30.0, 0.0), vec2(300.0 - i * 20.0, 200.0)), new_style(new_brush_style("#203040", "Ink Pen", 3.0, #{ min_pressure: 0.6, max_pressure: 1.0 }), hand));
+            c.add(new_line(vec2(i * 30.0, 0.0), vec2(300.0 - i * 20.0, 200.0)), new_style(new_brush_style("#203040", "Ink Pen", #{ brush_size: 3.0, min_pressure: 0.6, max_pressure: 1.0 }), hand));
         }
-        c.add(new_circle(vec2(150.0, 100.0), 90.0), new_style(new_brush_style("darkred", "Ink Pen", 3.0, #{ min_pressure: 0.9, max_pressure: 1.0 }), hand));
+        c.add(new_circle(vec2(150.0, 100.0), 90.0), new_style(new_brush_style("darkred", "Ink Pen", #{ brush_size: 3.0, min_pressure: 0.9, max_pressure: 1.0 }), hand));
         let other = new_canvas();
         other.name = "dot";
-        other.add(new_circle(vec2(20.0, 20.0), 5.0), new_style(new_brush_style("black", "Ink Pen", 3.0), hand));
+        other.add(new_circle(vec2(20.0, 20.0), 5.0), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 3.0 }), hand));
         let p = new_page();
         p.name = "big";
         p.svg_style = #{ roughness: 1.5, noise_amplitude: 1.0 };
@@ -1163,7 +1176,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn degenerate_canvases_render_or_are_skipped() {
         let script = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0, #{ min_pressure: 0, max_pressure: 0 }), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0, max_pressure: 0 }), new_handwriting_style());
             let line = new_canvas();
             line.add(new_line(vec2(0.0, 0.0), vec2(0.0, 100.0)), s);
             let p = new_page();
@@ -1185,7 +1198,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn non_finite_coordinates_fail_where_they_enter() {
         let setup = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let c = new_canvas();
         "#;
         for (script, want) in [
@@ -1203,8 +1216,8 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn margins_default_to_half_the_largest_brush() {
         let script = r#"
-            let thin = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
-            let wide = new_style(new_brush_style("black", "Ink Pen", 6.0), new_handwriting_style());
+            let thin = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
+            let wide = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 6.0 }), new_handwriting_style());
             let c = new_canvas();
             c.add(new_line(vec2(0.0, 0.0), vec2(10.0, 10.0)), thin);
             c.add(new_line(vec2(0.0, 0.0), vec2(10.0, 0.0)), wide);
@@ -1311,7 +1324,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn brushes_carry_a_pressure_profile() {
         let script = r#"
-            let b = new_brush_style("black", "Ink Pen", 1.0, #{ min_pressure: 0.2, max_pressure: 0.8 });
+            let b = new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.2, max_pressure: 0.8 });
             if b.pressure_profile != "ramp" { throw "default should be ramp"; }
             b.pressure_profile = "taper";
             let c = new_canvas();
@@ -1323,7 +1336,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         let entry = engine().build_entry_str(script).expect("script should run");
         let jc: JournalCanvas = entry.pages[0].canvases()[0].clone().into();
         assert_eq!(jc.strokes()[0].style.brush.as_ref().unwrap().pressure_profile, PressureProfile::Taper);
-        let err = engine().build_entry_str("let b = new_brush_style(\"black\", \"Ink Pen\", 1.0);\nb.pressure_profile = \"wobbly\";")
+        let err = engine().build_entry_str("let b = new_brush_style(\"black\", \"Ink Pen\", #{ brush_size: 1.0 });\nb.pressure_profile = \"wobbly\";")
             .expect_err("unknown profile should fail").to_string();
         assert!(err.contains("unknown pressure_profile 'wobbly'") && err.contains("ramp, taper, constant, pointed") && err.contains("line 2"), "{}", err);
     }
@@ -1331,7 +1344,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn brushes_pool_and_wander_in_pressure() {
         let script = r#"
-            let b = new_brush_style("black", "Ink Pen", 1.0, #{ min_pressure: 0.2, max_pressure: 0.8 });
+            let b = new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.2, max_pressure: 0.8 });
             if b.pool != 0.0 || b.pool_depth != 0.3 || b.pressure_wander != 0.0 || b.pressure_wander_length != 12.0 { throw "no pooling or wander by default"; }
             b.pool = 0.4;
             b.pool_depth = 0.5;
@@ -1354,7 +1367,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
             ("b.pressure_wander = 1;", "'pressure_wander' is a fraction"),
             ("b.pressure_wander_length = 0;", "'pressure_wander_length' must be positive"),
         ] {
-            let err = engine().build_entry_str(&format!("let b = new_brush_style(\"black\", \"Ink Pen\", 1.0);\n{}", setting))
+            let err = engine().build_entry_str(&format!("let b = new_brush_style(\"black\", \"Ink Pen\", #{{ brush_size: 1.0 }});\n{}", setting))
                 .expect_err(setting).to_string();
             assert!(err.contains(want) && err.contains("line 2"), "{}: {}", want, err);
         }
@@ -1365,7 +1378,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         // Upright text up a steep line: each glyph's strokes are an upright
         // glyph's, moved.
         let script = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let line = new_line(vec2(0.0, 0.0), vec2(300.0, -400.0));
             [line.fill_with_text("ll", #{ style: s, type: new_type_style(glyphset("plain"), 20.0), paragraph: #{ angle: 0.0 } })[0], line.fit_text("ll", #{ style: s, type: #{ glyphset: glyphset("plain") }, paragraph: #{ angle: 0 } })]
         "#;
@@ -1388,7 +1401,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn stroke_point_jitter_reshapes_each_pass() {
         let script = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style(#{ stroke_point_jitter: 4 }));
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style(#{ stroke_point_jitter: 4 }));
             if s.stroke_point_jitter != 4.0 || s.passes != 1 || s.pass_end_jitter != 0.0 { throw "stroke_point_jitter alone"; }
             let c = new_canvas();
             c.add(new_path().move_to(vec2(0, 0)).cubic_to(vec2(30, -40), vec2(70, -40), vec2(100, 0)), s);
@@ -1418,7 +1431,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn stroke_warp_bends_strokes_smoothly() {
         let script = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style(#{ stroke_warp: 2, stroke_warp_length: 30 }));
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style(#{ stroke_warp: 2, stroke_warp_length: 30 }));
             if s.stroke_warp != 2.0 || s.stroke_warp_length != 30.0 { throw "warp reads back"; }
             let steady = new_handwriting_style();
             if steady.stroke_warp != 0.0 || steady.stroke_warp_length != 20.0 { throw "no warp by default"; }
@@ -1451,9 +1464,9 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn pens_run_dry_and_are_dipped_again() {
         let script = r#"
-            let pen = new_brush_style("black", "Ink Pen", 1.0, #{ ink_load: 0.5, redip_every: 4 });
+            let pen = new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, ink_load: 0.5, redip_every: 4 });
             if pen.ink_load != 0.5 || pen.redip_every != 4.0 || pen.redip_by != "glyphs" { throw "ink reads back"; }
-            let b = new_brush_style("black", "Ink Pen", 1.0);
+            let b = new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 });
             if b.ink_load != 0.0 || b.redip_every != 40.0 || b.redip_by != "glyphs" { throw "never dry by default"; }
             let s = new_style(pen, new_handwriting_style());
             let c = new_canvas();
@@ -1507,7 +1520,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn styles_go_over_their_strokes_in_passes() {
         let script = r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             if s.passes != 1 || s.pass_end_jitter != 0.0 { throw "one clean pass by default"; }
             let manic = s;
             manic.passes = 5;
@@ -1545,8 +1558,8 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     #[test]
     fn per_stroke_brushes_reach_journal_canvas() {
         let script = r#"
-            let ink = new_style(new_brush_style("black", "Rough Ink", 1.0, #{ min_pressure: 0.375, max_pressure: 0.75 }), new_handwriting_style());
-            let calli = new_style(new_brush_style("darkred", "Calligraphy", 0.8, #{ min_pressure: 1, max_pressure: 1 }), new_handwriting_style());
+            let ink = new_style(new_brush_style("black", "Rough Ink", #{ brush_size: 1.0, min_pressure: 0.375, max_pressure: 0.75 }), new_handwriting_style());
+            let calli = new_style(new_brush_style("darkred", "Calligraphy", #{ brush_size: 0.8, min_pressure: 1, max_pressure: 1 }), new_handwriting_style());
             let path = new_path().move_to(vec2(0.0, 0.0)).line_to(vec2(10.0, 10.0));
             let canvas = new_canvas();
             canvas.add(path, ink);

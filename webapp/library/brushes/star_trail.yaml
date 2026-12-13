@@ -1,5 +1,10 @@
 name: Star Trail
 description: A path drawn in stars rather than ink, four-pointed glints of every size scattered along it with gaps between, some bright and some faint, for star charts, constellations and the road a comet took.
+defaults:
+  brush_size: 10.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

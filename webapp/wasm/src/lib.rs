@@ -628,6 +628,14 @@ pub fn convert_style(name: &str, source: &str) -> String {
     })())
 }
 
+/// A script written for an older API, brought up to date
+/// (`rhaientries::old_scripts`): `{ source, changed }`.
+#[wasm_bindgen(js_name = convertScript)]
+pub fn convert_script(source: &str) -> String {
+    let (source, changed) = scribe::journal::rhaientries::old_scripts::convert(source);
+    json!({ "source": source, "changed": changed }).to_string()
+}
+
 /// What a style can be made of, for the style builder: `{ brushes,
 /// glyphsets }`, every Darkly brush's name and every glyphset's (the
 /// journal's and the library's), sorted.

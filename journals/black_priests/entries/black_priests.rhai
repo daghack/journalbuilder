@@ -13,13 +13,13 @@ const WORDS = ["fadlem", "bicgke", "hajmdl", "gkebif", "lmcahj", "dgfkbe"];
 let steady = new_handwriting_style();
 let hands = [
 	// lang_font's book hand
-	["lang", new_style(new_brush_style(INK, "Calligraphy", 2.3, #{ min_pressure: 0.52, max_pressure: 0.91, pressure_profile: "constant" }), steady)],
+	["lang", new_style(new_brush_style(INK, "Calligraphy", #{ brush_size: 2.3, min_pressure: 0.52, max_pressure: 0.91, pressure_profile: "constant" }), steady)],
 	// nivelia_letter's pen
-	["nivelia", new_style(new_brush_style(INK, "Ink Pen", 2.0, #{ min_pressure: 0.6, max_pressure: 0.8 }), steady)],
+	["nivelia", new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.0, min_pressure: 0.6, max_pressure: 0.8 }), steady)],
 	// becoming_us's tapering rough ink
-	["becoming_us", new_style(new_brush_style(INK, "Rough Ink", 2.0, #{ max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.5, pool_depth: 0.4 }), steady)],
+	["becoming_us", new_style(new_brush_style(INK, "Rough Ink", #{ brush_size: 2.0, max_pressure: 0.6, pressure_profile: "taper", pressure_wander: 0.15, pool: 0.5, pool_depth: 0.4 }), steady)],
 	// matter_of_pyrius's light calligraphy
-	["pyrius", new_style(new_brush_style(INK, "Calligraphy", 1.4, #{ min_pressure: 0.25, max_pressure: 0.6 }), steady)],
+	["pyrius", new_style(new_brush_style(INK, "Calligraphy", #{ brush_size: 1.4, min_pressure: 0.25, max_pressure: 0.6 }), steady)],
 ];
 
 let priests = glyphset("black_priests");

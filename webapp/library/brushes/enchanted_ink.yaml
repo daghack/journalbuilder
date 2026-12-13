@@ -1,5 +1,10 @@
 name: Enchanted Ink
 description: Ink with a spell on it, its colour drifting through the spectrum along each stroke and shimmering where the page catches the light, with a faint glow of its own about it, for wards, sigils and a wizard's marginalia.
+defaults:
+  brush_size: 6.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

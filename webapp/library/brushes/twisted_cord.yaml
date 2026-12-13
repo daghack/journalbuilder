@@ -1,5 +1,7 @@
 name: Twisted Cord
 description: A cord of twisted strands in a single stroke, each strand laid slantwise over the last, shaded light along its middle and dark where it turns under, for a map's cartouche, a seal's binding or a scroll's ties.
+defaults:
+  brush_size: 10.0
 nodes:
   brush_settings:
     type: brush_settings

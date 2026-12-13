@@ -40,9 +40,9 @@ fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	let steady = #{ min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant" };
 	#{
-		thread_style: #{ style: new_style(new_brush_style(o.thread_ink, "Ink Pen", 0.9, steady), hand) },
+		thread_style: #{ style: new_style(new_brush_style(o.thread_ink, "Ink Pen", #{ brush_size: 0.9 } + steady), hand) },
 		symbol_set: symbol_set("fine_letters", #{ color: o.glyph_ink }),
-		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
 	}
 }
 

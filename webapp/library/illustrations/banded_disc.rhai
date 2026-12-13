@@ -59,7 +59,7 @@ fn inputs(o) {
 }
 
 fn fallbacks(o) {
-	let rough = new_style(new_brush_style(o.ink, "Rough Ink", o.size * 0.002, #{
+	let rough = new_style(new_brush_style(o.ink, "Rough Ink", #{ brush_size: o.size * 0.002,
 		min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "taper", pressure_wander: 0.2, color_jitter: 0.04,
 	}), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_scale_jitter: 0.04 }));
 	#{

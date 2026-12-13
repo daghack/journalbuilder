@@ -14,7 +14,7 @@ let size = 60.0;
 let xh = size * 1.08 / 2.0;
 let hand = #{
 	type: new_type_style(glyphset("nivelia"), size),
-	style: new_style(new_brush_style("rgba(30, 26, 24, 0.92)", "Ink Pen", 2.0, #{ min_pressure: 0.6, max_pressure: 0.8 }), new_handwriting_style()),
+	style: new_style(new_brush_style("rgba(30, 26, 24, 0.92)", "Ink Pen", #{ brush_size: 2.0, min_pressure: 0.6, max_pressure: 0.8 }), new_handwriting_style()),
 };
 
 // One line of text from `at` on its baseline: glyphs are placed with their

@@ -1,5 +1,10 @@
 name: Fetter
 description: A chain in a single stroke, its links face-on and edge-on in turn, each through the last, every one the same, for fetters, gibbets, the chains on a crypt's door and the borders of a gaoler's book.
+defaults:
+  brush_size: 18.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

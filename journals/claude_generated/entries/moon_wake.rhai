@@ -623,7 +623,7 @@ for pst in POSTS {
 		let t0 = k / 6.0;
 		let t1 = (k + 1) / 6.0;
 		let wide = 14.0 + 12.0 * t0;
-		posts.add(new_line(foot + away * (len * t0 + 2), foot + away * (len * t1)), new_style(new_brush_style(wake::night(), "Airbrush", wide, #{ min_pressure: 0.85 * (1.0 - t0 * 0.8), max_pressure: 0.95 * (1.0 - t0 * 0.8), pressure_profile: "constant" }), new_handwriting_style()));
+		posts.add(new_line(foot + away * (len * t0 + 2), foot + away * (len * t1)), new_style(new_brush_style(wake::night(), "Airbrush", #{ brush_size: wide, min_pressure: 0.85 * (1.0 - t0 * 0.8), max_pressure: 0.95 * (1.0 - t0 * 0.8), pressure_profile: "constant" }), new_handwriting_style()));
 	}
 	shadows.append(shapes::closed([foot + side * 6.0, foot - side * 6.0, foot + away * len * 0.3 - side * 8.0, foot + away * len * 0.3 + side * 8.0]));
 }
@@ -894,7 +894,7 @@ quay.add(wake::velvet(bollard, new_path(), "#140f0c", #{ w: 4.0 }));
 quay.add(new_line(vec2(88, 1494), vec2(88, 1462)), wake::tapered(wake::bronze(), "Rough Ink", 2.4, 0.4, 0.9));
 for k in 0..5 {
 	let t0 = k / 5.0;
-	quay.add(new_line(vec2(70 - 120 * t0, 1500 + 6 * t0), vec2(70 - 120 * (t0 + 0.2), 1500 + 6 * (t0 + 0.2))), new_style(new_brush_style(wake::night(), "Airbrush", 22.0 + 10.0 * t0, #{ min_pressure: 0.8 * (1.0 - t0 * 0.8), max_pressure: 0.9 * (1.0 - t0 * 0.8), pressure_profile: "constant" }), new_handwriting_style()));
+	quay.add(new_line(vec2(70 - 120 * t0, 1500 + 6 * t0), vec2(70 - 120 * (t0 + 0.2), 1500 + 6 * (t0 + 0.2))), new_style(new_brush_style(wake::night(), "Airbrush", #{ brush_size: 22.0 + 10.0 * t0, min_pressure: 0.8 * (1.0 - t0 * 0.8), max_pressure: 0.9 * (1.0 - t0 * 0.8), pressure_profile: "constant" }), new_handwriting_style()));
 }
 let her = new_canvas();
 let f = YSOLT;

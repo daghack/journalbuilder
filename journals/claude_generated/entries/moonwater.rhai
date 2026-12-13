@@ -443,7 +443,7 @@ skin.add(new_curve([vec2(580, 884), vec2(592, 892), vec2(608, 892), vec2(620, 88
 let upper = shapes::closed(shapes::curve([vec2(548, 938), vec2(572, 922), vec2(592, 920), vec2(600, 926), vec2(608, 920), vec2(628, 922), vec2(652, 938), vec2(600, 942)], 6));
 let lower = shapes::closed(shapes::curve([vec2(550, 940), vec2(600, 944), vec2(650, 940), vec2(628, 962), vec2(600, 968), vec2(572, 962)], 6));
 let lips = new_path().append(upper).append(lower);
-skin.add(lips.hatch(1.6, #{ angle: [0.15, 1.7], roughness: 0.3 }).erase_inside(shapes::sliver([vec2(574, 952), vec2(600, 956), vec2(624, 952)], 4.0)), inks::fine(BLOOD, 1.0));
+skin.add(lips.hatch(1.6, #{ angle: [0.15, 1.7], roughness: 0.3, holes: shapes::sliver([vec2(574, 952), vec2(600, 956), vec2(624, 952)], 4.0) }), inks::fine(BLOOD, 1.0));
 skin.add(lips, inks::detail(BLOOD, 1.2));
 skin.add(new_curve([vec2(548, 938), vec2(600, 942), vec2(652, 938)]), inks::contour(VEIL_INK, 1.3));
 let trickle = new_tube([vec2(520, 872), vec2(516, 920), vec2(522, 980), vec2(530, 1040)], [6.0, 4.0, 3.0, 0.8]);
@@ -1562,7 +1562,7 @@ let BY = 1088.0;
 let BOARD = 64.0;
 let GAP = 10.0;
 let finger = leaves::figures_hand(30.0, LAST_NIGHT_BLOOD);
-finger.style = new_style(new_brush_style(LAST_NIGHT_BLOOD, "Rough Ink", 2.4, #{ min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper", pressure_wander: 0.3, color_jitter: 0.08, ink_load: 0.5, redip_every: 14 }),
+finger.style = new_style(new_brush_style(LAST_NIGHT_BLOOD, "Rough Ink", #{ brush_size: 2.4, min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper", pressure_wander: 0.3, color_jitter: 0.08, ink_load: 0.5, redip_every: 14 }),
 	new_handwriting_style(#{ glyph_rotation_jitter: 0.07, glyph_position_jitter: [1.6, 2.4], glyph_scale_jitter: 0.08, baseline_wander: 2.0 }));
 // The writing, as many pairs to a board as go, a word's pairs kept
 // together and the words parted as they were.

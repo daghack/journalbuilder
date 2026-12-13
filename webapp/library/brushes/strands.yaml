@@ -1,5 +1,7 @@
 name: Strands
 description: A lock of pen lines drawn at once, fine strokes of several weights running side by side down the stroke, wavering a little, skipping where the pen did, and drawing together to a point as the hand lifts, for hair, water, smoke and the grain of things.
+defaults:
+  brush_size: 10.0
 nodes:
   brush_settings:
     type: brush_settings

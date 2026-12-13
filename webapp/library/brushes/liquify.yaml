@@ -1,5 +1,7 @@
 name: Liquify
 description: Pushes the pixels under the cursor along the stroke, warping the image without repainting it.
+defaults:
+  brush_size: 20.0
 nodes:
   pen_input:
     type: pen_input

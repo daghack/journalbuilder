@@ -23,11 +23,11 @@ const COLUMN = (W - 2.0 * LEFT - 3.0 * GUTTER) / 4.0;
 const INK = "#253443";
 
 // The hand: a fine pen, each stroke a little astray.
-const HAND = new_style(new_brush_style(INK, "Ink Pen", 1.05, #{ min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{ pass_end_jitter: 1.2 }));
+const HAND = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.05, min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{ pass_end_jitter: 1.2 }));
 // The cipher's glyphs, a touch heavier.
-const CIPHER = new_style(new_brush_style(INK, "Ink Pen", 1.0, #{ min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{ pass_end_jitter: 1.0 }));
+const CIPHER = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.55, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style(#{ pass_end_jitter: 1.0 }));
 // The manic hand: every stroke gone over seven times, each pass astray.
-let manic_pen = new_brush_style(INK, "Ink Pen", 1.1, #{ min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper" });
+let manic_pen = new_brush_style(INK, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper" });
 const MANIC = new_style(manic_pen, new_handwriting_style(#{ passes: 7, pass_end_jitter: 9.0 }));
 // Larger letters gone over just twice.
 const FIRM = new_style(manic_pen, new_handwriting_style(#{ passes: 2, pass_end_jitter: 3.0 }));
@@ -98,9 +98,9 @@ fn ciphered(c, text, x, y) {
 // An eye `width` across, centred on `centre`, its iris ringed with the
 // key: the glyph for each symbol of the ordering, clockwise from the top.
 fn eye(c, centre, width) {
-	let lids = new_style(new_brush_style(global::INK, "Ink Pen", 1.3, #{ min_pressure: 0.55, max_pressure: 0.9 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 2.5 }));
-	let rings = new_style(new_brush_style(global::INK, "Ink Pen", 1.4, #{ min_pressure: 0.55, max_pressure: 0.9 }), new_handwriting_style(#{ passes: 3, pass_end_jitter: 4.0 }));
-	let key = new_style(new_brush_style(global::INK, "Ink Pen", 1.1, #{ min_pressure: 0.5, max_pressure: 0.9 }), new_handwriting_style(#{ passes: 4, pass_end_jitter: 2.8 }));
+	let lids = new_style(new_brush_style(global::INK, "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.55, max_pressure: 0.9 }), new_handwriting_style(#{ passes: 2, pass_end_jitter: 2.5 }));
+	let rings = new_style(new_brush_style(global::INK, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.55, max_pressure: 0.9 }), new_handwriting_style(#{ passes: 3, pass_end_jitter: 4.0 }));
+	let key = new_style(new_brush_style(global::INK, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.5, max_pressure: 0.9 }), new_handwriting_style(#{ passes: 4, pass_end_jitter: 2.8 }));
 
 	let outer = width * 0.215;
 	let inner = outer * 0.56;

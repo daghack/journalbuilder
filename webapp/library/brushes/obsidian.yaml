@@ -1,5 +1,10 @@
 name: Obsidian
 description: Black glass, knapped. The stroke is a solid black with a bitten edge, flaked away all along it, and across it the scars where the flakes came off show as fine pale lines, angular, nested one inside another, the same wherever a stroke crosses them, for blades, mirrors and the stones of a black altar.
+defaults:
+  brush_size: 18.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

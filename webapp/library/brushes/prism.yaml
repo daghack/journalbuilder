@@ -1,5 +1,10 @@
 name: Prism
 description: A bright hairline in a glow of its own, its colour turning through the spectrum with the way the edge runs, as each facet of a crystal or black glass throws a different colour.
+defaults:
+  brush_size: 9.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

@@ -467,7 +467,7 @@ fn hermit(at, size, flip, kind, number, hand, ink, o) {
 			stalk.erase_inside(shell);
 			c.add(stalk, book::line(ink, w));
 			c.add(book::solid(new_circle(fp(f, e[1], e[2]), size * 0.04), ink, 1.0));
-			c.add(new_circle(fp(f, e[1] - 0.012, e[2] - 0.012), size * 0.008), new_style(new_brush_style(book::paint("white"), "Ink Pen", max(size * 0.012, 1.0), #{}), book::hand(1, 0.0, 0.0)));
+			c.add(new_circle(fp(f, e[1] - 0.012, e[2] - 0.012), size * 0.008), new_style(new_brush_style(book::paint("white"), "Ink Pen", #{ brush_size: max(size * 0.012, 1.0) }), book::hand(1, 0.0, 0.0)));
 		}
 		let feeler = stroke(f, [[0.46, -0.02], [0.72, -0.24], [0.98, -0.34]]);
 		feeler.erase_inside(shell);

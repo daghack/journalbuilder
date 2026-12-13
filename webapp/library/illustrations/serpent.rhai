@@ -31,9 +31,9 @@ fn inputs(o) {
 fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
-		snake_style: #{ style: new_style(new_brush_style(o.snake_ink, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant" }), hand) },
+		snake_style: #{ style: new_style(new_brush_style(o.snake_ink, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.7, pressure_profile: "constant" }), hand) },
 		symbol_set: symbol_set("fine_letters", #{ color: o.glyph_ink }),
-		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
 	}
 }
 

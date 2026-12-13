@@ -117,9 +117,15 @@ fn spread(entry: &Entry, color: &str) -> f32 {
 }
 
 /// The brush strokes in `color` are drawn with.
+/// plain_hand's pen, at `size`: its brush's size is in glyph scales.
+fn plain_pen(size: f64) -> (String, f64) {
+    ("Ink Pen".to_string(), (0.0538 * size * 1e6).round() / 1e6)
+}
+
+/// The brush and its size (to six places) of what's drawn in `color`.
 fn brush(entry: &Entry, color: &str) -> (String, f64) {
     let style = &in_color(entry, color, None)[0].style;
-    (style.get("brush").into_string().unwrap(), style.get("brush_size").as_float().unwrap())
+    (style.get("brush").into_string().unwrap(), (style.get("brush_size").as_float().unwrap() * 1e6).round() / 1e6)
 }
 
 // ---- the plumbing ----
@@ -222,7 +228,7 @@ fn trit_message_writes_in_the_styles_and_sizes_it_is_given() {
     // (ayan joins a word into one stroke; plain sets glyph by glyph).
     let heading = |style: &str, size: f32, title: &str| trits(&styled("h", style, size, GREEN), &format!("#{{ title: \"{}\" }}", title), &[("heading_style", "h.value")]);
     scaled("the wired heading", tallest(&heading("plain_hand", 30.0, "MESSAGE"), GREEN, None), tallest(&heading("plain_hand", 60.0, "MESSAGE"), GREEN, None), 2.0);
-    assert_eq!(brush(&heading("plain_hand", 30.0, "MESSAGE"), GREEN), ("Ink Pen".to_string(), 1.4));
+    assert_eq!(brush(&heading("plain_hand", 30.0, "MESSAGE"), GREEN), plain_pen(30.0));
     let plain = heading("plain_hand", 40.0, "message");
     assert!(widest(&plain, GREEN) < 0.3 * spread(&plain, GREEN), "plain sets glyph by glyph");
     let cursive = heading("cursive", 40.0, "message");
@@ -261,7 +267,7 @@ fn star_pages_writes_each_kind_of_text_in_its_own_style() {
         let at = |size: f32| sky(&styled("s", "plain_hand", size, GREEN), "#{}", &[(role, "s.value")]);
         let (small, big) = (at(16.0), at(32.0));
         scaled(role, tallest(&small, GREEN, None), tallest(&big, GREEN, None), 2.0);
-        assert_eq!(brush(&small, GREEN), ("Ink Pen".to_string(), 1.4), "{}'s pen", role);
+        assert_eq!(brush(&small, GREEN), plain_pen(16.0), "{}'s pen", role);
     }
     // In balanced-ternary digits, the numbers are digit glyphs; in plain,
     // decimal, as tall as plain's digits.
@@ -337,7 +343,7 @@ fn graph_map_draws_each_part_in_its_own_style() {
     for role in ["name_style", "edge_style"] {
         let at = |size: f32| map(&styled(size), roomy, &[(role, "s.value")]);
         scaled(role, tallest(&at(16.0), GREEN, None), tallest(&at(32.0), GREEN, None), 2.0);
-        assert_eq!(brush(&at(16.0), GREEN), ("Ink Pen".to_string(), 1.4), "{}'s pen", role);
+        assert_eq!(brush(&at(16.0), GREEN), plain_pen(16.0), "{}'s pen", role);
     }
     // A pen-only style keeps the fallback's glyphs, symbols.
     let pen = source("s", "pen_only", &format!("#{{ color: \"{}\" }}", GREEN));
@@ -517,7 +523,7 @@ fn restyle_set_draws_a_sets_marks_in_the_illustrations_styles() {
     // marks can be in the glyph style's pen.
     let drawn = |name: &str, options: &str, inputs: &str, restyle: bool| {
         let script = format!(r#"
-            fn pen(c) {{ new_style(new_brush_style(c, "Ink Pen", 2.0), new_handwriting_style()) }}
+            fn pen(c) {{ new_style(new_brush_style(c, "Ink Pen", #{{ brush_size: 2.0 }}), new_handwriting_style()) }}
             let maze = new_maze(3, 3, #{{ seed: 4 }});
             maze.fill(symbols(27, "HELLO WORLD").symbols());
             let options = {options};

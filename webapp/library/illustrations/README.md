@@ -81,9 +81,9 @@ fn inputs(o) {
 fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
-		corridor_style: #{ style: new_style(new_brush_style(o.corridors, "Ink Pen", 1.6), hand) },
+		corridor_style: #{ style: new_style(new_brush_style(o.corridors, "Ink Pen", #{ brush_size: 1.6 }), hand) },
 		glyph_style: #{
-			style: new_style(new_brush_style(o.glyphs, "Ink Pen", 2.2), hand),
+			style: new_style(new_brush_style(o.glyphs, "Ink Pen", #{ brush_size: 2.2 }), hand),
 			type: new_type_style(glyphset("balanced_ternary"), o.cell * 0.8),
 		},
 	}

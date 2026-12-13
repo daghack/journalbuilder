@@ -21,8 +21,8 @@ fn inputs(o) {
 fn fallbacks(o) {
 	let hand = new_handwriting_style();
 	#{
-		plain_style: #{ style: new_style(new_brush_style(o.plain_ink, "Ink Pen", 1.6), hand), type: new_type_style(glyphset("plain"), o.plain_size) },
-		secret_style: #{ style: new_style(new_brush_style(o.secret_ink, "Ink Pen", 1.6), hand), type: #{ underline: true } },
+		plain_style: #{ style: new_style(new_brush_style(o.plain_ink, "Ink Pen", #{ brush_size: 1.6 }), hand), type: new_type_style(glyphset("plain"), o.plain_size) },
+		secret_style: #{ style: new_style(new_brush_style(o.secret_ink, "Ink Pen", #{ brush_size: 1.6 }), hand), type: #{ underline: true } },
 	}
 }
 

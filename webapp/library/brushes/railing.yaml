@@ -1,5 +1,10 @@
 name: Railing
 description: A churchyard's iron railing in a single stroke. Two rails run along it, and through them bars stand straight up the page at a measured step, each topped with a spearhead, whichever way the ground slopes, for the railings round graves, gates and the houses of the dead.
+defaults:
+  brush_size: 28.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

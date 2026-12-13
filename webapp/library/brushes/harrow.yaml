@@ -1,5 +1,10 @@
 name: Harrow
 description: "Something clawing through what is written. It lays down no ink, only drags what is there along the stroke in furrows, the way nails go through wet clay, and leaves the words raked into each other."
+defaults:
+  brush_size: 14.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   pen_input:
     type: pen_input

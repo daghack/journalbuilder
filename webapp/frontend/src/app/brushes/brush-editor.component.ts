@@ -5,27 +5,30 @@ import { RenderService, type RenderProgress } from '../services/render.service';
 import { rhaiString } from '../shared/rhai-literal';
 import { BrushEditorService } from './brush-editor.service';
 import { BrushGraphComponent } from './brush-graph.component';
-import { setAbout } from './brush-model';
+import { BRUSH_DEFAULT_KEYS, PRESSURE_PROFILES, setAbout, setDefault, type BrushDefaultKey } from './brush-model';
 import { BrushPaletteComponent } from './brush-palette.component';
 
 /** How long changes pause before the preview's rendered again. */
 const PREVIEW_DELAY_MS = 500;
 
-/** The entry that previews brush `name`: waves at three sizes, pressure tapering from full to a tenth, and a line of writing. */
+/** The entry that previews brush `name`: waves at three sizes, pressure tapering from full to a tenth, a line of writing, and a wave drawn with its defaults. */
 export function brushPreviewScript(name: string): string {
   const brush = rhaiString(name);
-  return `let page = new_page(#{ size: vec2(720, 400) });
+  return `let page = new_page(#{ size: vec2(720, 480) });
 let canvas = new_canvas();
 let hand = new_handwriting_style();
 let y = 50.0;
 for size in [2.0, 5.0, 10.0] {
-	let brush = new_brush_style("#2b1d12", ${brush}, size, #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" });
+	let brush = new_brush_style("#2b1d12", ${brush}, #{ brush_size: size, min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" });
 	canvas.add(write_line(size.to_int().to_string(), vec2(20, y + 6), #{ type: new_type_style(glyphset("plain"), 18) }));
 	canvas.add(new_wave(vec2(80, y), vec2(690, y), #{ amplitude: 18, waves: 3 }), new_style(brush, hand));
 	y += 90;
 }
-let brush = new_brush_style("#9b2318", ${brush}, 2.5);
+let brush = new_brush_style("#9b2318", ${brush}, #{ brush_size: 2.5 });
 canvas.add(write_line("The quick brown fox", vec2(80, y), #{ style: new_style(brush, hand), type: new_type_style(glyphset("plain"), 34) }));
+y += 80;
+canvas.add(write_line("as it comes", vec2(20, y + 6), #{ type: new_type_style(glyphset("plain"), 18) }));
+canvas.add(new_wave(vec2(160, y), vec2(690, y), #{ amplitude: 18, waves: 3 }), new_style(new_brush_style("#2b1d12", ${brush}), hand));
 page.add(canvas);
 journal_entry.add(page);
 `;
@@ -49,7 +52,7 @@ journal_entry.add(page);
           <label>Name
             <input type="text" [value]="brush.name ?? ''" [placeholder]="editor.fileName()" spellcheck="false" (change)="about('name', $any($event.target).value)" />
           </label>
-          <p class="note">Styles draw with it as <code>new_brush_style(colour, {{ quoted() }}, size)</code>.</p>
+          <p class="note">Styles draw with it as <code>new_brush_style(colour, {{ quoted() }})</code>, as its defaults say, or with options of their own.</p>
           @if (editor.clash(); as clash) {
             <p class="warn">
               @if (clash.own) { The journal's {{ clash.file }} is called {{ editor.brushName() }} too: rename one. }
@@ -62,6 +65,22 @@ journal_entry.add(page);
           <label>Author
             <input type="text" [value]="brush.author ?? ''" (change)="about('author', $any($event.target).value)" />
           </label>
+          <fieldset class="defaults" title="What new_brush_style(colour, name) draws with, unless its options say otherwise; left empty, the usual default">
+            <legend>Defaults</legend>
+            @for (key of defaultKeys; track key) {
+              <label>{{ key }}
+                @if (key === 'pressure_profile') {
+                  <select [value]="brush.defaults?.[key] ?? ''" (change)="setDefault(key, $any($event.target).value)">
+                    <option value="">(ramp)</option>
+                    @for (p of profiles; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                } @else {
+                  <input type="number" step="any" min="0" [max]="key === 'brush_size' ? null : 1" [value]="brush.defaults?.[key] ?? ''" [placeholder]="placeholders[key]"
+                    (change)="setDefault(key, $any($event.target).value)" />
+                }
+              </label>
+            }
+          </fieldset>
         }
         @if (editor.problem(); as problem) { <p class="error">It can't be drawn with yet: {{ problem }}</p> }
         <h3>Preview <span class="state">{{ progressText() }}</span></h3>
@@ -92,6 +111,9 @@ journal_entry.add(page);
     .note { margin: 0; color: var(--muted); }
     .warn { margin: 0; color: var(--warning); }
     .error { margin: 0; color: var(--danger); white-space: pre-wrap; }
+    .defaults { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; }
+    .defaults legend { font-weight: 600; }
+    .defaults label { font-weight: normal; font-family: var(--mono); }
     .preview { min-height: 120px; background: #fff; border: 1px solid var(--border); border-radius: 4px; }
     .preview img { display: block; width: 100%; }
     .preview img.stale { opacity: 0.5; }
@@ -167,6 +189,15 @@ export class BrushEditorComponent implements OnDestroy {
       // It changed while it rendered: render it as it is now.
       if (this.editor.showing() && this.editor.text() !== text && !this.editor.problem()) this.renderPreview();
     });
+  }
+
+  protected readonly defaultKeys = BRUSH_DEFAULT_KEYS;
+  protected readonly profiles = PRESSURE_PROFILES;
+  protected readonly placeholders: Record<BrushDefaultKey, string> = { brush_size: '1.2', min_pressure: '0.3', max_pressure: '0.7', pressure_profile: '' };
+
+  protected setDefault(key: BrushDefaultKey, value: string) {
+    const brush = this.editor.brush();
+    if (brush) this.editor.change(setDefault(brush, key, value));
   }
 
   protected about(key: 'name' | 'description' | 'author', value: string) {

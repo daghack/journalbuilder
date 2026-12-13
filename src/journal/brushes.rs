@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub use darkly::brush::metadata::BrushDefault;
 use darkly::brush::portable::PortableBrush;
 use darkly::brush::wire::BrushWireType;
 use darkly::gpu::params::PortableValue;
@@ -41,6 +42,9 @@ pub struct BrushGraph {
     inputs: Vec<(String, f64)>,
     /// How SVG output draws it: its file's `svg:LOOK` tag.
     look: SvgLook,
+    /// The style settings its file starts a brush style in it with
+    /// (`defaults`: brush_size, min_pressure, ...), by name.
+    defaults: Vec<(String, BrushDefault)>,
 }
 
 impl PartialEq for BrushGraph {
@@ -118,6 +122,12 @@ impl BrushGraph {
         self.look
     }
 
+    /// The style settings its file starts a brush style in it with, by
+    /// name, in name order.
+    pub fn defaults(&self) -> &[(String, BrushDefault)] {
+        &self.defaults
+    }
+
     fn build(yaml: &str, name: &str, inputs: &[(String, f64)]) -> Result<BrushGraph, String> {
         let mut portable: PortableBrush = serde_yaml_ng::from_str(yaml).map_err(|e| format!("it isn't a Darkly brush: {}", e))?;
         let name = match portable.name.trim() {
@@ -125,6 +135,7 @@ impl BrushGraph {
             given => given.to_string(),
         };
         let look = SvgLook::from_tags(&portable.tags)?;
+        let defaults = portable.defaults.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         for (key, value) in inputs {
             set_input(&mut portable, key, *value)?;
         }
@@ -146,7 +157,7 @@ impl BrushGraph {
             })
             .collect();
         let graph = serde_json::to_string(&graph).map_err(|e| format!("its graph can't be written out: {}", e))?;
-        Ok(BrushGraph { name, source: yaml.to_string(), graph, fixed_noise, scaled: Mutex::new(Vec::new()), inputs: inputs.to_vec(), look })
+        Ok(BrushGraph { name, source: yaml.to_string(), graph, fixed_noise, scaled: Mutex::new(Vec::new()), inputs: inputs.to_vec(), look, defaults })
     }
 
     /// What it's called.

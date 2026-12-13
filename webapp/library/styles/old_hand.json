@@ -1,8 +1,9 @@
 {
+  "version": 2,
   "description": "A watcher's old hand: rough ink in the eldritch glyphs, the pen running dry and dipped again, so a wall of it is lighter and darker by turns.",
   "color": "#2b1d12",
   "brush": "Rough Ink",
-  "brush_size": 0.9,
+  "brush_size": 0.036,
   "min_pressure": 0.35,
   "max_pressure": 0.66,
   "pressure_profile": "taper",
@@ -22,5 +23,7 @@
   "glyphset": "eldritch",
   "size": 25,
   "glyph_tracking": 0.02,
-  "line_height": 1.18
+  "line_height": 1.18,
+  "pressure_wander_length": 0.48,
+  "clearance": 0.12
 }

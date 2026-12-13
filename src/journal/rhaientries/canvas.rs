@@ -404,7 +404,7 @@ impl TextRun {
 /// `art::moon` give them) in the style `styles` has under its name, or
 /// not at all without one; every style must name a part. In the parts'
 /// order (rhai maps are sorted), so the drawing is the same every run.
-fn add_parts(canvas: &mut Canvas, parts: Map, styles: Map) -> RhaiResult<Canvas> {
+pub(super) fn add_parts(canvas: &mut Canvas, parts: Map, styles: Map) -> RhaiResult<Canvas> {
     const CALLER: &str = "canvas.add";
     if let Some(name) = styles.keys().find(|k| !parts.contains_key(*k)) {
         let names: Vec<&str> = parts.keys().map(|k| k.as_str()).collect();
@@ -587,7 +587,7 @@ mod tests {
     }
 
     fn eval<T: Clone + 'static>(script: &str) -> T {
-        let setup = r#"let style = new_style(new_brush_style("black", "Ink Pen", 1.0, #{ max_pressure: 1.0 }), new_handwriting_style());"#;
+        let setup = r#"let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, max_pressure: 1.0 }), new_handwriting_style());"#;
         engine().engine.eval::<T>(&format!("{}\n{}", setup, script)).expect("script should evaluate")
     }
 
@@ -671,7 +671,7 @@ mod tests {
         // The thick stroke's width reaches past the thin one's, and which
         // reaches furthest changes as they're scaled.
         let ok: bool = eval(&format!("{}{}", NEAR, r#"
-            let thick = new_style(new_brush_style("black", "Ink Pen", 8.0, #{ max_pressure: 1.0 }), new_handwriting_style());
+            let thick = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 8.0, max_pressure: 1.0 }), new_handwriting_style());
             let c = new_canvas()
                 .add(new_line(vec2(0, 0), vec2(10, 10)), style)
                 .add(new_line(vec2(4, 4), vec2(6, 6)), thick)
@@ -698,7 +698,7 @@ mod tests {
 
     #[test]
     fn size_to_refuses_what_it_cant_fill() {
-        let setup = r#"let style = new_style(new_brush_style("black", "Ink Pen", 1.0, #{ max_pressure: 1.0 }), new_handwriting_style());
+        let setup = r#"let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, max_pressure: 1.0 }), new_handwriting_style());
             let c = new_canvas().add(new_line(vec2(0, 0), vec2(10, 10)), style);
             let page = new_page(#{ size: vec2(100, 100) });"#;
         for (script, want) in [

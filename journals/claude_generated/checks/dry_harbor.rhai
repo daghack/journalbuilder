@@ -41,9 +41,10 @@ for c in way {
 	if i >= 0 { s += cm.letters.sub_string(i, 1); }
 	assert(!cm.decoys.contains(c), "a blind way's letter is on the way through");
 }
+let maze_cells = cm.m.cells;
 for c in cm.decoys {
 	let open = 0;
-	for side in 0..4 { if cm.m.open[c][side] { open += 1; } }
+	for side in 0..4 { if maze_cells[c].open[side] { open += 1; } }
 	assert(open == 1, "a decoy that isn't at a blind end");
 }
 read.push(s);

@@ -58,7 +58,7 @@ fn cursive(o) { #{ hand: note_hand(o.size ?? 30.0, o.ink ?? inks::black()) } + o
 // by turns.
 fn old_hand(size) {
 	#{
-		style: new_style(new_brush_style(inks::black(), "Rough Ink", size * 0.035, #{
+		style: new_style(new_brush_style(inks::black(), "Rough Ink", #{ brush_size: size * 0.035,
 			min_pressure: 0.35, max_pressure: 0.66, pressure_profile: "taper", pressure_wander: 0.15,
 			pool: 0.25, pool_depth: 0.4, color_jitter: 0.05, ink_load: 0.36, redip_every: 70,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.04, glyph_position_jitter: [size * 0.03, size * 0.05], glyph_scale_jitter: 0.05, baseline_wander: size * 0.08 })),
@@ -71,7 +71,7 @@ fn old_hand(size) {
 // walled with, round and between its figures.
 fn wall_hand(size) {
 	#{
-		style: new_style(new_brush_style(sepia(), "Rough Ink", size * 0.04, #{
+		style: new_style(new_brush_style(sepia(), "Rough Ink", #{ brush_size: size * 0.04,
 			min_pressure: 0.3, max_pressure: 0.62, pressure_profile: "taper", pressure_wander: 0.2,
 			color_jitter: 0.08, ink_load: 0.45, redip_every: 90,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.05, glyph_position_jitter: [size * 0.04, size * 0.06], glyph_scale_jitter: 0.08, baseline_wander: size * 0.1 })),
@@ -84,7 +84,7 @@ fn wall_hand(size) {
 // seen, on ribbons and rings.
 fn loud_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.05, #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.05,
 			min_pressure: 0.5, max_pressure: 0.8, pressure_profile: "taper", pressure_wander: 0.2, color_jitter: 0.04,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_scale_jitter: 0.04 })),
 		type: new_type_style(glyphset("eldritch"), size, #{ glyph_tracking: 0.04 }),
@@ -96,7 +96,7 @@ fn loud_hand(size, ink) {
 // lifted as a writer's is, the lines not quite level.
 fn note_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.032, #{
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.032,
 			min_pressure: 0.3, max_pressure: 0.75, pressure_profile: "taper", pressure_wander: 0.25, color_jitter: 0.05,
 			ink_load: 0.6, redip_every: 120,
 		}), new_handwriting_style(#{ glyph_rotation_jitter: 0.03, glyph_position_jitter: [size * 0.02, size * 0.03], glyph_scale_jitter: 0.04, baseline_wander: size * 0.1 })),
@@ -110,7 +110,7 @@ fn note_hand(size, ink) {
 // don't taper away.
 fn figures_hand(size, ink) {
 	#{
-		style: new_style(new_brush_style(ink, "Rough Ink", size * 0.036, #{ min_pressure: 0.55, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.05 }),
+		style: new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: size * 0.036, min_pressure: 0.55, max_pressure: 0.75, pressure_profile: "constant", color_jitter: 0.05 }),
 			new_handwriting_style(#{ glyph_rotation_jitter: 0.04, glyph_position_jitter: [size * 0.028, size * 0.042], baseline_wander: size * 0.083 })),
 		type: new_type_style(glyphset("plain"), size, #{ glyph_tracking: 0.05 }),
 		paragraph: new_paragraph_style(#{ line_height: 1.3, line_start_jitter: size * 0.25, line_gap_jitter: size * 0.08 }),

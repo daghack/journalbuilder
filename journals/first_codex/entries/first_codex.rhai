@@ -14,9 +14,9 @@ let fill_radius = size * 0.75;
 let steady = new_handwriting_style();
 
 // Five faint passes trace each ring.
-let guide = new_style(new_brush_style("hsla(150, 30%, 50%, 0.1)", "Calligraphy", 2.15, #{ min_pressure: 0.375, max_pressure: 0.625 }), new_handwriting_style(#{ passes: 5 }));
-let ink = new_style(new_brush_style("rgba(0, 0, 0, 0.7)", "Calligraphy", 2.15, #{ min_pressure: 0.375, max_pressure: 0.625 }), steady);
-let wash = new_style(new_brush_style("hsla(150, 30%, 70%, 0.3)", "Calligraphy", 2.15, #{ min_pressure: 0.3, max_pressure: 0.5 }), steady);
+let guide = new_style(new_brush_style("hsla(150, 30%, 50%, 0.1)", "Calligraphy", #{ brush_size: 2.15, min_pressure: 0.375, max_pressure: 0.625 }), new_handwriting_style(#{ passes: 5 }));
+let ink = new_style(new_brush_style("rgba(0, 0, 0, 0.7)", "Calligraphy", #{ brush_size: 2.15, min_pressure: 0.375, max_pressure: 0.625 }), steady);
+let wash = new_style(new_brush_style("hsla(150, 30%, 70%, 0.3)", "Calligraphy", #{ brush_size: 2.15, min_pressure: 0.3, max_pressure: 0.5 }), steady);
 
 let font = ternary_glyphset("balanced_ternary");
 let codex = new_canvas();

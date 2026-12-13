@@ -1,5 +1,7 @@
 name: Cinder
 description: A thing burnt through and coming apart. The stroke is charred black, ragged at its edge, and flakes of it are lifting off and going up the page, thick about the stroke and thinning as they rise.
+defaults:
+  brush_size: 20.0
 nodes:
   brush_settings:
     type: brush_settings

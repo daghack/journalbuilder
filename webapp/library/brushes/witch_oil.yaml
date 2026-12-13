@@ -1,5 +1,10 @@
 name: Witch Oil
 description: A film of something that isn't oil, its colours running in bands through the spectrum and back as a slick's do on black water, the bands lying where they lie on the page whatever stroke uncovers them.
+defaults:
+  brush_size: 22.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

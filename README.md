@@ -129,7 +129,7 @@ An entry script fills in `journal_entry` with pages, each holding one or
 more canvases of strokes:
 
 ```rhai
-let ink = new_style(new_brush_style("rgba(0, 0, 0, 0.8)", "Calligraphy", 2.0, #{ min_pressure: 0.4, max_pressure: 0.6 }), new_handwriting_style());
+let ink = new_style(new_brush_style("rgba(0, 0, 0, 0.8)", "Calligraphy", #{ brush_size: 2.0, min_pressure: 0.4, max_pressure: 0.6 }), new_handwriting_style());
 
 let canvas = new_canvas()
 	.add(new_circle(vec2(0.0, 0.0), 100.0), ink)
@@ -148,7 +148,7 @@ What to know:
   then one map of everything optional, which can be left out:
   `path.hatch(4, #{ angle: 0.3 })`. Constructors' options also set any
   property of what they make, checked as setting it is:
-  `new_brush_style("black", "Ink Pen", 1.6, #{ pressure_profile: "taper" })`.
+  `new_brush_style("black", "Ink Pen", #{ brush_size: 1.6, pressure_profile: "taper" })`.
   Text calls take one settings map, `#{ style, type, paragraph }` and
   the call's own options, as layout roles do, so a role can be passed
   straight in. Canvases, pages, the entry, avoidance trees and lock
@@ -168,7 +168,7 @@ What to know:
   `new_style(brush_style, handwriting_style)`, the ink and the hand, their
   settings read and set on the style as one (`style.color`,
   `style.passes`). `default_style()` is black, in an Ink Pen 1.2 wide.
-- **Brush styles.** `new_brush_style(color, brush, brush_size)` picks a
+- **Brush styles.** `new_brush_style(color, brush, #{ brush_size })` picks a
   Darkly brush; `brush_size` is how wide its marks are, and pressure, from
   `min_pressure` to `max_pressure` (0.3 to 0.7 by default), how heavy. In
   SVG output a stroke is `brush_size * max_pressure` wide.
@@ -356,7 +356,7 @@ Give one the text (**flows**), how each kind of text and stroke looks
 (**roles**) and the drawings (**art**), and add the pages it returns:
 
 ```rhai
-let ink = new_style(new_brush_style("rgba(30, 20, 20, 0.9)", "Ink Pen", 3.0, #{ min_pressure: 0.4, max_pressure: 0.9 }), new_handwriting_style());
+let ink = new_style(new_brush_style("rgba(30, 20, 20, 0.9)", "Ink Pen", #{ brush_size: 3.0, min_pressure: 0.4, max_pressure: 0.9 }), new_handwriting_style());
 let red = ink;
 red.color = "darkred";
 let plain = glyphset("plain");

@@ -1,5 +1,10 @@
 name: Tidemark
 description: Where water stood on the page and dried. Inside the stain the paper is barely darker; at its edge the water left a tide line, sharp outside and fading in, wandering far from the stroke and back, and a fainter line inside where it stood a while longer, for leaves left out in the rain and books that have been wept on.
+defaults:
+  brush_size: 24.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

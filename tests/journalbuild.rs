@@ -8,7 +8,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_journalbuild");
 
 const DRAWS: &str = r#"
 let canvas = new_canvas();
-canvas.add(new_circle(vec2(0.0, 0.0), 60.0), new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style()));
+canvas.add(new_circle(vec2(0.0, 0.0), 60.0), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
 journal_entry.add(new_page().add(canvas));
 "#;
 

@@ -19,7 +19,7 @@ fn fails(script: &str) -> String {
 }
 
 const SETUP: &str = r#"
-    let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+    let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
     let plain = glyphset("plain");
 "#;
 
@@ -30,7 +30,7 @@ fn constructors_take_every_settable_property() {
     for (made, set, props) in [
         ("new_page(#{OPTS})", "new_page()", r#"name: "p" | size: vec2(10, 20) | margin: 3.0 | svg_style: ()"#),
         ("new_canvas(#{OPTS})", "new_canvas()", r#"name: "c""#),
-        ("new_brush_style(\"red\", \"Ink Pen\", 2.0, #{OPTS})", "new_brush_style(\"red\", \"Ink Pen\", 2.0)",
+        ("new_brush_style(\"red\", \"Ink Pen\", #{OPTS})", "new_brush_style(\"red\", \"Ink Pen\")",
             r#"color: "blue" | brush: "Calligraphy" | brush_size: 3.0 | min_pressure: 0.1 | max_pressure: 0.9 | pressure_profile: "taper" | pressure_wander: 0.2 | pressure_wander_length: 9.0 | pool: 0.4 | pool_depth: 0.5 | ink_load: 0.4 | redip_every: 30.0 | redip_by: "length""#),
         ("new_handwriting_style(#{OPTS})", "new_handwriting_style()",
             "passes: 3 | pass_end_jitter: 2.0 | stroke_point_jitter: 1.0 | stroke_warp: 1.5 | stroke_warp_length: 8.0 | glyph_position_jitter: [1.0, 2.0] | glyph_rotation_jitter: 0.1 | glyph_scale_jitter: 0.2 | baseline_wander: 4.0"),
@@ -63,7 +63,7 @@ fn constructor_options_check_as_properties_do() {
     for (script, want) in [
         ("new_page(#{ nme: \"p\" })", "new_page: unknown option 'nme'; options: name, size, margin, svg_style"),
         ("new_page(#{ name: \"a b\" })", "new_page: page.name: invalid name 'a b'"),
-        ("new_brush_style(\"red\", \"Ink Pen\", 1.0, #{ pool: -1 })", "new_brush_style: 'pool' can't be negative"),
+        ("new_brush_style(\"red\", \"Ink Pen\", #{ brush_size: 1.0, pool: -1 })", "new_brush_style: 'pool' can't be negative"),
         ("new_handwriting_style(#{ passes: 0 })", "new_handwriting_style: 'passes' should be from 1 to 64"),
         ("new_type_style(glyphset(\"plain\"), 10, #{ glyph_tracking: -1 })", "new_type_style: 'glyph_tracking' must be above -0.5"),
         ("new_paragraph_style(#{ align: \"middle\" })", "new_paragraph_style: unknown align 'middle'"),
@@ -89,12 +89,27 @@ fn text_calls_take_a_style_a_type_and_a_paragraph() {
         let block = write_block("lorem ipsum dolor sit amet consectetur adipiscing elit sed do", vec2(0, 0), 200, role);
         `${{a.bounds()}}` == `${{b.bounds()}}` && block.bottom > 3.0 * 1.4 * 20.0 - 0.01
     "#, SETUP)));
+    // write_along: what doesn't fit comes back, and where the text ends,
+    // to go on from; a sentence's end cuts it back.
+    assert!(eval_bool(&format!(r#"{}
+        let role = #{{ style: ink, type: new_type_style(plain, 20.0) }};
+        let line = new_line(vec2(0, 0), vec2(300, 0));
+        let a = line.write_along("lorem ipsum dolor sit amet consectetur adipiscing elit", role);
+        let b = line.write_along("lorem", role + #{{ from: a.length }});
+        let c = line.write_along("lorem ipsum. dolor sit amet consectetur adipiscing elit", role + #{{ stop_at: "sentence" }});
+        a.rest != "" && a.rest.starts_with("a") == false && a.length > 100.0 && a.length <= 300.0
+            && b.length > a.length && c.rest.starts_with("dolor") && c.length < 160.0
+    "#, SETUP)));
     for (script, want) in [
         ("write_line(\"a\", vec2(0, 0), #{ type: new_type_style(plain, 10), colour: 1 })", "write_line: unknown option 'colour'"),
         ("write_line(\"a\", vec2(0, 0), #{ style: ink, type: #{ glyphset: plain } })", "write_line: the type has no 'glyph_scale'"),
         ("new_line(vec2(0, 0), vec2(99, 0)).fill_with_text(\"a\", #{ style: ink, type: #{ glyph_scale: 10 } })", "fill_with_text: the type has no 'glyphset'"),
         ("write_line(\"a\", vec2(0, 0), #{ type: new_type_style(plain, 10), style: #{ glyph_scale_jitter: 1.5 } })", "'glyph_scale_jitter' is a fraction either way, below 1"),
         ("write_line(\"a\", vec2(0, 0), #{ type: new_type_style(plain, 10), paragraph: 3 })", "should be a paragraph_style or a map of its settings"),
+        ("new_line(vec2(0, 0), vec2(99, 0)).write_along(\"a\", #{ style: ink, type: new_type_style(plain, 10), along: 1 })", "path.write_along: unknown option 'along'"),
+        ("new_line(vec2(0, 0), vec2(99, 0)).write_along(\"a\", #{ style: ink, type: new_type_style(plain, 10), stop_at: \"page\" })", "'stop_at' should be \"glyph\", \"word\" or \"sentence\""),
+        ("new_line(vec2(0, 0), vec2(99, 0)).write_along(\"a\", #{ style: ink, type: new_type_style(plain, 10), scale_along: |d| -1.0 })", "'scale_along' should give a positive number"),
+        ("new_line(vec2(0, 0), vec2(99, 0)).write_along(\"a\", #{ style: ink, type: new_type_style(plain, 10), flip: 1 })", "'flip' should be true or false"),
     ] {
         let err = fails(&format!("{}\n{};", SETUP, script));
         assert!(err.contains(want), "{}: {}", want, err);
@@ -112,7 +127,7 @@ fn strokes_draw_on_their_canvas_stream() {
     let next = |jitter: f64| -> f64 {
         engine().engine.eval::<f64>(&format!(r#"
             seed(5);
-            let style = new_style(new_brush_style("navy", "Ink Pen", 1.2, #{{ color_jitter: {} }}), new_handwriting_style(#{{ passes: 3 }}));
+            let style = new_style(new_brush_style("navy", "Ink Pen", #{{ brush_size: 1.2, color_jitter: {} }}), new_handwriting_style(#{{ passes: 3 }}));
             new_canvas().add(new_line(vec2(0, 0), vec2(50, 0)), style);
             random_range(0.0, 1.0)
         "#, jitter)).unwrap()
@@ -127,7 +142,7 @@ fn strokes_draw_on_their_canvas_stream() {
     let second = |strokes: usize, before: &str| -> String {
         engine().engine.eval::<String>(&format!(r#"
             seed(5);
-            let style = new_style(new_brush_style("navy", "Ink Pen", 1.2), new_handwriting_style(#{{ passes: 3, pass_end_jitter: 4.0 }}));
+            let style = new_style(new_brush_style("navy", "Ink Pen", #{{ brush_size: 1.2 }}), new_handwriting_style(#{{ passes: 3, pass_end_jitter: 4.0 }}));
             let first = new_canvas();
             for i in 0..{} {{ first.add(new_line(vec2(0, i), vec2(50, i)), style); }}
             {}
@@ -141,16 +156,16 @@ fn strokes_draw_on_their_canvas_stream() {
     assert_eq!(second(0, ""), second(0, "seed(5); new_canvas();"));
     // A copy draws differently from what it's copied from.
     assert!(eval_bool(r#"
-        let style = new_style(new_brush_style("navy", "Ink Pen", 1.2), new_handwriting_style(#{ passes: 3, pass_end_jitter: 4.0 }));
+        let style = new_style(new_brush_style("navy", "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style(#{ passes: 3, pass_end_jitter: 4.0 }));
         let a = new_canvas();
         let b = a.copy();
         let c = a.translated(vec2(0, 0));
         for x in [a, b, c] { x.add(new_line(vec2(0, 0), vec2(50, 0)), style); }
         `${a.bounds()}` != `${b.bounds()}` && `${a.bounds()}` != `${c.bounds()}` && `${b.bounds()}` != `${c.bounds()}`
     "#));
-    assert!(engine().engine.eval::<f64>(r#"new_brush_style("navy", "Ink Pen", 1.2, #{ color_jitter: 0.05 }).color_jitter"#).unwrap() == 0.05);
+    assert!(engine().engine.eval::<f64>(r#"new_brush_style("navy", "Ink Pen", #{ brush_size: 1.2, color_jitter: 0.05 }).color_jitter"#).unwrap() == 0.05);
     assert!(engine().engine.eval::<f64>(r#"let s = default_style(); s.color_jitter = 0.2; s.color_jitter"#).unwrap() == 0.2);
-    assert!(engine().engine.eval::<rhai::Dynamic>(r#"new_brush_style("navy", "Ink Pen", 1.2, #{ color_jitter: 1.5 })"#).is_err());
+    assert!(engine().engine.eval::<rhai::Dynamic>(r#"new_brush_style("navy", "Ink Pen", #{ brush_size: 1.2, color_jitter: 1.5 })"#).is_err());
 }
 
 #[test]
@@ -201,7 +216,7 @@ fn shapes_and_points_along() {
 fn books_number_name_and_list_pages() {
     assert!(eval_bool(r#"
         let book = new_book(#{ first: 3 });
-        let p = new_page().add(new_canvas().add(new_line(vec2(0, 0), vec2(1, 0)), new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style())));
+        let p = new_page().add(new_canvas().add(new_line(vec2(0, 0), vec2(1, 0)), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style())));
         let first = book.next;
         book.add("pens", p);
         book.add("pens", p);
@@ -221,14 +236,14 @@ fn books_number_name_and_list_pages() {
 #[test]
 fn canvas_add_takes_parts_and_canvases() {
     assert!(eval_bool(r#"
-        let ink = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+        let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
         let moon = art::moon(vec2(0, 0), 10, 0.3);
         let all = new_canvas().add(moon, #{ outline: ink, terminator: ink });
         let one = new_canvas().add(moon.outline, ink).add(moon.terminator, ink);
         let parts = new_canvas().add([one, one.copy()]);
         `${all.bounds()}` == `${one.bounds()}` && `${parts.bounds()}` == `${one.bounds()}`
     "#));
-    let err = fails("let ink = new_style(new_brush_style(\"black\", \"Ink Pen\", 1.0), new_handwriting_style());\nnew_canvas().add(art::moon(vec2(0, 0), 10, 0.3), #{ rim: ink });");
+    let err = fails("let ink = new_style(new_brush_style(\"black\", \"Ink Pen\", #{ brush_size: 1.0 }), new_handwriting_style());\nnew_canvas().add(art::moon(vec2(0, 0), 10, 0.3), #{ rim: ink });");
     assert!(err.contains("there's no part 'rim' to style"), "{}", err);
 }
 
@@ -238,4 +253,24 @@ fn lenient_symbols_keep_what_the_base_writes() {
         symbols(27, "  It's a — test, 2 go!", #{ lenient: true }).text() == "ITS A TEST GO"
             && symbols(10, "a1-2 3", #{ lenient: true }).text() == "123"
     "#));
+}
+
+#[test]
+fn glyphs_give_their_parts_and_are_styled_by_them() {
+    assert!(eval_bool(r#"
+        let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
+        let pig = glyphset("figures").glyph("pig", #{ scale: 100.0, position: vec2(50, 50) });
+        let parts = pig.parts();
+        let styles = #{};
+        for name in parts.keys() { styles[name] = ink; }
+        let by_parts = new_canvas().add(pig, styles);
+        let whole = new_canvas().add(pig, ink);
+        let a = glyphset("plain").glyph("a").parts();
+        parts.keys().contains("outline") && parts.keys().contains("tail")
+            && `${by_parts.bounds()}` == `${whole.bounds()}`
+            && a.keys() == ["glyph"]
+            && glyphset("plain").glyphs(" ")[0].parts().is_empty()
+    "#));
+    let err = fails(&format!("{}\nnew_canvas().add(glyphset(\"figures\").glyph(\"pig\"), #{{ wings: ink }});", SETUP));
+    assert!(err.contains("there's no part 'wings' to style"), "{}", err);
 }

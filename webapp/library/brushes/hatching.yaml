@@ -1,5 +1,10 @@
 name: Hatching
 description: An engraver's shading in a single stroke. Every dab is a fine line cut at one slant across the page, whichever way the stroke runs, so a stroke lays a band of even hatching, and pressed harder a second set crosses it at the other slant; the lines swell in the middle and taper at their ends, each a hair off true.
+defaults:
+  brush_size: 36.0
+  max_pressure: 0.7
+  min_pressure: 0.7
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

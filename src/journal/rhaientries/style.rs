@@ -1,10 +1,12 @@
 //! Styles for rhai scripts: what strokes are drawn in.
 //!
 //! ```rhai
-//! // The ink: a colour (or gradient), a Darkly brush and how wide its marks are.
-//! let ink = new_brush_style("#253443", "Ink Pen", 1.2);
-//! let pen = new_brush_style("#253443", "Ink Pen", 1.2, #{
-//!     min_pressure: 0.4, max_pressure: 0.8,   // default 0.3 and 0.7
+//! // The ink: a colour (or gradient) and a Darkly brush, as the brush's
+//! // file's defaults say to draw it.
+//! let ink = new_brush_style("#253443", "Ink Pen");
+//! let pen = new_brush_style("#253443", "Ink Pen", #{
+//!     brush_size: 1.2,                        // how wide its marks are (default the brush's, or 1.2)
+//!     min_pressure: 0.4, max_pressure: 0.8,   // default the brush's, or 0.3 and 0.7
 //!     pressure_profile: "taper",              // or "ramp" (the default), "constant" or "pointed"
 //!                                             // (heavy going down, hairline going up)
 //!     pressure_wander: 0.2,                   // pressure wandering 20% either way (default 0)
@@ -52,7 +54,7 @@
 //! from a fresh dip; a path that isn't a glyph counts as one.
 
 use rand::RngCore;
-use rhai::{Dynamic, Engine, Map};
+use rhai::{Dynamic, Engine, Map, FLOAT};
 
 use std::sync::Arc;
 
@@ -61,7 +63,7 @@ use super::gradient;
 use super::options::{above_zero, at_least_zero, one_of, register_settings, setting_number, Settings};
 use super::RhaiResult;
 use crate::journal::affine::Affine;
-use crate::journal::brushes::BrushGraph;
+use crate::journal::brushes::{BrushDefault, BrushGraph};
 use crate::journal::canvas::{css, parse_color, Brush, ColorJitter, InkRun, PressureProfile, StrokeColor};
 use crate::journal::gradient::Gradient;
 use crate::journal::canvas::StrokeStyle as JournalStrokeStyle;
@@ -117,11 +119,32 @@ fn brush_named(caller: &str, value: &Dynamic) -> RhaiResult<Arc<BrushGraph>> {
 }
 
 impl BrushStyle {
-    fn new(caller: &str, color: &Dynamic, brush: &Dynamic, brush_size: &Dynamic) -> RhaiResult<BrushStyle> {
+    /// `color` in `brush`, set as its file's defaults say.
+    fn new(caller: &str, color: &Dynamic, brush: &Dynamic) -> RhaiResult<BrushStyle> {
         let mut style = BrushStyle::with_brush(brush_named(caller, brush)?);
+        style.apply_defaults(caller)?;
         style.set(caller, "color", color)?;
-        style.set(caller, "brush_size", brush_size)?;
         Ok(style)
+    }
+
+    /// The settings its brush's file starts a style in it with: any brush
+    /// style setting but its colour, brush and inputs (which the file sets
+    /// on its nodes).
+    fn apply_defaults(&mut self, caller: &str) -> RhaiResult<()> {
+        let brush = self.brush.clone();
+        let what = format!("{}: brush '{}''s defaults", caller, brush.name());
+        for (key, value) in brush.defaults() {
+            if matches!(key.as_str(), "color" | "brush" | "inputs") || !Self::KEYS.contains(&key.as_str()) {
+                let settable: Vec<&str> = Self::KEYS.iter().copied().filter(|k| !matches!(*k, "color" | "brush" | "inputs")).collect();
+                return Err(format!("{}: '{}' isn't one a brush can give (it can give {})", what, key, settable.join(", ")).into());
+            }
+            let value = match value {
+                BrushDefault::Number(n) => Dynamic::from_float(*n as FLOAT),
+                BrushDefault::Text(t) => Dynamic::from(t.clone()),
+            };
+            self.set(&what, key, &value)?;
+        }
+        self.check(&what)
     }
     /// Black in `brush`, 1.2 wide, pressing from 0.3 to 0.7.
     fn with_brush(brush: Arc<BrushGraph>) -> BrushStyle {
@@ -540,10 +563,13 @@ impl From<&Style> for JournalStrokeStyle {
 pub(super) fn register(engine: &mut Engine) {
     engine.register_type_with_name::<BrushStyle>("BrushStyle");
     register_settings::<BrushStyle>(engine);
-    let new_brush_style = |color: Dynamic, brush: Dynamic, brush_size: Dynamic| BrushStyle::new("new_brush_style", &color, &brush, &brush_size);
-    engine.register_fn("new_brush_style", new_brush_style);
-    engine.register_fn("new_brush_style", move |color: Dynamic, brush: Dynamic, brush_size: Dynamic, options: Map| {
-        new_brush_style(color, brush, brush_size)?.with("new_brush_style", &options)
+    engine.register_fn("new_brush_style", |color: Dynamic, brush: Dynamic| BrushStyle::new("new_brush_style", &color, &brush));
+    engine.register_fn("new_brush_style", |color: Dynamic, brush: Dynamic, options: Dynamic| -> RhaiResult<BrushStyle> {
+        const CALLER: &str = "new_brush_style";
+        let options = options.try_cast::<Map>().ok_or_else(|| -> Box<rhai::EvalAltResult> {
+            format!("{}: its third argument is its options, a map; a size goes in them: new_brush_style(colour, brush, #{{ brush_size: 2.0 }})", CALLER).into()
+        })?;
+        BrushStyle::new(CALLER, &color, &brush)?.with(CALLER, &options)
     });
 
     engine.register_type_with_name::<HandwritingStyle>("HandwritingStyle");

@@ -232,6 +232,24 @@ export function setAbout(brush: BrushFile, key: 'name' | 'description' | 'author
   return next;
 }
 
+/** The defaults a brush file's form sets, and the pressure profiles it can give. */
+export const BRUSH_DEFAULT_KEYS = ['brush_size', 'min_pressure', 'max_pressure', 'pressure_profile'] as const;
+export type BrushDefaultKey = (typeof BRUSH_DEFAULT_KEYS)[number];
+export const PRESSURE_PROFILES = ['ramp', 'taper', 'constant', 'pointed'];
+
+/** The brush with its default `key` set to `value`, or left out if `value` is empty (a number that isn't one, or ''). */
+export function setDefault(brush: BrushFile, key: BrushDefaultKey, value: string): BrushFile {
+  const defaults = { ...(brush.defaults ?? {}) };
+  const text = value.trim();
+  if (!text) delete defaults[key];
+  else if (key === 'pressure_profile') defaults[key] = text;
+  else if (Number.isFinite(Number(text))) defaults[key] = Number(text);
+  else return brush;
+  const next: BrushFile = { ...brush, defaults };
+  if (!Object.keys(defaults).length) delete next.defaults;
+  return next;
+}
+
 /** `brush` without empty lists, as a file leaves them out. */
 function tidy(brush: BrushFile): BrushFile {
   const next = { ...brush };

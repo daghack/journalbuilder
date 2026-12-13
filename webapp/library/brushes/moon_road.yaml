@@ -1,6 +1,11 @@
 name: Moon Road
 description: The moon's road on the water, glints laid close and long down the stroke, wider the harder it's pressed; stroke it down from under the moon, lightly at the horizon and hard at your feet.
 tags: ["svg:dashed"]
+defaults:
+  brush_size: 26.0
+  max_pressure: 1.0
+  min_pressure: 0.08
+  pressure_profile: ramp
 nodes:
   brush_settings:
     type: brush_settings

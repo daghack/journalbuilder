@@ -13,8 +13,11 @@
 //!   glyphsets by name.
 //!
 //! `glyph_position_jitter` and `baseline_wander` are in glyph scales here,
-//! wherever they're written, so they follow its size. `size` and `color` are
-//! its options.
+//! wherever they're written, so they follow its size; and in a file of
+//! `version` 2, every length (`LENGTHS`: its brush's size, its hand's
+//! jitters and warp, its paragraph's clearance and jitters) is too, those
+//! it leaves out taking `LENGTH_DEFAULTS`. In an older file they're in
+//! canvas units. `size` and `color` are its options.
 //!
 //! `text_style` gives back the bundle with the style, type and paragraph
 //! whole (each a map's settings over the defaults), and the spans if it has
@@ -40,7 +43,66 @@ use crate::journal::fonts::FontBook;
 const KEYS: [&str; 4] = ["style", "type", "paragraph", "spans"];
 
 /// A style file's keys that aren't one of its settings as it is.
-const OTHER_KEYS: [&str; 5] = ["description", "example", "size", "glyphset", "spans"];
+const OTHER_KEYS: [&str; 6] = ["version", "description", "example", "size", "glyphset", "spans"];
+
+/// The version of style file whose lengths are all in glyph scales.
+pub const VERSION: i64 = 2;
+
+/// What a style file of version 2 gives in glyph scales besides
+/// `IN_GLYPH_SCALES`: its style's lengths and its paragraph's.
+pub(super) const STYLE_LENGTHS: [&str; 6] = ["brush_size", "pressure_wander_length", "pass_end_jitter", "stroke_point_jitter", "stroke_warp", "stroke_warp_length"];
+pub(super) const PARAGRAPH_LENGTHS: [&str; 4] = ["clearance", "line_start_jitter", "line_gap_jitter", "overhang"];
+
+/// What a style file of version 1 took a length it left out to be, in
+/// canvas units; those not here were 0.
+const OLD_LENGTH_DEFAULTS: [(&str, f64); 4] = [("brush_size", 1.2), ("pressure_wander_length", 12.0), ("stroke_warp_length", 20.0), ("clearance", 3.0)];
+
+/// A style file of version 1, of size `size`, as a file of version 2: its
+/// lengths, its spans' and its lines', in glyph scales; those it left out
+/// given, if their defaults differ (and they'd do anything); as the web
+/// editor's `upgradeStyle` does.
+pub(super) fn upgrade(mut file: serde_json::Map<String, serde_json::Value>, size: f64) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::{json, Value};
+    let lengths = [&STYLE_LENGTHS[..], &PARAGRAPH_LENGTHS[..]].concat();
+    let in_scales = |v: f64| json!((v / size * 1e4).round() / 1e4);
+    let scaled = |settings: &mut serde_json::Map<String, Value>| {
+        for key in &lengths {
+            if let Some(v) = settings.get(*key).and_then(Value::as_f64) {
+                settings.insert(key.to_string(), in_scales(v));
+            }
+        }
+    };
+    scaled(&mut file);
+    for (key, old) in OLD_LENGTH_DEFAULTS {
+        let new = LENGTH_DEFAULTS.iter().find(|(k, _)| *k == key).map_or(0.0, |(_, v)| *v);
+        if !file.contains_key(key) && in_scales(old) != json!(new) {
+            file.insert(key.to_string(), in_scales(old));
+        }
+    }
+    for (length, needs) in [("pressure_wander_length", "pressure_wander"), ("stroke_warp_length", "stroke_warp")] {
+        if file.get(needs).and_then(Value::as_f64).unwrap_or(0.0) == 0.0 {
+            file.remove(length);
+        }
+    }
+    for rule in ["underline", "strike"] {
+        if let Some(style) = file.get_mut(rule).and_then(|r| r.get_mut("style")).and_then(Value::as_object_mut) {
+            scaled(style);
+        }
+    }
+    for span in file.get_mut("spans").and_then(Value::as_object_mut).into_iter().flat_map(|spans| spans.values_mut()) {
+        if let Some(style) = span.get_mut("style").and_then(Value::as_object_mut) {
+            scaled(style);
+        }
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("version".into(), json!(VERSION));
+    out.extend(file);
+    out
+}
+
+/// What a style file of version 2 takes a length it leaves out to be, in
+/// glyph scales; those not here are 0 either way.
+pub(super) const LENGTH_DEFAULTS: [(&str, f64); 4] = [("brush_size", 0.05), ("pressure_wander_length", 0.5), ("stroke_warp_length", 0.8), ("clearance", 0.1)];
 
 /// What a style file gives in glyph scales, which a style has in canvas units.
 pub(super) const IN_GLYPH_SCALES: [&str; 2] = ["glyph_position_jitter", "baseline_wander"];
@@ -65,6 +127,8 @@ pub struct TextStyleFile {
     pub description: String,
     /// The text it previews with, if it gives any.
     pub example: Option<String>,
+    /// Whether all its lengths are in glyph scales: a file of version 2.
+    in_glyph_scales: bool,
 }
 
 impl TextStyleLibrary {
@@ -110,6 +174,14 @@ impl TextStyleFile {
         let type_keys: Vec<&str> = TypeStyle::KEYS.iter().copied().filter(|key| !["glyphset", "glyph_scale"].contains(key)).collect();
         let known = [&OTHER_KEYS[..], Style::KEYS, &type_keys, ParagraphStyle::KEYS].concat();
         check_keys(&what, &settings, &known).map_err(|e| unwrap_runtime(&e))?;
+        let in_glyph_scales = match settings.remove("version") {
+            None => false,
+            Some(v) => match v.as_int() {
+                Ok(1) => false,
+                Ok(VERSION) => true,
+                _ => return Err(format!("{}: 'version' should be 1 or {}, got {}", what, VERSION, v)),
+            },
+        };
         let mut text = |key: &str| match settings.remove(key) {
             None => Ok(None),
             Some(value) => value.into_string().map(Some).map_err(|t| format!("{}: '{}' should be a string, got {}", what, key, t)),
@@ -121,7 +193,7 @@ impl TextStyleFile {
         let mut defaults = Map::new();
         defaults.insert("color".into(), color);
         defaults.insert("size".into(), settings.remove("size").unwrap_or(Dynamic::UNIT));
-        Ok(TextStyleFile { name: name.to_string(), settings, defaults, description, example })
+        Ok(TextStyleFile { name: name.to_string(), settings, defaults, description, example, in_glyph_scales })
     }
 
     fn what(&self) -> String {
@@ -139,31 +211,64 @@ impl TextStyleFile {
         let what = self.what();
         let o = over_defaults(&what, &self.defaults, given)?;
         let size = &o["size"];
+        let scales = Scales { size, all: self.in_glyph_scales };
         let mut style = self.settings_of(Style::KEYS);
+        let mut paragraph = self.settings_of(ParagraphStyle::KEYS);
+        // A length left out of a file in glyph scales is its default, in glyph
+        // scales too, when there's a size to measure it by.
+        if self.in_glyph_scales && !size.is_unit() {
+            for (key, default) in LENGTH_DEFAULTS {
+                let settings = if PARAGRAPH_LENGTHS.contains(&key) { &mut paragraph } else { &mut style };
+                settings.entry(key.into()).or_insert_with(|| Dynamic::from_float(default as FLOAT));
+            }
+        }
         style.insert("color".into(), o["color"].clone());
-        let mut type_ = type_settings(&what, book, self.settings_of(TypeStyle::KEYS), size)?;
+        let mut type_ = type_settings(&what, book, self.settings_of(TypeStyle::KEYS), &scales)?;
         if !size.is_unit() {
             type_.insert("glyph_scale".into(), size.clone());
         }
         let mut bundle = Map::new();
-        bundle.insert("style".into(), Dynamic::from_map(style_settings(&what, style, size)?));
+        bundle.insert("style".into(), Dynamic::from_map(style_settings(&what, style, &scales)?));
         bundle.insert("type".into(), Dynamic::from_map(type_));
-        bundle.insert("paragraph".into(), Dynamic::from_map(self.settings_of(ParagraphStyle::KEYS)));
+        bundle.insert("paragraph".into(), Dynamic::from_map(in_canvas_units(&what, paragraph, scales.paragraph_keys(), size)?));
         if let Some(spans) = self.settings.get("spans") {
-            bundle.insert("spans".into(), span_settings(&what, book, spans, size)?);
+            bundle.insert("spans".into(), span_settings(&what, book, spans, &scales)?);
         }
         whole(&what, bundle).map_err(|e| unwrap_runtime(&e))
     }
 }
 
+/// What a file's settings are measured by: its size, and whether all its
+/// lengths are in glyph scales of it (version 2) or only `IN_GLYPH_SCALES`.
+struct Scales<'a> {
+    size: &'a Dynamic,
+    all: bool,
+}
+
+impl Scales<'_> {
+    fn style_keys(&self) -> Vec<&'static str> {
+        if self.all { [&IN_GLYPH_SCALES[..], &STYLE_LENGTHS[..]].concat() } else { IN_GLYPH_SCALES.to_vec() }
+    }
+    fn paragraph_keys(&self) -> Vec<&'static str> {
+        if self.all { PARAGRAPH_LENGTHS.to_vec() } else { Vec::new() }
+    }
+}
+
 /// A map of style settings as a file has them, as a style takes them: its
 /// colour's gradient made one, and what's in glyph scales in canvas units.
-fn style_settings(what: &str, mut style: Map, size: &Dynamic) -> Result<Map, String> {
+fn style_settings(what: &str, mut style: Map, scales: &Scales) -> Result<Map, String> {
     if let Some(color) = style.get("color") {
         let color = gradient::colour_option(color).map_err(|e| format!("{}: 'color': {}", what, unwrap_runtime(&e)))?;
         style.insert("color".into(), color);
     }
-    for key in IN_GLYPH_SCALES {
+    in_canvas_units(what, style, scales.style_keys(), scales.size)
+}
+
+/// `settings` with those of `keys` it has, in glyph scales, in canvas
+/// units: times `size`.
+fn in_canvas_units(what: &str, mut settings: Map, keys: Vec<&str>, size: &Dynamic) -> Result<Map, String> {
+    let style = &mut settings;
+    for key in keys {
         let Some(fraction) = style.get(key) else { continue };
         if size.is_unit() {
             return Err(format!("{}: '{}' is in glyph scales, so it needs a 'size'", what, key));
@@ -177,12 +282,12 @@ fn style_settings(what: &str, mut style: Map, size: &Dynamic) -> Result<Map, Str
         };
         style.insert(key.into(), canvas_units.map_err(|e| unwrap_runtime(&e))?);
     }
-    Ok(style)
+    Ok(settings)
 }
 
 /// A map of type settings as a file has them, as a type takes them: its
 /// glyphset found by name, and its lines' style settings as a style takes them.
-fn type_settings(what: &str, book: &FontBook, mut type_: Map, size: &Dynamic) -> Result<Map, String> {
+fn type_settings(what: &str, book: &FontBook, mut type_: Map, scales: &Scales) -> Result<Map, String> {
     if let Some(glyphset) = type_.get("glyphset") {
         let name = glyphset.clone().into_string().map_err(|t| format!("{}: 'glyphset' should be a glyphset's name, got {}", what, t))?;
         let glyphset = glyphs::named(book, "glyphset", &name).map_err(|e| format!("{}: {}", what, unwrap_runtime(&e)))?;
@@ -191,7 +296,7 @@ fn type_settings(what: &str, book: &FontBook, mut type_: Map, size: &Dynamic) ->
     for key in RULES {
         let Some(mut rule) = type_.get(key).and_then(|rule| rule.clone().try_cast::<Map>()) else { continue };
         let Some(style) = rule.get("style").and_then(|style| style.clone().try_cast::<Map>()) else { continue };
-        rule.insert("style".into(), Dynamic::from_map(style_settings(what, style, size)?));
+        rule.insert("style".into(), Dynamic::from_map(style_settings(what, style, scales)?));
         type_.insert(key.into(), Dynamic::from_map(rule));
     }
     Ok(type_)
@@ -199,15 +304,15 @@ fn type_settings(what: &str, book: &FontBook, mut type_: Map, size: &Dynamic) ->
 
 /// A file's `spans`, as a role takes them; what isn't as it should be is left
 /// for `whole` to say.
-fn span_settings(what: &str, book: &FontBook, spans: &Dynamic, size: &Dynamic) -> Result<Dynamic, String> {
+fn span_settings(what: &str, book: &FontBook, spans: &Dynamic, scales: &Scales) -> Result<Dynamic, String> {
     let Some(mut spans) = spans.clone().try_cast::<Map>() else { return Ok(spans.clone()) };
     for span in spans.values_mut() {
         let Some(mut settings) = span.clone().try_cast::<Map>() else { continue };
         if let Some(style) = settings.get("style").and_then(|style| style.clone().try_cast::<Map>()) {
-            settings.insert("style".into(), Dynamic::from_map(style_settings(what, style, size)?));
+            settings.insert("style".into(), Dynamic::from_map(style_settings(what, style, scales)?));
         }
         if let Some(type_) = settings.get("type").and_then(|type_| type_.clone().try_cast::<Map>()) {
-            settings.insert("type".into(), Dynamic::from_map(type_settings(what, book, type_, size)?));
+            settings.insert("type".into(), Dynamic::from_map(type_settings(what, book, type_, scales)?));
         }
         *span = Dynamic::from_map(settings);
     }
@@ -428,6 +533,29 @@ mod tests {
             journal_entry.add(pages);
         "#);
         assert!(entry.is_ok(), "{:?}", entry.err());
+    }
+
+    #[test]
+    fn a_version_2_files_lengths_follow_its_size() {
+        let mut styles = engine(&[
+            ("v2", r#"{ "version": 2, "brush_size": 0.05, "stroke_warp": 0.1, "line_gap_jitter": 0.2, "size": 20,
+                "spans": { "em": { "style": { "pass_end_jitter": 0.1 } } } }"#),
+            ("v1", r#"{ "version": 1, "brush_size": 1.5, "size": 20 }"#),
+            ("old", r#"{ "brush_size": 1.5, "size": 20 }"#),
+        ]);
+        let entry = styles.build_entry_str(r#"
+            let v2 = text_style("v2", #{ size: 40 });
+            assert(v2.style.brush_size == 2.0 && v2.style.stroke_warp == 4.0, "a style's lengths, in glyph scales");
+            assert(v2.paragraph.line_gap_jitter == 8.0, "a paragraph's too");
+            assert(v2.spans.em.style.pass_end_jitter == 4.0, "a span's too");
+            assert(v2.style.stroke_warp_length == 32.0 && v2.paragraph.clearance == 4.0, "and those left out, their defaults in glyph scales");
+            assert(text_style("v1", #{ size: 40 }).style.brush_size == 1.5, "version 1's are in canvas units");
+            assert(text_style("old", #{ size: 40 }).style.brush_size == 1.5, "as are a file's without a version");
+            assert(text_style("old").style.stroke_warp_length == 20.0, "and its defaults");
+        "#);
+        assert!(entry.is_ok(), "{:?}", entry.err());
+        let err = engine(&[("v3", r#"{ "version": 3 }"#)]).build_entry_str(r#"text_style("v3")"#).expect_err("version 3");
+        assert!(err.contains("text style 'v3': 'version' should be 1 or 2, got 3"), "{}", err);
     }
 
     #[test]

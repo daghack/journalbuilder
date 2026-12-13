@@ -124,7 +124,26 @@
 //             concordance_clues; and hint slips, layout("hint_slips");
 //             water damage, new_water_damage and page.add(effect); and
 //             what else can happen to a page: new_fire_damage, new_fold,
-//             new_crumple, new_tear and new_sun_fading
+//             new_crumple, new_tear and new_sun_fading; and every brush
+//             as it comes, new_brush_style(colour, name), drawn as its
+//             file's defaults say, on four pages; a style file whose
+//             lengths are in glyph scales (version 2) at three sizes, and
+//             blend(a, b, t): text styles, styles and colours part way
+//             between; tone fills, path.tone(t, style, #{ kind, gap,
+//             holes }), each kind's ramp from 0 to 1, a tone that
+//             changes from place to place, and regions toned apart
+//             whose lines meet; and hatch's grid and holes; isometric
+//             worlds, iso::block, world.engrave with shafts and lamps,
+//             lib/halls's stairs and doors, a lifted block's impossible
+//             join, and what of a thread or a wall shows; text along
+//             paths, path.write_along: shrinking into a spiral, over
+//             three walls with what's left, on from where it ended,
+//             under an arc and from a neat hand to a wild one; mazes,
+//             maze::grid, hex and rings carved three ways, a walk with
+//             the left hand on the wall written along, and a slanted
+//             maze's way through; glyph parts, the figures glyphset's
+//             pictures styled part by part, drawn whole, and their
+//             parts toned
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -156,16 +175,16 @@ const BARK = "#6b4423";
 
 // The book's pen, in `colour`, by a steady hand.
 fn pen(colour) {
-	new_style(new_brush_style(colour, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style())
+	new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style())
 }
 
 const TEXT = pen(INK);
-const CAPTION = new_style(new_brush_style(RED, "Ink Pen", 1.2), new_handwriting_style());
-const LINE = new_style(new_brush_style(INK, "Ink Pen", 2.0), new_handwriting_style());
+const CAPTION = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style());
+const LINE = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
 // Headings' calligraphy nib, with the constant pressure a broad nib wants.
-const HEADING = new_style(new_brush_style(RED, "Calligraphy", 1.5, #{ min_pressure: 0.48, max_pressure: 0.96, pressure_profile: "constant" }), new_handwriting_style());
+const HEADING = new_style(new_brush_style(RED, "Calligraphy", #{ brush_size: 1.5, min_pressure: 0.48, max_pressure: 0.96, pressure_profile: "constant" }), new_handwriting_style());
 // Glyphset samples and glyphs: a fine pen, so the glyphs' shapes show.
-const SAMPLE = new_style(new_brush_style(INK, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style());
+const SAMPLE = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style());
 // A bramble's parts' styles, by part.
 const BRAMBLE = #{ vines: pen(BARK), leaves: pen(GREEN), flowers: LINE };
 
@@ -218,7 +237,7 @@ fn wave(x0, x1, y, rise) {
 // the rim, its lids gone round in the colour, and its lines in ink.
 fn inked_eye(eye, colour, ink) {
 	let r = eye.iris_radius;
-	let wash = |brush, min, max, size| new_style(new_brush_style(colour, brush, size, #{ min_pressure: min, max_pressure: max, pressure_profile: "taper" }), new_handwriting_style());
+	let wash = |brush, min, max, size| new_style(new_brush_style(colour, brush, #{ brush_size: size, min_pressure: min, max_pressure: max, pressure_profile: "taper" }), new_handwriting_style());
 	// Part by part, so the colour goes under the lines (canvas.add(eye,
 	// styles) would draw them in name order).
 	new_canvas()
@@ -271,7 +290,7 @@ const LIBRARY_BRUSHES = ["Iron Gall Quill", "Crowquill", "Dry Reed", "Feathered 
 
 let pens = sheet("pens");
 pens.name = "brushes";
-pens.add(caption("brush_names(), new_brush_style(colour, brush, brush_size), brush_style.brush_size", TOP));
+pens.add(caption("brush_names(), new_brush_style(colour, brush, #{ brush_size }), brush_style.brush_size", TOP));
 let y = TOP + 70;
 for name in brush_names() {
 	// Darkly's: the showcase's own, Broad Nib, and the library's own have
@@ -279,7 +298,7 @@ for name in brush_names() {
 	if name == "Broad Nib" || name in LIBRARY_BRUSHES { continue; }
 	pens.add(write(name, LEFT, y, 24));
 	pens.add(new_rectangle(vec2(910, y), 380, 54).hatch(7.0, #{ angle: 0.8, roughness: 0.6 }), CAPTION);
-	let brush = new_brush_style(INK, name, 6, #{ max_pressure: 0.9 });
+	let brush = new_brush_style(INK, name, #{ brush_size: 6, max_pressure: 0.9 });
 	brush.brush_size = 9;
 	pens.add(wave(380, RIGHT, y, 24), new_style(brush, new_handwriting_style()));
 	y += 76;
@@ -294,7 +313,7 @@ pens.add(caption("new_brush_style(..., #{ pressure_profile }): \"ramp\", \"taper
 let steady = new_handwriting_style();
 let y = TOP + 110;
 for profile in ["ramp", "taper", "constant", "pointed"] {
-	let brush = new_brush_style(GOLD, "Ink Pen", 10, #{ min_pressure: 0.05, max_pressure: 1.0, pressure_profile: profile });
+	let brush = new_brush_style(GOLD, "Ink Pen", #{ brush_size: 10, min_pressure: 0.05, max_pressure: 1.0, pressure_profile: profile });
 	assert(brush.min_pressure == 0.05 && brush.max_pressure == 1.0 && brush.brush == "Ink Pen", "unexpected brush style");
 	pens.add(write(profile, LEFT, y, 24));
 	if profile == "pointed" {
@@ -321,7 +340,7 @@ pens.add(subhead("pressure", y));
 pens.add(caption("new_brush_style(..., #{ min_pressure, max_pressure }), brush_style.max_pressure", y + 50));
 y += 110;
 for (range, i) in [[0.1, 0.25], [0.25, 0.55], [0.4, 1.0]] {
-	let brush = new_brush_style(BLUE, "Charcoal", 8, #{ min_pressure: range[0], max_pressure: range[1] });
+	let brush = new_brush_style(BLUE, "Charcoal", #{ brush_size: 8, min_pressure: range[0], max_pressure: range[1] });
 	assert(brush.max_pressure == range[1], "max_pressure reads back");
 	pens.add(write(["light", "middling", "heavy"][i], LEFT, y, 24));
 	pens.add(wave(380, RIGHT, y, 14), new_style(brush, steady));
@@ -336,7 +355,7 @@ y += 110;
 let colours = [["named", "darkgoldenrod"], ["hex", "#1f4e7a"], ["rgb", "rgb(155, 35, 24)"], ["hsl", "hsl(100, 50%, 28%)"], ["alpha", "rgba(43, 29, 18, 0.4)"]];
 for (colour, i) in colours {
 	let x = LEFT + i * 205;
-	let brush = new_brush_style(colour[1], "Rough Ink", 9, #{ min_pressure: 0.4, max_pressure: 0.8 });
+	let brush = new_brush_style(colour[1], "Rough Ink", #{ brush_size: 9, min_pressure: 0.4, max_pressure: 0.8 });
 	assert(brush.color == colour[1], "colour didn't stick");
 	pens.add(write(colour[0], x, y, 22));
 	pens.add(wave(x, x + 170, y + 45, 14), new_style(brush, steady));
@@ -349,7 +368,7 @@ y += 150;
 pens.add(subhead("gradients", y));
 y += 70;
 pens.add(caption("new_gradient(colours): along each stroke", y));
-let rough = new_brush_style(new_gradient([RED, GOLD, BLUE]), "Rough Ink", 9, #{ min_pressure: 0.4, max_pressure: 0.8 });
+let rough = new_brush_style(new_gradient([RED, GOLD, BLUE]), "Rough Ink", #{ brush_size: 9, min_pressure: 0.4, max_pressure: 0.8 });
 pens.add(wave(640, RIGHT, y, 22), new_style(rough, steady));
 y += 75;
 pens.add(caption("#{ from, to }: across, colours placed", y));
@@ -369,7 +388,7 @@ for i in 1..220 {
 	let a = i * 0.11;
 	spiral.line_to(vec2(870 + a * 4.0 * a.cos(), y + a * 4.0 * a.sin()));
 }
-pens.add(spiral, new_style(new_brush_style(glow, "Ink Pen", 3, #{ min_pressure: 0.4, max_pressure: 0.8 }), steady));
+pens.add(spiral, new_style(new_brush_style(glow, "Ink Pen", #{ brush_size: 3, min_pressure: 0.4, max_pressure: 0.8 }), steady));
 book.bind("pens", pens);
 
 // Strokes gone over: a hand draws each stroke in `passes` passes, each
@@ -379,7 +398,7 @@ book.bind("pens", pens);
 let pens = sheet("pens");
 pens.add(subhead("going over strokes", TOP));
 pens.add(caption("new_handwriting_style(#{ passes: n, pass_end_jitter: d }): each stroke drawn n times, its ends astray by up to d", TOP + 50));
-let fine = new_brush_style(INK, "Ink Pen", 0.8, #{ min_pressure: 0.5, max_pressure: 0.9 });
+let fine = new_brush_style(INK, "Ink Pen", #{ brush_size: 0.8, min_pressure: 0.5, max_pressure: 0.9 });
 let y = TOP + 130;
 for row in [[1, 0, "clean"], [1, 2.5, "a rough hand"], [3, 4, "gone over"], [7, 7, "and over"]] {
 	let hand = new_handwriting_style(#{ passes: row[0], pass_end_jitter: row[1] });
@@ -393,7 +412,7 @@ for row in [[1, 0, "clean"], [1, 2.5, "a rough hand"], [3, 4, "gone over"], [7, 
 }
 y += 40;
 pens.add(caption("a manic hand: passes = 7, pass_end_jitter = 9, in a tapering pen", y));
-let scored = new_brush_style(INK, "Ink Pen", 1.1, #{ min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper" });
+let scored = new_brush_style(INK, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper" });
 let manic = new_style(scored, new_handwriting_style(#{ passes: 7, pass_end_jitter: 9 }));
 pens.add(write_in("lorem ipsum", LEFT, y + 110, 96, manic, LOCHE));
 pens.add(write_in("dolor sit amet", LEFT, y + 210, 96, manic, LOCHE));
@@ -477,7 +496,7 @@ pens.add(subhead("pooling ink", TOP));
 pens.add(caption("new_brush_style(..., #{ pool: p, pool_depth: d }): up to p heavier over the lowest d of each glyph", TOP + 50));
 let y = TOP + 150;
 for row in [[0, 0.3], [0.6, 0.3], [1.2, 0.5]] {
-	let brush = new_brush_style(INK, "Ink Pen", 3.2, #{ min_pressure: 0.2, max_pressure: 0.45, pool: row[0], pool_depth: row[1] });
+	let brush = new_brush_style(INK, "Ink Pen", #{ brush_size: 3.2, min_pressure: 0.2, max_pressure: 0.45, pool: row[0], pool_depth: row[1] });
 	assert(brush.pool == row[0] && brush.pool_depth == row[1], "pool and pool_depth read back");
 	pens.add(write(`pool ${row[0]}, depth ${row[1]}`, LEFT, y, 24));
 	pens.add(write_in("lorem ipsum", 400, y, 72, new_style(brush, steady), LOCHE));
@@ -485,11 +504,11 @@ for row in [[0, 0.3], [0.6, 0.3], [1.2, 0.5]] {
 }
 pens.add(caption("new_gradient(colours, #{ vertical: true }): down each glyph, top to bottom", y));
 let darkening = new_gradient([RED, [0.6, RED], INK], #{ vertical: true });
-pens.add(write_in("dolor sit amet", LEFT, y + 90, 72, new_style(new_brush_style(darkening, "Ink Pen", 3.2, #{ max_pressure: 0.6 }), steady), LOCHE));
+pens.add(write_in("dolor sit amet", LEFT, y + 90, 72, new_style(new_brush_style(darkening, "Ink Pen", #{ brush_size: 3.2, max_pressure: 0.6 }), steady), LOCHE));
 y += 175;
 pens.add(caption("both: ink pooling dark at the bottom of plain text", y));
 // Properties set the same settings after: style.pool, style.pool_depth.
-let pooled_ink = new_style(new_brush_style(new_gradient([RED, [0.5, RED], INK], #{ vertical: true }), "Ink Pen", 1.6, #{ max_pressure: 0.6 }), steady);
+let pooled_ink = new_style(new_brush_style(new_gradient([RED, [0.5, RED], INK], #{ vertical: true }), "Ink Pen", #{ brush_size: 1.6, max_pressure: 0.6 }), steady);
 pooled_ink.pool = 0.5;
 pooled_ink.pool_depth = 0.3;
 pens.add(write_in("Lorem ipsum dolor sit amet, consectetur adipiscing elit,", LEFT, y + 60, 30, pooled_ink, PLAIN));
@@ -502,7 +521,7 @@ y += 130;
 for profile in ["ramp", "taper", "constant"] {
 	pens.add(write(profile, LEFT, y, 24));
 	for (wander, i) in [0, 0.35] {
-		let brush = new_brush_style(GOLD, "Ink Pen", 10, #{ min_pressure: 0.05 });
+		let brush = new_brush_style(GOLD, "Ink Pen", #{ brush_size: 10, min_pressure: 0.05 });
 		brush.pressure_profile = profile;
 		brush.pressure_wander = wander;
 		brush.pressure_wander_length = 70;
@@ -512,7 +531,7 @@ for profile in ["ramp", "taper", "constant"] {
 	y += 55;
 }
 pens.add(caption("a hand that wanders: new_brush_style(..., #{ pressure_wander: 0.35, pressure_wander_length: 10 }), tapering", y));
-let wandering = new_brush_style(INK, "Ink Pen", 1.8, #{ pressure_profile: "taper", pressure_wander: 0.35, pressure_wander_length: 10 });
+let wandering = new_brush_style(INK, "Ink Pen", #{ brush_size: 1.8, pressure_profile: "taper", pressure_wander: 0.35, pressure_wander_length: 10 });
 pens.add(write_in("lorem ipsum dolor", LEFT, y + 80, 72, new_style(wandering, steady), LOCHE));
 book.bind("pens", pens);
 
@@ -524,13 +543,13 @@ book.bind("pens", pens);
 let pens = sheet("pens");
 pens.add(subhead("running dry", TOP));
 pens.add(caption("new_brush_style(..., #{ ink_load: l, redip_every: n }): down by l after n glyphs, dipped again at the next word", TOP + 50));
-let dipped = new_brush_style(INK, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8, ink_load: 0.45, redip_every: 45 });
+let dipped = new_brush_style(INK, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8, ink_load: 0.45, redip_every: 45 });
 assert(dipped.ink_load == 0.45 && dipped.redip_every == 45.0 && dipped.redip_by == "glyphs", "ink reads back");
 let block = write_block(LOREM, vec2(LEFT, TOP + 110), RIGHT - LEFT, #{ style: new_style(dipped, steady), type: new_type_style(PLAIN, 30), paragraph: #{ line_height: 1.45 } });
 pens.add(block.canvas);
 let y = block.bottom + 60;
 pens.add(caption("brush_style.redip_by = \"length\", .redip_every = 2400: dipped every 2400 units of stroke, here hatching", y));
-let hatching = new_brush_style(INK, "Ink Pen", 2.4, #{ min_pressure: 0.5, max_pressure: 0.9 });
+let hatching = new_brush_style(INK, "Ink Pen", #{ brush_size: 2.4, min_pressure: 0.5, max_pressure: 0.9 });
 hatching.ink_load = 0.7;
 hatching.redip_by = "length";
 hatching.redip_every = 2400;
@@ -559,7 +578,7 @@ book.bind("pens", pens);
 let pens = sheet("pens");
 pens.add(subhead("styles", TOP));
 pens.add(caption("new_style(brush_style, handwriting_style): the ink and the hand", TOP + 50));
-let ink = new_brush_style(BLUE, "Rough Ink", 1.8, #{ max_pressure: 0.6, pressure_profile: "taper" });
+let ink = new_brush_style(BLUE, "Rough Ink", #{ brush_size: 1.8, max_pressure: 0.6, pressure_profile: "taper" });
 let hand = new_handwriting_style(#{ passes: 2, pass_end_jitter: 2 });
 let style = new_style(ink, hand);
 assert(style.brush == "Rough Ink" && style.passes == 2, "a style's settings are its parts'");
@@ -580,7 +599,7 @@ pens.add(subhead("colour jitter", y));
 pens.add(caption("new_brush_style(..., #{ color_jitter: j }): each stroke off its colour by up to j, in OKLab lightness", y + 50));
 y += 140;
 for j in [0, 0.04, 0.1] {
-	let brush = new_brush_style(RED, "Rough Ink", 7, #{ min_pressure: 0.4, max_pressure: 0.8, color_jitter: j });
+	let brush = new_brush_style(RED, "Rough Ink", #{ brush_size: 7, min_pressure: 0.4, max_pressure: 0.8, color_jitter: j });
 	assert(brush.color_jitter == j, "color_jitter reads back");
 	pens.add(write(`color_jitter ${j}`, LEFT, y, 24));
 	for k in 0..4 {
@@ -589,14 +608,14 @@ for j in [0, 0.04, 0.1] {
 	y += 85;
 }
 pens.add(caption("with passes: style.passes = 4, style.pass_end_jitter = 4, style.color_jitter = 0.08: each pass its own shade", y));
-let shaded = new_style(new_brush_style(INK, "Ink Pen", 2.6, #{ min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper" }), steady);
+let shaded = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.6, min_pressure: 0.5, max_pressure: 0.95, pressure_profile: "taper" }), steady);
 shaded.passes = 4;
 shaded.pass_end_jitter = 4;
 shaded.color_jitter = 0.08;
 pens.add(write_in("lorem ipsum dolor", LEFT, y + 110, 96, shaded, LOCHE));
 y += 200;
 pens.add(caption("a gradient, new_gradient([RED, INK], #{ vertical: true }), with color_jitter = 0.1: each stroke its own shade of it", y));
-let jittered_ink = new_style(new_brush_style(new_gradient([RED, INK], #{ vertical: true }), "Ink Pen", 1.6, #{ max_pressure: 0.6, color_jitter: 0.1 }), steady);
+let jittered_ink = new_style(new_brush_style(new_gradient([RED, INK], #{ vertical: true }), "Ink Pen", #{ brush_size: 1.6, max_pressure: 0.6, color_jitter: 0.1 }), steady);
 pens.add(write_in("Lorem ipsum dolor sit amet, consectetur adipiscing elit,", LEFT, y + 60, 30, jittered_ink, PLAIN));
 pens.add(write_in("sed do eiusmod tempor incididunt ut labore et dolore.", LEFT, y + 110, 30, jittered_ink, PLAIN));
 book.bind("pens", pens);
@@ -618,7 +637,7 @@ pens.add(caption("#{ avoid: \"#ffe9a0\", avoid_tolerance: 0.12 }: text in it (a 
 let picture = new_image_paint(sky, #{ at: vec2(LEFT, TOP + 165), width: RIGHT - LEFT, avoid: "#ffe9a0", avoid_tolerance: 0.12 });
 let lorem = "";
 for i in 0..24 { lorem += LOREM; }
-let picture_pen = new_style(new_brush_style(picture, "Ink Pen", 1.5, #{ min_pressure: 0.5, max_pressure: 0.9 }), steady);
+let picture_pen = new_style(new_brush_style(picture, "Ink Pen", #{ brush_size: 1.5, min_pressure: 0.5, max_pressure: 0.9 }), steady);
 let block = new_textbox(#{ center: vec2((LEFT + RIGHT) / 2, TOP + 165 + (RIGHT - LEFT) / 3), width: RIGHT - LEFT, height: (RIGHT - LEFT) * 2 / 3, type: #{ glyph_scale: 24 }, style: picture_pen });
 pens.add(block.fill(PLAIN.glyphs(lorem)).placed, picture_pen);
 // An avoidance tree takes image paint too: what it avoids, with a margin.
@@ -627,7 +646,7 @@ let y = TOP + 165 + (RIGHT - LEFT) * 2 / 3 + 40;
 pens.add(caption("#{ at, width, height }: stretched over the words (give one of width and height and the other keeps its shape);", y));
 pens.add(caption("a colour option takes it too: text_style(\"plain_hand\", #{ color: paint })", y + 35));
 let stretched = new_image_paint(sky, #{ at: vec2(LEFT, y + 60), width: RIGHT - LEFT, height: 230 });
-pens.add(write_in("DOLOR SIT AMET", LEFT, y + 140, 110, new_style(new_brush_style(stretched, "Calligraphy", 6, #{ min_pressure: 0.6, max_pressure: 1.0, pressure_profile: "constant" }), steady), LOCHE));
+pens.add(write_in("DOLOR SIT AMET", LEFT, y + 140, 110, new_style(new_brush_style(stretched, "Calligraphy", #{ brush_size: 6, min_pressure: 0.6, max_pressure: 1.0, pressure_profile: "constant" }), steady), LOCHE));
 pens.add(write_line("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod.", vec2(LEFT, y + 250), text_style("plain_hand", #{ color: stretched, size: 30 })));
 book.bind("pens", pens);
 
@@ -640,14 +659,14 @@ book.bind("pens", pens);
 let alphabet = "abcdefghijklmnopqrstuvwxyz";
 let lorem = "lorem ipsum dolor sit amet, consectetur";
 // The brush the digit sets' symbols were drawn with.
-let tapering = new_style(new_brush_style(INK, "Calligraphy", 3.0, #{ min_pressure: 0.5, max_pressure: 1.0, pressure_profile: "taper" }), steady);
+let tapering = new_style(new_brush_style(INK, "Calligraphy", #{ brush_size: 3.0, min_pressure: 0.5, max_pressure: 1.0, pressure_profile: "taper" }), steady);
 let samples = [
 	#{ label: "glyphset(\"plain\"): made to read easily", glyphs: PLAIN, lines: [alphabet.to_upper(), alphabet, "0123456789 . , ; : ! ? ' \" - — _ ~ ( ) [ ] { } / \\ # + = * < > % &", "Lorem ipsum dolor sit amet, consectetur."] },
 	#{ label: "glyphset(\"copper\"): falling back to loche_upper for what it lacks", glyphs: glyphset("copper"), lines: [alphabet.to_upper(), alphabet, "Lorem Ipsum Dolor Sit Amet", "variants at random: aaaa eeee ssss"] },
 	#{ label: "glyphset(\"loche_upper\"): capitals, lowercase text set in them", glyphs: LOCHE, lines: [alphabet, lorem + ".", "punctuation . , ; : ' \" ? - —"] },
 	#{ label: "glyphset(\"loche_lower\"): falling back to loche_upper for capitals and stops", glyphs: glyphset("loche_lower"), lines: [alphabet, "Lorem ipsum dolor sit amet, consectetur."] },
 	#{ label: "glyphset(\"nivelia\"): traced from her letter, falling back to loche_upper for the capitals she never wrote", glyphs: glyphset("nivelia"), size: 46, lines: [alphabet, alphabet.to_upper(), "Lorem ipsum dolor sit amet, consectetur.", "A iq ixoias rx jrg, ibs A srb'z Kibz zr nc."] },
-	#{ label: "glyphset(\"ayan\"): a cursive traced from the US Declaration typeface, here with pressure_profile: \"pointed\"", glyphs: glyphset("ayan"), size: 45, style: new_style(new_brush_style(INK, "Ink Pen", 1.1, #{ min_pressure: 0.45, max_pressure: 0.9, pressure_profile: "pointed" }), new_handwriting_style()), lines: [alphabet, "ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "Lorem ipsum dolor sit amet, consectetur."] },
+	#{ label: "glyphset(\"ayan\"): a cursive traced from the US Declaration typeface, here with pressure_profile: \"pointed\"", glyphs: glyphset("ayan"), size: 45, style: new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.45, max_pressure: 0.9, pressure_profile: "pointed" }), new_handwriting_style()), lines: [alphabet, "ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "Lorem ipsum dolor sit amet, consectetur."] },
 	#{ label: "glyphset(\"lang\")", glyphs: glyphset("lang"), lines: [alphabet.to_upper(), alphabet, "Lorem ipsum dolor sit amet."] },
 	#{ label: "glyphset(\"eldritch\")", glyphs: glyphset("eldritch"), lines: [alphabet, "lorem ipsum dolor sit amet"] },
 	#{ label: "glyphset(\"sharp_lower\")", glyphs: glyphset("sharp_lower"), lines: [alphabet, "lorem ipsum dolor sit amet"] },
@@ -684,7 +703,7 @@ if y + 560 > BOTTOM {
 	sets = sheet("glyphsets");
 	y = TOP;
 }
-let pointed = new_style(new_brush_style(INK, "Ink Pen", 1.1, #{ min_pressure: 0.45, max_pressure: 0.9, pressure_profile: "pointed" }), new_handwriting_style());
+let pointed = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.45, max_pressure: 0.9, pressure_profile: "pointed" }), new_handwriting_style());
 let cursive = glyphset("ayan");
 assert(cursive.joined && !glyphset("ayan", #{ joined: false }).joined, "ayan joins up");
 for row in [
@@ -1014,7 +1033,7 @@ art.add(inked_eye(art::eye(vec2(LEFT + 105, TOP + 610), 200, #{ gaze_angle: 0.0,
 art.add(inked_eye(art::eye(vec2(LEFT + 370, TOP + 610), 200, #{ gaze_angle: PI(), messiness: 0.5, seed: 4, gaze: 1.0, openness: 0.22 }), BLUE, LINE));
 art.add(inked_eye(art::eye(vec2(LEFT + 635, TOP + 610), 200, #{ gaze_angle: PI() / 4.0, messiness: 0.4, seed: 6, flat: true, openness: 0.45 }), BLUE, LINE));
 let red_eye = art::eye(vec2(LEFT + 890, TOP + 610), 200, #{ gaze_angle: 0.3, messiness: 0.6, seed: 4, angle: 1.3, openness: 0.5 });
-art.add(red_eye.wash, new_style(new_brush_style(RED, "Smooth Watercolor", red_eye.iris_radius * 0.3, #{ min_pressure: 0.2, max_pressure: 0.35, pressure_profile: "taper" }), new_handwriting_style()));
+art.add(red_eye.wash, new_style(new_brush_style(RED, "Smooth Watercolor", #{ brush_size: red_eye.iris_radius * 0.3, min_pressure: 0.2, max_pressure: 0.35, pressure_profile: "taper" }), new_handwriting_style()));
 art.add(red_eye.lines, pen(INK));
 art.add(write("angle -0.5, gaze 0", LEFT + 10, TOP + 790, 20));
 art.add(write("gaze 1, openness 0.22", LEFT + 265, TOP + 790, 20));
@@ -1199,7 +1218,7 @@ seed(8);
 for (kind, i) in ["uniform_random", "poisson_disk", "jittered_grid", "grid", "halton", "golden"] {
 	let x0 = LEFT + (i % 3) * 345;
 	let y0 = TOP + 60 + (i / 3) * 320;
-	gen.add(new_rectangle(vec2(x0 + 150, y0 + 115), 310, 240), new_style(new_brush_style(RED, "Ink Pen", 1, #{ min_pressure: 0.2, max_pressure: 0.4 }), new_handwriting_style()));
+	gen.add(new_rectangle(vec2(x0 + 150, y0 + 115), 310, 240), new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1, min_pressure: 0.2, max_pressure: 0.4 }), new_handwriting_style()));
 	for p in distribute_points(kind, 120, new_rectangle(vec2(x0 + 150, y0 + 115), 290, 220)) {
 		gen.add(new_circle(p, 3), LINE);
 	}
@@ -1236,7 +1255,7 @@ let middle = nearest(points, vec2(145, 110));
 for (algorithm, i) in ["prim", "kruskal", "maximum", "shortest_path", "breadth_first", "depth_first", "random"] {
 	let at = vec2(LEFT + (i % 3) * 345, TOP + 60 + (i / 3) * 300);
 	let edges = points.spanning_tree(#{ algorithm: algorithm, root: middle });
-	gen.add(new_edges(points, edges).translate_by(at), if algorithm == "maximum" { new_style(new_brush_style(INK, "Ink Pen", 1, #{ min_pressure: 0.1, max_pressure: 0.2 }), new_handwriting_style()) } else { LINE });
+	gen.add(new_edges(points, edges).translate_by(at), if algorithm == "maximum" { new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1, min_pressure: 0.1, max_pressure: 0.2 }), new_handwriting_style()) } else { LINE });
 	gen.add(new_circle(points[middle] + at, 6), CAPTION);
 	gen.add(write(algorithm, at.x, at.y + 250, 22));
 }
@@ -1610,7 +1629,7 @@ let y = block.bottom.max(narrow.bottom) + 60;
 text.add(caption("the hand's #{ glyph_position_jitter, glyph_rotation_jitter, glyph_scale_jitter }: each glyph a little off true", y));
 y += 60;
 for (hand, i) in [#{}, #{ glyph_position_jitter: 2.4, glyph_rotation_jitter: 0.08, glyph_scale_jitter: 0.08 }, #{ glyph_position_jitter: [0.8, 6], glyph_rotation_jitter: 0.25 }] {
-	let style = new_style(new_brush_style(INK, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style(hand));
+	let style = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style(hand));
 	text.add(write_line("lorem ipsum dolor sit amet", vec2(LEFT, y + i * 70), #{ style: style, type: new_type_style(LOCHE, 40) }));
 }
 y += 230;
@@ -1818,7 +1837,7 @@ locks.add(caption("huffman (input_base 27, output_base 2, then 3): the letters c
 locks.add(caption(`${corpus} get the shortest codes.`, y + 34));
 locks.add(caption(`${plain}, letter by letter:`, y + 68));
 y += 134;
-let fine = new_style(new_brush_style(INK, "Ink Pen", 1.2), new_handwriting_style());
+let fine = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style());
 for base in [2, 3] {
 	let huffman = new_lock("huffman").add("h", "huffman", #{ input_base: 27, output_base: base }).set_input("h.corpus", symbols(27, corpus));
 	let result = huffman.run(#{ "h.plain_text": symbols(27, plain) });
@@ -2647,7 +2666,7 @@ let glyphed = graph::parse("Lorem: loche_upper \"CBAKMN\"\nIpsum: thirteen_black
 assert(glyphed.nodes[0].glyphset == "loche_upper" && glyphed.nodes[0].glyphs.len() == 6 && glyphed.nodes[3].glyphset == (), "a glyphset, and its text's characters");
 let ragged_hand = new_handwriting_style(#{ baseline_wander: 3, glyph_position_jitter: 1.5, glyph_rotation_jitter: 0.1, glyph_scale_jitter: 0.1 });
 let ragged = #{
-	style: new_style(new_brush_style(RED, "Ink Pen", 1.2, #{ min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), ragged_hand),
+	style: new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.2, min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), ragged_hand),
 	type: new_type_style(PLAIN, 22),
 	paragraph: #{ line_start_jitter: 30, line_gap_jitter: 5 },
 };
@@ -2807,9 +2826,9 @@ for (cell, i) in cells {
 // Paints laid over the canvas (gradients, pictures) move with the edit.
 let y = TOP + 870;
 edited.add(caption("Gradients and pictures go with the ink: new_gradient(..., #{ from, to }), new_image_paint; turned and moved", y));
-let across = new_style(new_brush_style(new_gradient([RED, INK], #{ from: vec2(LEFT + 30, 0), to: vec2(LEFT + 190, 0) }), "Ink Pen", 4), new_handwriting_style());
+let across = new_style(new_brush_style(new_gradient([RED, INK], #{ from: vec2(LEFT + 30, 0), to: vec2(LEFT + 190, 0) }), "Ink Pen", #{ brush_size: 4 }), new_handwriting_style());
 let sky = new_image_paint(image("sunset"), #{ at: vec2(LEFT + 500, y + 50), width: 240 });
-let skied = new_style(new_brush_style(sky, "Ink Pen", 4), new_handwriting_style());
+let skied = new_style(new_brush_style(sky, "Ink Pen", #{ brush_size: 4 }), new_handwriting_style());
 for (paint, i) in [[across, "gradient"], [skied, "picture"]] {
 	let x = LEFT + i * 520;
 	edited.add(house(vec2(x + 100, y + 150), paint[0]));
@@ -3234,7 +3253,7 @@ for (restyle, i) in [false, true] {
 }
 restyled.add(caption("symbol_ring, rearranged_symbol_ring and maze_glyphs take restyle_set too, the marks in glyph_style's pen:", TOP + 560));
 restyled.add(caption("a scripted set's every stroke (the moons, a fine red pen), a simple set's glyphs (the letters, red)", TOP + 588));
-let fine_red = new_style(new_brush_style(RED, "Ink Pen", 0.7), new_handwriting_style());
+let fine_red = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 0.7 }), new_handwriting_style());
 let moon_ring = illustration("symbol_ring", #{ step: 3, size: 360.0, restyle_set: true }).run(#{ symbol_set: symbol_set("moons"), glyph_style: #{ style: fine_red } })[0];
 restyled.add(moon_ring.translate_by(vec2(LEFT + 40, TOP + 615)));
 let letters_maze = new_maze(3, 3, #{ seed: 4 });
@@ -3320,11 +3339,11 @@ book.bind("appendix", held);
 let nibs = sheet("pens");
 nibs.add(subhead("a journal's brushes", TOP));
 nibs.add(caption("brushes/broad_nib.yaml, a Darkly brush called \"Broad Nib\": a flat nib held at a slant, broad one way, thin the", TOP + 50));
-nibs.add(caption("other; new_brush_style(colour, \"Broad Nib\", brush_size) draws with it, at pressures from 0.1 to 1", TOP + 84));
+nibs.add(caption("other; new_brush_style(colour, \"Broad Nib\", #{ brush_size }) draws with it, at pressures from 0.1 to 1", TOP + 84));
 let hand = new_handwriting_style();
 let y = TOP + 170;
 for (size, i) in [3.0, 6.0, 10.0] {
-	let nib = new_brush_style(if i == 1 { RED } else { INK }, "Broad Nib", size, #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" });
+	let nib = new_brush_style(if i == 1 { RED } else { INK }, "Broad Nib", #{ brush_size: size, min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" });
 	assert(nib.brush == "Broad Nib", "unexpected brush");
 	nibs.add(write(`brush_size ${size.to_int()}`, LEFT, y, 22));
 	nibs.add(wave(320, RIGHT, y, 40), new_style(nib, hand));
@@ -3332,12 +3351,12 @@ for (size, i) in [3.0, 6.0, 10.0] {
 }
 nibs.add(caption("a circle, a star and a rectangle, the nib's slant the same whichever way the stroke runs", y));
 y += 150;
-nibs.add(new_circle(vec2(LEFT + 160, y), 100), new_style(new_brush_style(INK, "Broad Nib", 8), hand));
-nibs.add(new_star(vec2(LEFT + 460, y), 100, 40, 5), new_style(new_brush_style(RED, "Broad Nib", 8), hand));
-nibs.add(new_rectangle(vec2(LEFT + 790, y), 240, 160), new_style(new_brush_style(INK, "Broad Nib", 8), hand));
+nibs.add(new_circle(vec2(LEFT + 160, y), 100), new_style(new_brush_style(INK, "Broad Nib", #{ brush_size: 8 }), hand));
+nibs.add(new_star(vec2(LEFT + 460, y), 100, 40, 5), new_style(new_brush_style(RED, "Broad Nib", #{ brush_size: 8 }), hand));
+nibs.add(new_rectangle(vec2(LEFT + 790, y), 240, 160), new_style(new_brush_style(INK, "Broad Nib", #{ brush_size: 8 }), hand));
 y += 200;
-nibs.add(caption("writing in it: a style of new_brush_style(INK, \"Broad Nib\", 3)", y));
-let script = new_style(new_brush_style(INK, "Broad Nib", 3), hand);
+nibs.add(caption("writing in it: a style of new_brush_style(INK, \"Broad Nib\", #{ brush_size: 3 })", y));
+let script = new_style(new_brush_style(INK, "Broad Nib", #{ brush_size: 3 }), hand);
 nibs.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT, y + 90), #{ style: script, type: new_type_style(PLAIN, 56) }));
 y += 170;
 let names = brush_names();
@@ -3349,7 +3368,7 @@ book.bind("appendix", nibs);
 // as a scribe's would, each with its own way with ink and parchment.
 let scribes = sheet("pens");
 scribes.add(subhead("pens for scrolls", TOP));
-scribes.add(caption("the library's brushes/iron_gall_quill.yaml and the rest: new_brush_style(colour, name, brush_size), here", TOP + 50));
+scribes.add(caption("the library's brushes/iron_gall_quill.yaml and the rest: new_brush_style(colour, name, #{ brush_size }), here", TOP + 50));
 scribes.add(caption("written at 2.5 with pressures from 0.35 to 0.85, and a wave at 8 tapering from 0.2 to 0.9", TOP + 84));
 let hand = new_handwriting_style();
 let y = TOP + 170;
@@ -3363,9 +3382,9 @@ for pen_of in [
 	let name = pen_of[0];
 	scribes.add(write(name, LEFT, y, 24));
 	scribes.add(write_in(pen_of[1], LEFT + 260, y, 18, CAPTION, PLAIN));
-	let writing = new_style(new_brush_style(INK, name, 2.5, #{ min_pressure: 0.35, max_pressure: 0.85 }), hand);
+	let writing = new_style(new_brush_style(INK, name, #{ brush_size: 2.5, min_pressure: 0.35, max_pressure: 0.85 }), hand);
 	scribes.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT, y + 80), #{ style: writing, type: new_type_style(PLAIN, 44) }));
-	let stroke = new_style(new_brush_style(INK, name, 8, #{ min_pressure: 0.2, max_pressure: 0.9, pressure_profile: "taper" }), hand);
+	let stroke = new_style(new_brush_style(INK, name, #{ brush_size: 8, min_pressure: 0.2, max_pressure: 0.9, pressure_profile: "taper" }), hand);
 	scribes.add(wave(720, RIGHT, y + 80, 50), stroke);
 	y += 240;
 }
@@ -3378,23 +3397,23 @@ finishing.add(caption("Sepia Wash: a thin wash of sepia that pools dark at its r
 finishing.add(caption("flank: three strokes at 6, 10 and 14 laid side by side, and a coast shaded along its inside", TOP + 84));
 let y = TOP + 190;
 for (size, i) in [6.0, 10.0, 14.0] {
-	let wash = new_style(new_brush_style(BARK, "Sepia Wash", size, #{ min_pressure: 0.3, max_pressure: 0.8, pressure_profile: "taper" }), hand);
+	let wash = new_style(new_brush_style(BARK, "Sepia Wash", #{ brush_size: size, min_pressure: 0.3, max_pressure: 0.8, pressure_profile: "taper" }), hand);
 	finishing.add(new_line(vec2(LEFT + 20, y + i * 50), vec2(LEFT + 480, y + i * 50)), wash);
 }
 let coast = new_wave(vec2(LEFT + 560, y + 40), vec2(RIGHT - 20, y + 40), #{ amplitude: 30 });
-finishing.add(coast.translate_by(vec2(0, 30)), new_style(new_brush_style(BARK, "Sepia Wash", 12, #{ min_pressure: 0.3, max_pressure: 0.7, pressure_profile: "taper" }), hand));
-finishing.add(coast, new_style(new_brush_style(INK, "Crowquill", 2.5), hand));
+finishing.add(coast.translate_by(vec2(0, 30)), new_style(new_brush_style(BARK, "Sepia Wash", #{ brush_size: 12, min_pressure: 0.3, max_pressure: 0.7, pressure_profile: "taper" }), hand));
+finishing.add(coast, new_style(new_brush_style(INK, "Crowquill", #{ brush_size: 2.5 }), hand));
 y += 220;
 finishing.add(caption("Gilt: gold leaf burnished unevenly, bright where it caught the burnisher, dull where it didn't, with a", y));
 finishing.add(caption("glint here and there: a capital in loche at brush_size 7, and a band at 16", y + 34));
-let gilt = new_style(new_brush_style(GOLD, "Gilt", 7, #{ min_pressure: 0.6, max_pressure: 0.9 }), hand);
+let gilt = new_style(new_brush_style(GOLD, "Gilt", #{ brush_size: 7, min_pressure: 0.6, max_pressure: 0.9 }), hand);
 finishing.add(write_in("R", LEFT + 60, y + 190, 220, gilt, LOCHE));
-finishing.add(new_line(vec2(LEFT + 300, y + 190), vec2(RIGHT - 20, y + 190)), new_style(new_brush_style(GOLD, "Gilt", 16, #{ min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant" }), hand));
+finishing.add(new_line(vec2(LEFT + 300, y + 190), vec2(RIGHT - 20, y + 190)), new_style(new_brush_style(GOLD, "Gilt", #{ brush_size: 16, min_pressure: 0.7, max_pressure: 0.9, pressure_profile: "constant" }), hand));
 finishing.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT + 300, y + 280), #{ style: TEXT, type: new_type_style(PLAIN, 40) }));
 y += 420;
 finishing.add(caption("Scorch: a burn creeping in, brown at its ragged rim and charred black at its heart, building where it", y));
 finishing.add(caption("dwells: along a page's edge at 50, and a hole burnt through at 40", y + 34));
-let burn = |size| new_style(new_brush_style(BARK, "Scorch", size, #{ min_pressure: 0.4, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
+let burn = |size| new_style(new_brush_style(BARK, "Scorch", #{ brush_size: size, min_pressure: 0.4, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
 finishing.add(new_line(vec2(LEFT, y + 130), vec2(LEFT + 620, y + 130)), burn.call(50.0));
 finishing.add(new_circle(vec2(RIGHT - 170, y + 140), 40), burn.call(40.0));
 book.bind("appendix", finishing);
@@ -3406,7 +3425,7 @@ ornament.add(subhead("ornamental brushes", TOP));
 ornament.add(caption("Guilloche: an engraver's rosette stamped close along the stroke in outline only, its lobes weaving into", TOP + 50));
 ornament.add(caption("a turned ribbon wherever the stroke bends: a line, a circle and a rectangle at 20, and a circle at 10", TOP + 84));
 let y = TOP + 200;
-let engraved = |size| new_style(new_brush_style(INK, "Guilloche", size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let engraved = |size| new_style(new_brush_style(INK, "Guilloche", #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 ornament.add(new_line(vec2(LEFT + 20, y + 40), vec2(LEFT + 180, y + 40)), engraved.call(20.0));
 ornament.add(new_circle(vec2(LEFT + 380, y + 40), 80), engraved.call(20.0));
 ornament.add(new_rectangle(vec2(LEFT + 640, y + 40), 150, 150), engraved.call(20.0));
@@ -3414,18 +3433,18 @@ ornament.add(new_circle(vec2(RIGHT - 60, y + 40), 45), engraved.call(10.0));
 y += 200;
 ornament.add(caption("Star Trail: a path drawn in four-pointed stars of every size, some bright and some faint, with gaps", y));
 ornament.add(caption("between: a comet's road at 22, and a constellation's ring at 12", y + 34));
-let stars = |size| new_style(new_brush_style(INK, "Star Trail", size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let stars = |size| new_style(new_brush_style(INK, "Star Trail", #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 ornament.add(wave(LEFT + 20, LEFT + 640, y + 140, 120), stars.call(22.0));
 ornament.add(new_circle(vec2(RIGHT - 150, y + 140), 100), stars.call(12.0));
 y += 290;
 ornament.add(caption("Thornline: a briar's stem that sprouts a thorn now and then, raked back on one side or the other: a", y));
 ornament.add(caption("frame at 24, and a vine at 18", y + 34));
-let briar = |size| new_style(new_brush_style(INK, "Thornline", size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let briar = |size| new_style(new_brush_style(INK, "Thornline", #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 ornament.add(new_rectangle(vec2(LEFT + 200, y + 170), 360, 200), briar.call(24.0));
 ornament.add(wave(LEFT + 480, RIGHT - 20, y + 170, 120), briar.call(18.0));
 y += 330;
 ornament.add(caption("Twisted Cord: strands laid slantwise over each other, lit along their middles: a cord at 18, a ring at 14", y));
-let cord = |size| new_style(new_brush_style(BARK, "Twisted Cord", size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let cord = |size| new_style(new_brush_style(BARK, "Twisted Cord", #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 ornament.add(new_line(vec2(LEFT + 20, y + 110), vec2(LEFT + 640, y + 110)), cord.call(18.0));
 ornament.add(new_circle(vec2(RIGHT - 150, y + 110), 80), cord.call(14.0));
 book.bind("appendix", ornament);
@@ -3437,11 +3456,11 @@ spells.add(subhead("enchanted ink", TOP));
 spells.add(caption("Enchanted Ink: its colour drifting through the spectrum along each stroke and shimmering where the", TOP + 50));
 spells.add(caption("page catches the light, with a faint glow about it: a ward's circle and line at 6, and writing at 2.5", TOP + 84));
 let y = TOP + 230;
-let warding = |size| new_style(new_brush_style(BLUE, "Enchanted Ink", size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let warding = |size| new_style(new_brush_style(BLUE, "Enchanted Ink", #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 spells.add(new_circle(vec2(LEFT + 120, y), 100), warding.call(6.0));
 spells.add(new_star(vec2(LEFT + 120, y), 90, 36, 5), warding.call(4.0));
 spells.add(new_line(vec2(LEFT + 300, y - 60), vec2(RIGHT - 20, y - 60)), warding.call(6.0));
-let spell = new_style(new_brush_style(BLUE, "Enchanted Ink", 2.5, #{ min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
+let spell = new_style(new_brush_style(BLUE, "Enchanted Ink", #{ brush_size: 2.5, min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
 spells.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT + 300, y + 20), #{ style: spell, type: new_type_style(PLAIN, 44) }));
 spells.add(write_line("consectetur adipiscing elit", vec2(LEFT + 300, y + 90), #{ style: spell, type: new_type_style(PLAIN, 44) }));
 y += 220;
@@ -3452,8 +3471,8 @@ spells.add(new_rectangle(centre, 860, 560), briar.call(16.0));
 spells.add(new_rectangle(centre, 760, 460), engraved.call(12.0));
 spells.add(new_rectangle(centre, 640, 340), cord.call(14.0));
 spells.add(wave(centre.x - 260, centre.x + 260, centre.y - 100, 60), stars.call(10.0));
-spells.add(write_in("R", centre.x - 230, centre.y + 20, 130, new_style(new_brush_style(GOLD, "Gilt", 5, #{ min_pressure: 0.6, max_pressure: 0.9 }), new_handwriting_style()), LOCHE));
-let title = new_style(new_brush_style(INK, "Iron Gall Quill", 3, #{ min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
+spells.add(write_in("R", centre.x - 230, centre.y + 20, 130, new_style(new_brush_style(GOLD, "Gilt", #{ brush_size: 5, min_pressure: 0.6, max_pressure: 0.9 }), new_handwriting_style()), LOCHE));
+let title = new_style(new_brush_style(INK, "Iron Gall Quill", #{ brush_size: 3, min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
 spells.add(write_line("Lorem Ipsum", vec2(centre.x - 150, centre.y + 20), #{ style: title, type: new_type_style(PLAIN, 64) }));
 spells.add(write_line("dolor sit amet", vec2(centre.x - 150, centre.y + 90), #{ style: title, type: new_type_style(PLAIN, 36) }));
 spells.add(new_line(vec2(centre.x + 400, centre.y + 250), vec2(centre.x + 460, centre.y + 300)), burn.call(60.0));
@@ -3465,7 +3484,7 @@ let storm = sheet("pens");
 storm.add(subhead("a storm", TOP));
 storm.add(caption("Driving Rain: slanting hairlines of every length and weight scattered along the stroke: eleven strokes", TOP + 50));
 storm.add(caption("at brush_size 16, one close under another, make a sky of it", TOP + 84));
-let steady = |name, colour, size| new_style(new_brush_style(colour, name, size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let steady = |name, colour, size| new_style(new_brush_style(colour, name, #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 let y = TOP + 160;
 for row in 0..11 {
 	storm.add(new_line(vec2(LEFT + 20, y + row * 27), vec2(RIGHT - 20, y + row * 27)), steady.call("Driving Rain", INK, 16.0));
@@ -3478,7 +3497,7 @@ for i in 1..bolt.len() {
 	storm.add(new_line(bolt[i - 1], bolt[i]), steady.call("Levin", INK, 26.0));
 }
 storm.add(new_line(vec2(LEFT + 380, y + 140), vec2(RIGHT - 20, y + 140)), steady.call("Levin", INK, 12.0));
-let struck = new_style(new_brush_style(INK, "Levin", 7, #{ min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
+let struck = new_style(new_brush_style(INK, "Levin", #{ brush_size: 7, min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
 storm.add(write_line("Lorem ipsum dolor", vec2(LEFT + 380, y + 330), #{ style: struck, type: new_type_style(PLAIN, 64) }));
 storm.add(write_line("sit amet", vec2(LEFT + 380, y + 450), #{ style: struck, type: new_type_style(PLAIN, 64) }));
 book.bind("appendix", storm);
@@ -3513,7 +3532,7 @@ blood.add(subhead("sanguinations", TOP));
 blood.add(caption("Sanguine: wet blood, pooling dark at its rim, beading now and then and darkening toward brown the longer", TOP + 50));
 blood.add(caption("the stroke runs: writing at 2.5, and a line and a ring at 5", TOP + 84));
 let y = TOP + 180;
-let bled = new_style(new_brush_style(RED, "Sanguine", 2.5, #{ min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
+let bled = new_style(new_brush_style(RED, "Sanguine", #{ brush_size: 2.5, min_pressure: 0.35, max_pressure: 0.85 }), new_handwriting_style());
 blood.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT, y), #{ style: bled, type: new_type_style(PLAIN, 52) }));
 blood.add(new_line(vec2(LEFT, y + 90), vec2(LEFT + 700, y + 90)), steady.call("Sanguine", RED, 5.0));
 blood.add(new_circle(vec2(RIGHT - 110, y + 30), 80), steady.call("Sanguine", RED, 5.0));
@@ -3560,7 +3579,7 @@ let rite = sheet("pens");
 rite.add(subhead("a rite", TOP));
 rite.add(caption("Flying White: a loaded brush of stiff bristles: pressed hard, solid; lifting, the ink gives out bristle by", TOP + 50));
 rite.add(caption("bristle and the stroke splits into streaks: a circle at 6 and its star at 5, tapering from 0.15 to 1, and strokes at 16", TOP + 84));
-let dry = |colour, size| new_style(new_brush_style(colour, "Flying White", size, #{ min_pressure: 0.15, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
+let dry = |colour, size| new_style(new_brush_style(colour, "Flying White", #{ brush_size: size, min_pressure: 0.15, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
 let hub = vec2(LEFT + 250, TOP + 370);
 rite.add(new_circle(hub, 200), dry.call(RED, 6.0));
 rite.add(new_circle(hub, 168), dry.call(RED, 2.5));
@@ -3574,14 +3593,14 @@ rite.add(new_line(vec2(LEFT + 540, TOP + 470), vec2(RIGHT - 20, TOP + 470)), dry
 let y = TOP + 640;
 rite.add(caption("Rend: claws: gouges side by side, unevenly spaced and ragged, each biting to its own depth, so they give", y));
 rite.add(caption("out one after another as the hand lifts: three rakes at 26, tapering from 0.1 to 1", y + 34));
-let claw = new_style(new_brush_style(INK, "Rend", 26, #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
+let claw = new_style(new_brush_style(INK, "Rend", #{ brush_size: 26, min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
 rite.add(new_line(vec2(LEFT + 20, y + 190), vec2(LEFT + 420, y + 110)), claw);
 rite.add(new_line(vec2(LEFT + 330, y + 250), vec2(LEFT + 760, y + 130)), claw);
 rite.add(new_line(vec2(LEFT + 640, y + 230), vec2(RIGHT - 20, y + 150)), claw);
 y += 330;
 rite.add(caption("Strands: a lock of pen lines drawn at once, of several weights, wavering, skipping where the pen did and", y));
 rite.add(caption("drawing together to a point as the hand lifts: two locks at 22, tapering from 0.1 to 1", y + 34));
-let lock = new_style(new_brush_style(INK, "Strands", 22, #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
+let lock = new_style(new_brush_style(INK, "Strands", #{ brush_size: 22, min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
 rite.add(wave(LEFT + 20, RIGHT - 20, y + 130, 90), lock);
 rite.add(wave(LEFT + 20, RIGHT - 20, y + 215, 90), lock);
 book.bind("appendix", rite);
@@ -3591,12 +3610,12 @@ let harm = sheet("pens");
 harm.add(subhead("hackles", TOP));
 harm.add(caption("Horrid: a solid dark, ragged at the edge, with fine spines of every length and lean standing out of it on", TOP + 50));
 harm.add(caption("both sides, close as hackles: a stroke at 30 tapering from 0.2 to 1, a ring at 24, and a frame at 14", TOP + 84));
-let steady = |name, colour, size| new_style(new_brush_style(colour, name, size, #{ min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
+let steady = |name, colour, size| new_style(new_brush_style(colour, name, #{ brush_size: size, min_pressure: 0.85, max_pressure: 0.85, pressure_profile: "constant" }), new_handwriting_style());
 let y = TOP + 250;
-harm.add(wave(LEFT + 20, LEFT + 640, y, 90), new_style(new_brush_style(INK, "Horrid", 30, #{ min_pressure: 0.2, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style()));
+harm.add(wave(LEFT + 20, LEFT + 640, y, 90), new_style(new_brush_style(INK, "Horrid", #{ brush_size: 30, min_pressure: 0.2, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style()));
 harm.add(new_circle(vec2(RIGHT - 150, y), 80), steady.call("Horrid", INK, 24.0));
 harm.add(new_rectangle(vec2(W / 2, y + 420), 860, 380), steady.call("Horrid", INK, 14.0));
-harm.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT + 150, y + 420), #{ style: new_style(new_brush_style(RED, "Flying White", 3, #{ min_pressure: 0.3, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style()), type: new_type_style(PLAIN, 60) }));
+harm.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT + 150, y + 420), #{ style: new_style(new_brush_style(RED, "Flying White", #{ brush_size: 3, min_pressure: 0.3, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style()), type: new_type_style(PLAIN, 60) }));
 book.bind("appendix", harm);
 
 // The library's gothic brushes: a velvet black, a blackletter blade, gauze,
@@ -3609,8 +3628,8 @@ gothic.add(caption("char shedding flakes up the page; Drypoint at 12, a needle's
 let y = TOP + 230;
 for b in [["Mezzotint", 26.0, 8.0], ["Fraktur", 9.0, 4.0], ["Shroud", 30.0, 9.0], ["Cinder", 20.0, 6.0], ["Drypoint", 12.0, 5.0], ["Balefire", 26.0, 8.0]] {
 	gothic.add(write(b[0], LEFT, y - 60, 22));
-	gothic.add(wave(LEFT + 20, LEFT + 520, y + 20, 70), new_style(new_brush_style(INK, b[0], b[1], #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style()));
-	gothic.add(write_line("Lorem ipsum", vec2(LEFT + 580, y + 20), #{ style: new_style(new_brush_style(INK, b[0], b[2], #{ min_pressure: 0.35, max_pressure: 0.9 }), new_handwriting_style()), type: new_type_style(PLAIN, 72) }));
+	gothic.add(wave(LEFT + 20, LEFT + 520, y + 20, 70), new_style(new_brush_style(INK, b[0], #{ brush_size: b[1], min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style()));
+	gothic.add(write_line("Lorem ipsum", vec2(LEFT + 580, y + 20), #{ style: new_style(new_brush_style(INK, b[0], #{ brush_size: b[2], min_pressure: 0.35, max_pressure: 0.9 }), new_handwriting_style()), type: new_type_style(PLAIN, 72) }));
 	y += 185;
 }
 book.bind("appendix", gothic);
@@ -3674,7 +3693,7 @@ routes.add(new_circle(centre.call(tour.squares[0]), 5), CAPTION);
 let grille = shown.results[1].get("g.grille").value();
 let size = grille.size;
 let corner = vec2(RIGHT - size * cell, TOP + 344);
-let cut = |colour| new_style(new_brush_style(colour, "Ink Pen", 1.6, #{ min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let cut = |colour| new_style(new_brush_style(colour, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
 routes.add(new_rectangle(corner + vec2(size, size) * cell / 2.0, size * cell + 12, size * cell + 12), cut.call(INK));
 for hole in grille.holes {
 	let hole = new_rectangle(corner + vec2((hole % size) * cell + cell / 2.0, (hole / size) * cell + cell / 2.0), cell - 8, cell - 8);
@@ -3866,7 +3885,7 @@ woven.add(caption("art::ribbons(trees, width, settings): each tree (points, edge
 woven.add(caption("woven over and under the others in turn, its text along them only where nothing passes over it", TOP + 78));
 // A ribbon's lines and rules in an ink, then its text.
 fn draw_ribbon(canvas, r, ink) {
-	canvas.add(r, #{ lines: pen(ink), rules: new_style(new_brush_style(ink, "Ink Pen", 1.0), new_handwriting_style()) }).add(r.text);
+	canvas.add(r, #{ lines: pen(ink), rules: new_style(new_brush_style(ink, "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()) }).add(r.text);
 }
 let wave_points = [vec2(140, 470), vec2(330, 400), vec2(520, 500), vec2(720, 410), vec2(900, 500), vec2(1070, 430), vec2(600, 640)];
 let zigzag_points = [vec2(170, 360), vec2(330, 600), vec2(500, 370), vec2(690, 610), vec2(870, 370), vec2(1050, 600), vec2(780, 680)];
@@ -3959,8 +3978,8 @@ book.bind("appendix", clawed);
 // an engraver's hatching and the rust of an old page.
 let wards = sheet("pens");
 wards.add(subhead("wards, wire and wear", TOP));
-let pressed_at = |name, colour, size, p| new_style(new_brush_style(colour, name, size, #{ min_pressure: p, max_pressure: p, pressure_profile: "constant" }), new_handwriting_style());
-let tapering = |name, colour, size| new_style(new_brush_style(colour, name, size, #{ min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
+let pressed_at = |name, colour, size, p| new_style(new_brush_style(colour, name, #{ brush_size: size, min_pressure: p, max_pressure: p, pressure_profile: "constant" }), new_handwriting_style());
+let tapering = |name, colour, size| new_style(new_brush_style(colour, name, #{ brush_size: size, min_pressure: 0.1, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style());
 
 // A ring in new_ellipse, which goes round once, so the ticks' step runs
 // unbroken all the way round.
@@ -4078,7 +4097,7 @@ book.bind("appendix", scutes);
 // bubbles, laid down by the stroke itself.
 let graver = sheet("pens");
 graver.add(subhead("the engraver's brushes", TOP));
-let pressed = |name, colour, size, lo, hi, profile| new_style(new_brush_style(colour, name, size, #{ min_pressure: lo, max_pressure: hi, pressure_profile: profile }), new_handwriting_style());
+let pressed = |name, colour, size, lo, hi, profile| new_style(new_brush_style(colour, name, #{ brush_size: size, min_pressure: lo, max_pressure: hi, pressure_profile: profile }), new_handwriting_style());
 // A brush at 0.2, 0.5 and 1.0, then ramped from 0.05 to 1, labelled.
 let pressures = |c, name, colour, size, y| {
 	let at = [["0.2", 0.2, 0.2, "constant"], ["0.5", 0.5, 0.5, "constant"], ["1.0", 1.0, 1.0, "constant"], ["0.05 to 1", 0.05, 1.0, "ramp"]];
@@ -4132,7 +4151,7 @@ book.bind("appendix", graver);
 
 // The night brushes: light, water and stars, on a dark ground.
 let LIGHT = "#d9b25a";
-let LABEL = new_style(new_brush_style(LIGHT, "Ink Pen", 1.2), new_handwriting_style());
+let LABEL = new_style(new_brush_style(LIGHT, "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style());
 let label = |c, text, x, y| c.add(write_in(text, x, y, 22, LABEL, PLAIN));
 // A sheet with a near-black ground below its heading.
 let dark_sheet = |title, about| {
@@ -4158,7 +4177,7 @@ label.call(night, "Glow: soft light that doesn't build up; one stroke round a mo
 lit_pressures.call(night, "Glow", 10.0, y + 70);
 let moon = vec2(RIGHT - 170, y + 130);
 night.add(new_circle(moon, 55.0), pressed.call("Glow", LIGHT, 34.0, 0.85, 0.85, "constant"));
-night.add(new_circle(moon, 55.0), new_style(new_brush_style(LIGHT, "Ink Pen", 1.0), new_handwriting_style()));
+night.add(new_circle(moon, 55.0), new_style(new_brush_style(LIGHT, "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
 y += 300;
 label.call(night, "Ripples: level glints, so level strokes make rows of broken water lines, nearer as they go", LEFT + 30, y);
 label.call(night, "down; Moon Road: glints laid close and long down the stroke, the moon's road across them", LEFT + 30, y + 30);
@@ -4220,7 +4239,7 @@ let air = new_rectangle(vec2(W / 2, (top + horizon) / 2), x1 - x0 - 230, horizon
 nocturne.add(sky::wash(air, "#14264a", #{ holes: new_circle(moon, 120.0) }));
 nocturne.add(sky::halo(moon, 70.0, 160.0, LIGHT, #{ strength: 0.35 }));
 nocturne.add(sky::glow(disc, LIGHT, 30.0));
-nocturne.add(disc, new_style(new_brush_style(LIGHT, "Ink Pen", 1.4), new_handwriting_style()));
+nocturne.add(disc, new_style(new_brush_style(LIGHT, "Ink Pen", #{ brush_size: 1.4 }), new_handwriting_style()));
 let heavens = new_rectangle(vec2(W / 2, (top + horizon) / 2), x1 - x0 - 40, horizon - top - 40).subtract(new_circle(moon, 150.0));
 nocturne.add(sky::stars(heavens, 110, #{ seed: 5, ink: LIGHT, density: |p| 1.0 - 0.85 * (p.y - top) / (horizon - top) }));
 let tower = shapes::closed([vec2(RIGHT - 300, horizon), vec2(RIGHT - 300, horizon - 240), vec2(RIGHT - 260, horizon - 330), vec2(RIGHT - 220, horizon - 240), vec2(RIGHT - 220, horizon)]);
@@ -4229,9 +4248,9 @@ let water = new_rectangle(vec2(W / 2, (horizon + bottom) / 2), x1 - x0 - 40, bot
 let road = sky::moon_road(moon.x, horizon + 8, bottom - 20, 46.0, #{ seed: 2 });
 let mirrored = sky::reflection(tower, horizon, #{ cut: 0 });
 nocturne.add(sky::ripples(water, horizon, #{ ink: LIGHT, seed: 3, holes: road.copy().append(mirrored) }));
-nocturne.add(road, new_style(new_brush_style(LIGHT, "Ink Pen", 1.0), new_handwriting_style()));
-nocturne.add(sky::reflection(tower, horizon, #{ gap: 9 }), new_style(new_brush_style("#35698a", "Ink Pen", 1.2), new_handwriting_style()));
-nocturne.add(new_line(vec2(x0 + 20, horizon), vec2(x1 - 20, horizon)), new_style(new_brush_style(LIGHT, "Ink Pen", 0.8), new_handwriting_style()));
+nocturne.add(road, new_style(new_brush_style(LIGHT, "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
+nocturne.add(sky::reflection(tower, horizon, #{ gap: 9 }), new_style(new_brush_style("#35698a", "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style()));
+nocturne.add(new_line(vec2(x0 + 20, horizon), vec2(x1 - 20, horizon)), new_style(new_brush_style(LIGHT, "Ink Pen", #{ brush_size: 0.8 }), new_handwriting_style()));
 for l in [["wash, stars", LEFT + 620, top + 60], ["halo, glow", LEFT + 250, top + 300], ["velvet", RIGHT - 300, horizon - 360], ["ripples, moon_road", LEFT + 40, bottom - 30], ["reflection", RIGHT - 320, horizon + 300]] {
 	label.call(nocturne, l[0], l[1], l[2]);
 }
@@ -4248,7 +4267,7 @@ book.bind("appendix", nocturne);
 // Paths as shapes: booleans and offsets of what they enclose, measuring
 // along them, the parts facing a way, bending them, and moved copies.
 let tag = |c, text, x, y| c.add(write_in(text, x, y, 20, CAPTION, PLAIN));
-let heavy = new_style(new_brush_style(RED, "Ink Pen", 5.0), new_handwriting_style());
+let heavy = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 5.0 }), new_handwriting_style());
 let shapes_page = sheet("appendix");
 shapes_page.add(subhead("path tools", TOP));
 shapes_page.add(caption("a.union(b), a.intersect(b), a.subtract(b): the shapes they enclose,", TOP + 50));
@@ -4381,7 +4400,7 @@ held.add(caption("its edge; canvas.keep_bare(shape, #{ reach }): strokes kept ou
 y = TOP + 230;
 let ground = new_canvas();
 ground.add(new_rectangle(vec2(LEFT + 200, y), 400, 180).hatch(6.0, #{ angle: 0.6 }), LINE);
-ground.add(new_star(vec2(LEFT + 200, y), 80, 34, 5), new_style(new_brush_style(RED, "Ink Pen", 3.0), new_handwriting_style()), #{ covers: true });
+ground.add(new_star(vec2(LEFT + 200, y), 80, 34, 5), new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 3.0 }), new_handwriting_style()), #{ covers: true });
 held.add(ground);
 tag.call(held, "covers: true", LEFT + 140, y + 125);
 let bare = new_canvas().keep_bare(new_circle(vec2(RIGHT - 280, y), 50)).keep_bare(new_circle(vec2(RIGHT - 120, y), 50), #{ reach: 16 });
@@ -4426,7 +4445,7 @@ for (n, i) in squares {
 tag.call(held, `squares, the ${odd.len()} odd in red, summed ${total}`, LEFT + 10, y + 195);
 held.add(write("the moon wakes".replaced("moon", "sea"), LEFT + 420, y + 20, 26));
 held.add(write(letters("She sang, for none!"), LEFT + 420, y + 70, 26));
-let fine = new_brush_style(INK, "Ink Pen", 0.8);
+let fine = new_brush_style(INK, "Ink Pen", #{ brush_size: 0.8 });
 for k in 0..5 {
 	held.add(new_line(vec2(LEFT + 430 + k * 24, y + 100), vec2(LEFT + 430 + k * 24, y + 180)), new_style(fine.changed(#{ brush_size: 0.8 + k * 0.8 }), new_handwriting_style()));
 }
@@ -4434,11 +4453,11 @@ let stretched = new_polyline(new_star(vec2(0, 0), 40, 16, 5).points.map(|p| vec2
 held.add(stretched, LINE);
 for (name, i) in ["ink", "red"] {
 	let swatch = new_rectangle(vec2(RIGHT - 300 + i * 60, y + 40), 44, 44);
-	held.add(swatch.hatch(3.0), new_style(new_brush_style(palette(name), "Ink Pen", 1.2), new_handwriting_style()));
+	held.add(swatch.hatch(3.0), new_style(new_brush_style(palette(name), "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style()));
 }
 tag.call(held, "palette(\"ink\"), (\"red\")", RIGHT - 330, y + 95);
 for (turn, i) in [0.0, 0.785, 1.57] {
-	held.add(new_line(vec2(RIGHT - 320, y + 130 + i * 25), vec2(RIGHT - 30, y + 130 + i * 25)), new_style(new_brush_style(INK, "Hatcher", 6.0, #{ inputs: #{ "needle.rotation": turn }, pressure_profile: "constant" }), new_handwriting_style()));
+	held.add(new_line(vec2(RIGHT - 320, y + 130 + i * 25), vec2(RIGHT - 30, y + 130 + i * 25)), new_style(new_brush_style(INK, "Hatcher", #{ brush_size: 6.0, inputs: #{ "needle.rotation": turn }, pressure_profile: "constant" }), new_handwriting_style()));
 }
 tag.call(held, "Hatcher, inputs: needle.rotation", RIGHT - 330, y + 215);
 book.bind("appendix", held);
@@ -4538,7 +4557,7 @@ y = TOP + 1040;
 regions.add(caption("seed(n): canvases draw on streams of their own, counted from the seed, so the first", y));
 regions.add(caption("made after seed(n) draws the same wherever it is, and a canvas added earlier moves only those after it", y + 34));
 y += 100;
-let rough = new_style(new_brush_style(INK, "Ink Pen", 1.6, #{ min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style(#{ passes: 4, pass_end_jitter: 9 }));
+let rough = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.6, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style(#{ passes: 4, pass_end_jitter: 9 }));
 let loop_at = |x| new_wave(vec2(x, y), vec2(x + 260, y), #{ amplitude: 18.0 });
 seed(31);
 let first = new_canvas().add(loop_at.call(LEFT + 10), rough);
@@ -5184,6 +5203,264 @@ damaged.call("sun fading", [
 	"something lay on it",
 ], [["covered: a key and a card, in one path", LEFT, 1030]], [new_sun_fading(#{ covered: key.append(card), seed: 2 })]);
 
+// Every brush as it comes: new_brush_style(colour, name) alone, drawn as
+// its file's defaults say (brushes/NAME.yaml's defaults: its size,
+// pressures and profile), each a wave over a patch of hatching for the
+// brushes that move ink already down.
+let as_it_comes = brush_names();
+let per_sheet = 24;
+let first = 0;
+while first < as_it_comes.len() {
+	let brushes = sheet("pens");
+	brushes.add(subhead("brushes as they come", TOP));
+	brushes.add(caption("new_brush_style(INK, name): its size, pressures and profile from its file's defaults", TOP + 50));
+	let k = 0;
+	while k < per_sheet && first + k < as_it_comes.len() {
+		let name = as_it_comes[first + k];
+		let x = LEFT + (k % 3) * 345.0;
+		let y = TOP + 110 + (k / 3) * 150.0;
+		brushes.add(write(name, x, y, 20));
+		brushes.add(new_rectangle(vec2(x + 235, y + 75), 110, 64).hatch(6.0, #{ angle: 0.8 }), CAPTION);
+		brushes.add(wave(x + 20, x + 280, y + 75, 50), new_style(new_brush_style(INK, name), new_handwriting_style()));
+		k += 1;
+	}
+	book.bind("appendix", brushes);
+	first += per_sheet;
+}
+
+// Style files of version 2, whose lengths are in glyph scales, so one file
+// writes one hand at any size; and blend(a, b, t), settings part way from
+// one to another.
+let units = sheet("styles");
+units.add(subhead("one hand at any size", TOP));
+units.add(caption("text_style(\"old_hand\", #{ size }): a style file of version 2 gives its pen's size, its jitters and", TOP + 50));
+units.add(caption("warp in glyph scales, so they follow its size: old_hand at 16, 28 and 48", TOP + 84));
+let y = TOP + 170;
+for size in [16, 28, 48] {
+	units.add(write(`size ${size}`, LEFT, y, 20));
+	units.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT + 160, y), text_style("old_hand", #{ size: size })));
+	y += size * 1.6 + 40;
+}
+y += 20;
+units.add(subhead("blending styles", y));
+units.add(caption("text settings part way from a to b: plain_hand into old_hand in five steps, t from 0 to 1;", y + 50));
+units.add(caption("numbers and colours go between, the glyphset and brush change at halfway", y + 84));
+y += 160;
+let plain = text_style("plain_hand", #{ size: 26 });
+let old = text_style("old_hand", #{ size: 26 });
+for i in 0..5 {
+	let t = i / 4.0;
+	units.add(write(`t ${t}`, LEFT, y, 20));
+	units.add(write_line("Lorem ipsum dolor sit amet", vec2(LEFT + 160, y), blend(plain, old, t)));
+	y += 62;
+}
+y += 30;
+units.add(caption("blend(neat, heavy, t): two styles, a near-black Ink Pen into a broad red Rough Ink, the red in", y));
+units.add(caption("linear light; and blend(INK, RED, t) is the colour alone", y + 34));
+y += 110;
+let neat = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.5, min_pressure: 0.4, max_pressure: 0.8 }), new_handwriting_style());
+let heavy = new_style(new_brush_style(RED, "Rough Ink", #{ brush_size: 9, min_pressure: 0.3, max_pressure: 1.0, pressure_profile: "taper" }), new_handwriting_style(#{ stroke_warp: 4.0 }));
+for i in 0..5 {
+	let x = LEFT + i * 200.0;
+	units.add(wave(x, x + 170, y, 60), blend(neat, heavy, i / 4.0));
+	units.add(new_rectangle(vec2(x + 85, y + 80), 170, 24).hatch(4.0), new_style(new_brush_style(blend(INK, RED, i / 4.0), "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style()));
+}
+book.bind("appendix", units);
+
+// Tone fills: path.tone(t, style, options), a region drawn in a tone from 0
+// (bare) to 1 (black), as an engraver lays it or otherwise.
+let tones = sheet("art tools");
+tones.add(subhead("tone fills", TOP));
+tones.add(caption("path.tone(t, style, #{ kind, gap }): a closed path's inside in a tone from 0 to 1, here 0, 1/8 ... 1;", TOP + 50));
+tones.add(caption("the engraver's lines widen, close up and cross as it darkens; or hatch, stipple, contour, mezzotint", TOP + 84));
+let tone_pen = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
+let y = TOP + 140;
+for kind in ["engrave", "hatch", "stipple", "contour", "mezzotint"] {
+	tones.add(write(kind, LEFT, y + 50, 20));
+	for i in 0..9 {
+		tones.add(new_rectangle(vec2(LEFT + 200 + i * 100.0, y + 50), 90, 90).tone(i / 8.0, tone_pen, #{ kind: kind, gap: 4.0 }));
+	}
+	y += 110;
+}
+y += 20;
+tones.add(caption("a tone from a function of the place: light falling off from a lamp, and two regions toned apart (0.3, 0.6) whose", y));
+tones.add(caption("lines meet on one lattice, a hole left bare: path.tone(0.6, pen, #{ holes })", y + 34));
+let lamp = vec2(LEFT + 200, y + 210);
+let room = new_rectangle(vec2(LEFT + 230, y + 210), 440, 260);
+tones.add(room.tone(|p| min(0.95, (p - lamp).length() / 280.0), tone_pen, #{ gap: 4.0 }));
+tones.add(new_circle(lamp, 10), new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 3.0 }), new_handwriting_style()));
+let wall = new_path().move_to(vec2(LEFT + 520, y + 80)).line_to(vec2(LEFT + 760, y + 80)).line_to(vec2(LEFT + 700, y + 340)).line_to(vec2(LEFT + 520, y + 340)).close();
+let floor = new_path().move_to(vec2(LEFT + 760, y + 80)).line_to(vec2(RIGHT, y + 80)).line_to(vec2(RIGHT, y + 340)).line_to(vec2(LEFT + 700, y + 340)).close();
+tones.add(wall.tone(0.3, tone_pen, #{ gap: 4.0 }));
+tones.add(floor.tone(0.6, tone_pen, #{ gap: 4.0, holes: new_circle(vec2(LEFT + 860, y + 210), 45) }));
+y += 380;
+tones.add(caption("and path.hatch(spacing, #{ grid: true, holes }): hatching on that lattice, a hole cut out", y));
+let left = new_rectangle(vec2(LEFT + 150, y + 100), 300, 110);
+let right = new_circle(vec2(LEFT + 360, y + 100), 58);
+tones.add(left.hatch(8.0, #{ grid: true, holes: new_circle(vec2(LEFT + 150, y + 100), 35) }), LINE);
+tones.add(right.hatch(8.0, #{ grid: true }), CAPTION);
+book.bind("appendix", tones);
+
+// Isometric worlds: iso::view, iso::block, new_iso_world, world.engrave
+// and the rest, and lib/halls's stairs and doors.
+import "lib/halls" as halls;
+let worlds = sheet("art tools");
+worlds.add(subhead("isometric worlds", TOP));
+worlds.add(caption("new_iso_world().add(iso::block(x, y, z, w, d, h, #{ mat })), carved with world.carve and halls::door, a", TOP + 50));
+worlds.add(caption("halls::flight of stairs; world.engrave(view, #{ lights: [iso::shaft(top, r)] }) hatches each face as it's lit", TOP + 84));
+let v = iso::view(vec2(450, 560), 18.0);
+let hall = new_iso_world();
+hall.add([iso::block(0, 0, 0, 20, 20, 1, #{ paving: 2 }), iso::block(0, 0, 1, 20, 2, 12), iso::block(0, 2, 1, 2, 18, 12)]);
+hall.add(iso::block(13, 12, 1, 3, 3, 3, #{ mat: "sand", joints: false }));
+hall.add(iso::block(8, 8, 1, 2, 2, 9, #{ course: 1, stretch: 2 }));
+hall.add(halls::flight([2, 13, 1], [0, 0, 1], [1, 0, 0], [0, 1, 0], 6, #{ wide: 3 }));
+// a door, and a window cut with iso::carve
+let walls = iso::carve(halls::door(hall.blocks, 9, 0, 1, "x", 3, 6, 2), iso::block(0, 6, 6, 2, 3, 3));
+hall = new_iso_world().add(walls);
+let hall_light = iso::shaft(vec3(14, 13, 40), 2.5, #{ haze: 0.5 });
+worlds.add(hall.engrave(v, #{ lights: [hall_light] }).canvas);
+// a word laid on the wall, cut to where the wall shows
+let wall = hall.showing(v, #{ f: 2, p: 2 }, 2, 1, 20, 13);
+let word = write_line("THE HALL", vec2(0, 0), #{ style: new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 2.4 }), new_handwriting_style()), type: new_type_style(PLAIN, 40) });
+v.lay_on(word, vec3(4, 2, 9.5), vec3(1, 0, 0), vec3(0, 0, 1));
+worlds.add(word.keep_bare(new_rectangle(vec2(600, 800), 2000, 2000).subtract(wall)));
+// a thread laid across the floor, hidden where the pillar stands in front
+let cord = [];
+for i in 0..=60 { cord.push(vec3(3.0 + i * 0.27, 18.0 - i * 0.2, 1.05)); }
+let cord_pen = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
+worlds.add(hall.visible(v, [cord]), cord_pen);
+// its knots, those world.visible_points finds in sight
+let knots = [];
+for i in 0..7 { knots.push(cord[i * 10]); }
+for q in hall.visible_points(v, knots) { worlds.add(new_circle(q, 3.0), cord_pen); }
+// an impossible join: three bars, the last block lifted to lie over the first
+let pv = iso::view(vec2(935, 470), 22.0);
+let n = 6;
+let tri = new_iso_world().add([
+	iso::block(1, 0, 0, n - 1, 1, 1), iso::block(n - 1, 1, 0, 1, n - 1, 1), iso::block(n - 1, n - 1, 1, 1, 1, n - 1),
+	iso::block(0, 0, 0, 1, 1, 1, #{ lift: 3 * n }),
+]);
+worlds.add(tri.engrave(pv, #{ ambient: 0.7, joints: false }).canvas);
+worlds.add(write_in("a block's lift draws it over", 820, 700, 20, CAPTION, PLAIN));
+worlds.add(write_in("what it can't be in front of", 820, 730, 20, CAPTION, PLAIN));
+let y = 960.0;
+worlds.add(caption("one room three ways: in the dark, under a shaft of light, by iso::lamp(at, r); world.visible and", y));
+worlds.add(caption("world.showing give what of a thread or a face shows, view.lay_on writes on a plane; course, stretch,", y + 34));
+worlds.add(caption("paving set the masonry, xface and yface whether a block's sides are drawn", y + 68));
+let lights = [[], [iso::shaft(vec3(6, 6, 30), 2.5)], [iso::lamp(vec3(6, 6, 4), 12.0)]];
+for (ls, i) in lights {
+	let rv = iso::view(vec2(LEFT + 165 + i * 340.0, y + 220), 16.0);
+	// the floor a sheet, its sides left undrawn
+	let room = new_iso_world().add([iso::block(0, 0, 0, 10, 10, 1, #{ xface: false, yface: false }), iso::block(0, 0, 1, 10, 1, 6), iso::block(0, 1, 1, 1, 9, 6), iso::block(4, 4, 1, 2, 2, 2)]);
+	worlds.add(room.engrave(rv, #{ lights: ls }).canvas);
+}
+book.bind("appendix", worlds);
+
+// Text along paths: path.write_along writes once, its subpaths in turn,
+// and gives back the rest and where it ended.
+let along = sheet("text along paths");
+along.add(subhead("writing along", TOP));
+along.add(caption("path.write_along(text, settings) gives #{ canvas, rest, length }; scale_along, a function of d, sets each", TOP + 50));
+along.add(caption("glyph's scale and its pen's by how far along it is: a spiral written smaller as it winds in", TOP + 84));
+let wind = [];
+for i in 0..1400 {
+	let a = i * 0.02;
+	wind.push(vec2(330, 600) + vec2(a.sin(), -a.cos()) * (220.0 * (-a * 0.055).exp()));
+}
+let wound = new_polyline(wind);
+let per = 0.055 / (220.0 * (1.0 + 0.055 * 0.055).sqrt());
+let _per = per;
+along.add(wound.write_along(LOREM + LOREM, #{ style: SAMPLE, type: new_type_style(PLAIN, 30), scale_along: |d| max(1.0 - d * _per, 0.05) }).canvas);
+// three stretches of wall, the text going on from one to the next
+along.add(write_in("three walls: words kept whole,", 640, 380, 22, CAPTION, PLAIN));
+along.add(write_in("offset above them, stop_at: \"sentence\"", 640, 412, 22, CAPTION, PLAIN));
+let walls = new_path();
+for k in 0..3 { walls.move_to(vec2(640, 500 + k * 80)).line_to(vec2(1080 - k * 60, 500 + k * 80)); }
+along.add(walls, LINE);
+let w = walls.write_along("Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore. Et dolore magna aliqua ut enim ad minim veniam, quis nostrud", #{ style: SAMPLE, type: new_type_style(PLAIN, 24), offset: 16, stop_at: "sentence" });
+along.add(w.canvas);
+along.add(write_in("the rest:", 640, 700, 22, CAPTION, PLAIN));
+along.add(write_block(w.rest, vec2(640, 730), 440, #{ style: CAPTION, type: new_type_style(PLAIN, 18) }).canvas);
+// the next text from where the last ended
+along.add(write_in("from: where the last ended (its", 640, 830, 22, CAPTION, PLAIN));
+along.add(write_in("length), in another ink", 640, 862, 22, CAPTION, PLAIN));
+let rule = new_line(vec2(640, 940), vec2(1080, 940));
+along.add(rule, CAPTION);
+let first = rule.write_along("lorem ipsum dolor", #{ style: SAMPLE, type: new_type_style(PLAIN, 24), offset: 16 });
+along.add(first.canvas);
+along.add(rule.write_along("sit amet", #{ style: CAPTION, type: new_type_style(PLAIN, 24), offset: 16, from: first.length + 14 }).canvas);
+// under an arc, and a hand that blends
+along.add(caption("flip: true, written backward, under an arc; toward: a style the hand blends into, glyph by glyph", 1030));
+let bowl = new_arc(vec2(330, 1110), 200, 0.2, PI() - 0.2);
+along.add(bowl, CAPTION);
+along.add(bowl.write_along("lorem ipsum dolor sit amet consectetur", #{ style: SAMPLE, type: new_type_style(PLAIN, 26), flip: true, offset: 18 }).canvas);
+let wild = new_style(new_brush_style(RED, "Rough Ink", #{ brush_size: 3.2 }), new_handwriting_style(#{ stroke_warp: 2.5, passes: 2 }));
+along.add(new_wave(vec2(640, 1230), vec2(1080, 1230), #{ amplitude: 18, waves: 2 }).write_along("lorem ipsum dolor sit amet, consectetur", #{ style: SAMPLE, type: new_type_style(PLAIN, 28), toward: wild }).canvas);
+book.bind("appendix", along);
+
+// Mazes of cells on any grid: maze::grid, hex and rings, carved three
+// ways, walked with a hand on the wall and written along.
+let mazes = sheet("art tools");
+mazes.add(subhead("mazes", TOP));
+mazes.add(caption("maze::grid, maze::hex and maze::rings make the cells; maze.carve(seed, #{ kind }) opens them into a tree,", TOP + 50));
+mazes.add(caption("and maze.walls(#{ thick }) draws what's left: backtrack, prim and wilson", TOP + 84));
+let thick_walls = #{ thick: 4 };
+mazes.add(maze::grid(10, 10, 27, #{ at: vec2(LEFT, 340) }).carve(11).walls(thick_walls), LINE);
+mazes.add(maze::hex(9, 11, 28, #{ at: vec2(420, 335) }).carve(11, #{ kind: "prim" }).walls(thick_walls), LINE);
+let wheel = maze::rings([6, 12, 24, 24, 48], #{ at: vec2(940, 475), inner: 24, wide: 24 });
+mazes.add(wheel.carve(11, #{ kind: "wilson", gates: [[wheel.first[4], 0]] }).walls(thick_walls), LINE);
+// a walk with the left hand on the wall, the words along the walls it
+// touches, a ring at each blind way's end
+mazes.add(caption("maze.walk(cell, side, stop_cell, stop_side) keeps the left hand on the wall; maze.runs(touched, offset,", 700));
+mazes.add(caption("height) sets its walls out to write along, and dead gives the blind ways' ends", 734));
+let walked = maze::grid(7, 6, 62, #{ at: vec2(LEFT, 800) }).carve(3, #{ branch: 0.0, hug: 0.6 }).gate(0, 3).gate(41, 1);
+let walk = walked.walk(0, 3, 41, 1);
+let ends = [];
+for d in walk.dead { ends.push(d.at); }
+let wall_runs = walked.runs(walk.touched, 12, 13, #{ bare: ends });
+mazes.add(walked.walls(#{ thick: 6 }), LINE);
+mazes.add(wall_runs.path.write_along(LOREM + LOREM, #{ style: SAMPLE, type: new_type_style(PLAIN, 13), stop_at: "word" }).canvas);
+let walked_cells = walked.cells;
+for d in walk.dead { mazes.add(new_circle(walked_cells[d.cell].centre, 5), CAPTION); }
+// a grid seen at a slant, and its way through
+let slant = maze::grid(8, 8, 36).warp(|p| vec2(850, 830) + vec2((p.x - p.y) * 0.8660254, (p.x + p.y) * 0.5)).carve(8).gate(0, 0).gate(63, 2);
+mazes.add(slant.walls(#{ thick: 5 }), LINE);
+let slant_cells = slant.cells;
+mazes.add(new_curve(slant.solve(0, 63).map(|c| slant_cells[c].centre)), CAPTION);
+mazes.add(caption("maze.warp(f) moves the cells, here to a slant; maze.solve(a, b) gives the cells between, its way", 1260));
+mazes.add(caption("through drawn in red; maze.cells gives each cell's sides, open or not, and maze.first each ring's first", 1294));
+book.bind("appendix", mazes);
+
+// Glyphs in parts: the figures glyphset, each picture's parts styled
+// apart, drawn whole in one style, and its parts as paths.
+let parted = sheet("glyphsets");
+parted.add(subhead("glyph parts", TOP));
+parted.add(caption("a glyphset's glyph may be parts, { outline, eye, ... }: canvas.add(glyph, styles) styles them by name,", TOP + 50));
+parted.add(caption("from glyphset(\"figures\"): gull, pig, hermit, scarecrow, pig_above, footprint and gull_flying", TOP + 84));
+let figures = glyphset("figures");
+let fine = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style());
+let bold = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 3.0 }), new_handwriting_style());
+let red_fine = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.4 }), new_handwriting_style());
+let red_bold = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 3.0 }), new_handwriting_style());
+let figure = |name, at, size| figures.glyph(name, #{ scale: size, position: at });
+parted.add(figure.call("gull", vec2(230, 470), 280.0), #{ outline: LINE, mantle: red_fine, tips: bold, lines: fine, legs: fine, eye: bold, spot: red_bold });
+parted.add(figure.call("pig", vec2(600, 470), 280.0), #{ outline: LINE, legs: LINE, far_legs: fine, hooves: fine, snout: fine, nostrils: bold, ear: red_fine, eye: bold, mouth: fine, tail: red_fine });
+parted.add(figure.call("hermit", vec2(960, 470), 260.0), #{ shell: LINE, shell_lines: fine, shell_dark: bold, crab: red_fine, eyes: fine, pupils: bold });
+parted.add(figure.call("scarecrow", vec2(230, 870), 300.0), #{ post: bold, coat: red_fine, coat_lines: fine, arms: red_fine, straw: fine, head: LINE, face: fine, hat: LINE });
+parted.add(figure.call("pig_above", vec2(560, 820), 160.0), #{ outline: LINE, snout: fine, ears: red_fine, tail: fine });
+parted.add(figure.call("footprint", vec2(800, 840), 150.0), #{ sole: LINE, toes: red_bold });
+for (x, i) in [930.0, 990.0, 1050.0] { parted.add(figure.call("gull_flying", vec2(x, 760 + i * 30.0), 70.0 - i * 12.0), LINE); }
+parted.add(caption("parts with no style aren't drawn: the pig in its outline and legs alone; canvas.add(glyph, style) draws", 1090));
+parted.add(caption("every part in one, as text does; and glyph.parts() gives the placed parts as paths, to tone or hatch", 1124));
+parted.add(figure.call("pig", vec2(250, 1330), 260.0), #{ outline: LINE, legs: LINE, far_legs: LINE });
+parted.add(figure.call("gull", vec2(600, 1330), 260.0), LINE);
+let toned = figure.call("pig", vec2(950, 1330), 260.0);
+let pig_parts = toned.parts();
+parted.add(pig_parts.outline.tone(0.3, fine, #{ gap: 6 }));
+parted.add(pig_parts.ear.tone(0.6, red_fine, #{ gap: 5 }));
+parted.add(toned, #{ outline: LINE, legs: LINE, far_legs: fine, hooves: fine, snout: fine, nostrils: bold, ear: red_fine, eye: bold, mouth: fine, tail: red_fine });
+book.bind("appendix", parted);
+
 // ---- the title page and the contents, which go first ----
 
 // Drawn from a seed of their own, so pages added to the appendix before
@@ -5211,7 +5488,7 @@ let contents = sheet("contents");
 let y = TOP + 40;
 for entry in book.contents {
 	contents.add(write_in(entry[0], LEFT + 60, y, 40, HEADING, LOCHE));
-	contents.add(new_line(vec2(420, y + 12), vec2(980, y + 12)), new_style(new_brush_style(RED, "Ink Pen", 1, #{ min_pressure: 0.2, max_pressure: 0.4 }), new_handwriting_style()));
+	contents.add(new_line(vec2(420, y + 12), vec2(980, y + 12)), new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1, min_pressure: 0.2, max_pressure: 0.4 }), new_handwriting_style()));
 	contents.add(write(`${entry[1]}`, 1010, y, 30));
 	y += 110;
 }

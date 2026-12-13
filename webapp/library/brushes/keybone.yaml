@@ -1,5 +1,10 @@
 name: Keybone
 description: A spine with keys for ribs. Each vertebra is a key's bow, its shaft running out to either side to the teeth of its bit, and every shaft is snapped somewhere along it, none in the same place.
+defaults:
+  brush_size: 30.0
+  max_pressure: 0.85
+  min_pressure: 0.85
+  pressure_profile: constant
 nodes:
   brush_settings:
     type: brush_settings

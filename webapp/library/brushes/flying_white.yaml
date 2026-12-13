@@ -1,5 +1,10 @@
 name: Flying White
 description: A loaded brush of stiff bristles. Pressed hard it lays a solid black; as it lifts, the ink gives out bristle by bristle and the stroke splits into streaks with the page showing between them, the dry tails calligraphers call flying white.
+defaults:
+  brush_size: 8.0
+  max_pressure: 1.0
+  min_pressure: 0.15
+  pressure_profile: taper
 nodes:
   brush_settings:
     type: brush_settings

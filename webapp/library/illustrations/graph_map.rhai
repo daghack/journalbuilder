@@ -45,9 +45,9 @@ fn fallbacks(o) {
 	let ink = "#2b1d12";
 	let red = "#9b2318";
 	let hand = new_handwriting_style();
-	let pen = |color, width| new_style(new_brush_style(color, "Ink Pen", width), hand);
+	let pen = |color, width| new_style(new_brush_style(color, "Ink Pen", #{ brush_size: width }), hand);
 	// Text at a steady pressure, so its dots and commas show.
-	let steady = |color, width| new_style(new_brush_style(color, "Ink Pen", width, #{ min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), hand);
+	let steady = |color, width| new_style(new_brush_style(color, "Ink Pen", #{ brush_size: width, min_pressure: 0.5, max_pressure: 0.9, pressure_profile: "constant" }), hand);
 	let plain = glyphset("plain");
 	let centred = new_paragraph_style(#{ align: "center" });
 	#{

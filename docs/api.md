@@ -39,17 +39,17 @@ Examples draw on `page`, a canvas, after the prelude below; the image under each
 // The inks, pens and type the examples share; each draws on page.
 const INK = "#2b1d12";
 const RED = "#9b2318";
-const PEN = new_style(new_brush_style(INK, "Ink Pen", 2.2), new_handwriting_style());
-const RED_PEN = new_style(new_brush_style(RED, "Ink Pen", 2.2), new_handwriting_style());
+const PEN = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.2 }), new_handwriting_style());
+const RED_PEN = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 2.2 }), new_handwriting_style());
 const PLAIN = glyphset("plain");
 const TEXT = #{
-	style: new_style(new_brush_style(INK, "Ink Pen", 2, #{ min_pressure: 0.4, pressure_profile: "constant" }), new_handwriting_style()),
+	style: new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2, min_pressure: 0.4, pressure_profile: "constant" }), new_handwriting_style()),
 	type: new_type_style(PLAIN, 26),
 };
 let page = new_canvas();
 ```
 
-Every call has one shape: what it needs, in order, then one map of everything optional, which can be left out: path.hatch(4, #{ angle: 0.3 }). A constructor's options also take any property its value can be set by, checked as setting it is: new_brush_style(colour, brush, brush_size, #{ pressure_profile: constant }) is a brush style with its pressure_profile set. Text calls take one settings map: a style, a type and a paragraph, as layout roles do, so a role can be passed straight in. Canvases, pages, the entry, trees and lock chains all take what's put in them with add, which gives back what it was called on, so calls chain.
+Every call has one shape: what it needs, in order, then one map of everything optional, which can be left out: path.hatch(4, #{ angle: 0.3 }). A constructor's options also take any property its value can be set by, checked as setting it is: new_brush_style(colour, brush, #{ brush_size: 2, pressure_profile: constant }) is a brush style with its pressure_profile set. Text calls take one settings map: a style, a type and a paragraph, as layout roles do, so a role can be passed straight in. Canvases, pages, the entry, trees and lock chains all take what's put in them with add, which gives back what it was called on, so calls chain.
 
 Units: coordinates are canvas units, one pixel at --scale 1, with y running down the page. Angles are radians; PI() is rhai's, and degrees(d) converts. Numbers can be whole or decimal anywhere a number is taken, and must be finite; a whole number is needed only where the values say so. Colours are CSS colours: a name, #rgb, #rrggbb, rgb(), rgba(), hsl() or hsla().
 
@@ -382,6 +382,27 @@ Adds a placed glyph's strokes, or each of an array of glyphs', drawn in the styl
 |---|---|---|
 | `glyph`, `glyphs` | What to draw, where it's placed. | a glyph, or an array of them (as glyphset.glyphs or textbox.fill give); a blank one (a space) adds nothing. |
 | `style` | How the strokes are drawn: their brush style and handwriting. | a style, from new_style or default_style. |
+
+### `canvas.add(glyph, styles)`
+
+Adds a placed glyph's parts (see glyph.parts), each in the style styles has under its name, in name order, as canvas.add(parts, styles) does; parts with no style aren't drawn.
+
+| argument | what it does | takes |
+|---|---|---|
+| `glyph` | What to draw, where it's placed. | a glyph. |
+| `styles` | Its parts' styles, by name. | a map of part names to styles, every name one of the glyph's parts. |
+
+```rhai render=glyph_parts
+let figures = glyphset("figures");
+let fine = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.2 }), new_handwriting_style());
+let dots = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 3 }), new_handwriting_style());
+let gull = figures.glyph("gull", #{ scale: 150.0, position: vec2(90, 80) });
+page.add(gull, #{ outline: PEN, lines: fine, legs: fine, mantle: RED_PEN, tips: dots, eye: dots, spot: RED_PEN });
+let pig = figures.glyph("pig", #{ scale: 150.0, position: vec2(260, 80) });
+page.add(pig, #{ outline: PEN, legs: PEN, far_legs: fine, hooves: fine, snout: fine, nostrils: dots, ear: RED_PEN, eye: dots, mouth: fine, tail: RED_PEN });
+```
+
+![glyph_parts](images/glyph_parts.svg)
 
 ### `canvas.add(other), canvas.add(other, options), canvas.add(canvases)`
 
@@ -1050,6 +1071,8 @@ Shading for the inside of a closed path, as a new path (the path itself is uncha
 | `options.bow` | 0 | How far each line bends from straight, at most. | a number of at least 0. |
 | `options.inset` | 0 | How far inside the outline lines stop. | a number of at least 0. |
 | `options.fill_rule` | holes | Which parts of overlapping shapes are inside. | holes (shapes inside or across others cut holes in them), evenodd (which also leaves out where a single subpath crosses itself) or nonzero (overlapping shapes merge, as SVG fills do). |
+| `options.grid` | false | Lines on a lattice, each a whole number of spacings from a point, rather than centred on the shape: shapes side by side, hatched apart at one spacing and angle, line up as if hatched as one. Straight lines only. | true (the lattice through the page's corner, vec2(0, 0)), false, or a vec2 the lattice runs through. |
+| `options.holes` | none | Shapes left bare: the hatching cut where it crosses them, as erase_inside cuts it with fill_rule nonzero, so every shape is bare, where they overlap too. | a path. |
 
 ```rhai render=hatch
 let disc = new_circle(vec2(50, 50), 45);
@@ -1066,6 +1089,57 @@ page.add(disc.hatch(|p| 2.5 + (p.x - 15.0) * 0.12, #{ angle: |p| (p - vec2(60, 5
 ```
 
 ![hatch_field](images/hatch_field.svg)
+
+```rhai render=hatch_grid
+let left = new_rectangle(vec2(40, 50), 70, 80);
+let right = new_circle(vec2(110, 50), 38);
+page.add(left.hatch(5.0, #{ grid: true, holes: new_circle(vec2(40, 50), 15) }), PEN);
+page.add(right.hatch(5.0, #{ grid: true }), RED_PEN);
+```
+
+![hatch_grid](images/hatch_grid.svg)
+
+### `path.tone(t, style), path.tone(t, style, options)`
+
+The inside of a closed path drawn in a tone, from 0 (bare) to 1 (black), as an engraver lays one, as a canvas; the path itself is unchanged. The tone is one, or a function's, which can change from place to place (a glow, a gloom, light falling off): it's read every two gaps and taken in levels steps, each drawn as its tone is, lines running on from one into the next.
+
+The engraver's ramp (kind engrave): lines four gaps apart, then two, then one, as the tone darkens, the pen widening with it (as wide as covers the tone, as far as the style's brush_size); a second layer crossing in at cross and a third at cross2, each widening and closing up as the first did; and black, every line of the first layer wide enough to close up, from solid. Lines lie on a lattice through the page's corner, so regions toned apart, side by side, meet as if toned as one.
+
+| argument | what it does | takes |
+|---|---|---|
+| `t` | How dark: 0 is bare, 1 black. | a number from 0 to 1, or a function \|p\| giving one for the vec p (outside 0 to 1, taken as the nearer). |
+| `style` | The pen; its brush_size is the widest a line gets (but black). | a style, or a map of style settings over default_style(). |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.kind` | engrave | How it's toned. | engrave (above), hatch (one layer, lines four, two then one gap apart, widening on to black), stipple (dots half a gap apart, as many as the tone, as wide as half that or the pen), contour (rings following the outline inward a gap apart, every fourth, second then each as the tone darkens, widening) or mezzotint (short strokes every way, a third of a gap apart, as many as the tone). |
+| `options.gap` | 3 | The closest lines' spacing. | a positive number. |
+| `options.angle` | PI() / 4, then 3 * PI() / 4 and 0 for the engraver's second and third layers | Which way the lines run. | a number in radians, or an array of them, one a layer (repeated if there are fewer). |
+| `options.levels` | 16 | How many tones it's taken in, 0 and 1 among them. | a whole number of at least 2. |
+| `options.cross`, `options.cross2`, `options.solid` | 0.47, 0.72, 0.92 | The tones the engraver's second and third layers cross in at, and black from. | numbers rising from above 0.04 to at most 1. |
+| `options.grid` | true | The lattice lines lie on, as hatch takes it; false centres them on the shape. Dots and short strokes lie on it too. | true, false or a vec2. |
+| `options.holes` | none | Shapes left bare, every one, where they overlap too (nonzero). | a path. |
+| `options.roughness`, `options.bow`, `options.inset`, `options.fill_rule` | 0, 0, 0, holes | As hatch takes them. | as hatch takes them. |
+
+```rhai render=tone
+let i = 0;
+for kind in ["engrave", "hatch", "stipple", "contour", "mezzotint"] {
+	for k in 0..5 {
+		page.add(new_rectangle(vec2(20 + k * 42, 20 + i * 42), 38, 38).tone(k / 4.0, PEN, #{ kind: kind, gap: 3.0 }));
+	}
+	i += 1;
+}
+```
+
+![tone](images/tone.svg)
+
+```rhai render=tone_field
+let disc = new_circle(vec2(60, 60), 55);
+page.add(disc.tone(|p| min(1.0, (p - vec2(40, 40)).length() / 80.0), PEN, #{ gap: 3.0 }));
+page.add(new_rectangle(vec2(150, 60), 50, 110).tone(0.35, RED_PEN, #{ gap: 3.0, holes: new_circle(vec2(150, 60), 15) }));
+```
+
+![tone_field](images/tone_field.svg)
 
 ### `path.erase_inside(shape), path.erase_inside(shape, options)`
 
@@ -1197,7 +1271,7 @@ The parts of the path's outline that face a way, as a new path: where the outlin
 ```rhai render=facing
 let rock = new_curve([vec2(20, 90), vec2(40, 30), vec2(110, 12), vec2(170, 50), vec2(180, 90)], #{ closed: true });
 page.add(rock, PEN);
-page.add(rock.facing(vec2(-1, -1), #{ spread: 0.9 }), new_style(new_brush_style(RED, "Ink Pen", 5.0), new_handwriting_style()));
+page.add(rock.facing(vec2(-1, -1), #{ spread: 0.9 }), new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 5.0 }), new_handwriting_style()));
 ```
 
 ![facing](images/facing.svg)
@@ -1263,18 +1337,18 @@ The plainest style: black, in an Ink Pen 1.2 wide pressing from 0.3 to 0.7, by a
 
 The name of every brush, sorted: the library's (see The Library) and the journal's own, brushes/NAME.yaml (see Brush files), a journal's standing in for the library's of the same name.
 
-### `new_brush_style(color, brush, brush_size), new_brush_style(color, brush, brush_size, options)`
+### `new_brush_style(color, brush), new_brush_style(color, brush, options)`
 
-A brush style. Pressure runs from min_pressure to max_pressure along each stroke, as its pressure_profile says. Options set its properties (below) as setting them does. In SVG output (--svg) a stroke is brush_size \* max_pressure wide, drawn as its brush's look says (see Brush files: solid, unless its file tags it).
+A brush style. It starts as its brush's file says (its defaults: see Brush files), then options set its properties (below) as setting them does; a setting neither gives has the default here. Pressure runs from min_pressure to max_pressure along each stroke, as its pressure_profile says. In SVG output (--svg) a stroke is brush_size \* max_pressure wide, drawn as its brush's look says (see Brush files: solid, unless its file tags it).
 
 | argument | what it does | takes |
 |---|---|---|
 | `color` | The ink. | a CSS colour, a gradient or image paint. |
 | `brush` | Which brush draws, by its name: the journal's or the library's. | one of brush_names(). |
-| `brush_size` | How wide its marks are, in canvas units. | a positive number. |
 
 | option | default | what it does | takes |
 |---|---|---|---|
+| `options.brush_size` | the brush's, or 1.2 | As brush_style.brush_size: how wide its marks are, in canvas units. | as brush_style.brush_size. |
 | `options.min_pressure` | 0.3 | As brush_style.min_pressure. | as brush_style.min_pressure. |
 | `options.max_pressure` | 0.7 | As brush_style.max_pressure. | as brush_style.max_pressure. |
 | `options.pressure_profile` | ramp | As brush_style.pressure_profile. | as brush_style.pressure_profile. |
@@ -1313,7 +1387,7 @@ Inputs of the brush's nodes, set as its file would set them: to turn Hatcher's n
 | `map` | Each input, NODE.PORT (the node as the brush's file names it, and an input of it that isn't wired from another node), to its value. | a map of those to numbers: a whole number for a choice, 0 or 1 (or true or false) for a toggle. |
 
 ```rhai
-let hatch = new_brush_style(INK, "Hatcher", 10, #{ inputs: #{ "needle.rotation": 0.4 } });
+let hatch = new_brush_style(INK, "Hatcher", #{ brush_size: 10, inputs: #{ "needle.rotation": 0.4 } });
 ```
 
 ### `brush_style.brush_size = number`
@@ -1342,7 +1416,7 @@ How pressure runs along each stroke.
 
 ```rhai render=pressure_profile
 for (profile, i) in ["ramp", "constant", "pointed"] {
-	let brush = new_brush_style(INK, "Ink Pen", 5, #{ pressure_profile: profile });
+	let brush = new_brush_style(INK, "Ink Pen", #{ brush_size: 5, pressure_profile: profile });
 	page.add(new_line(vec2(0, i * 40), vec2(260, i * 40)), new_style(brush, new_handwriting_style()));
 	page.add(write_line(profile, vec2(290, i * 40), TEXT));
 }
@@ -1433,8 +1507,8 @@ A handwriting style: one clean pass, nothing astray, unless the options set its 
 ```rhai render=handwriting
 let steady = new_handwriting_style();
 let shaky = new_handwriting_style(#{ passes: 3, pass_end_jitter: 3.0, stroke_warp: 3.0 });
-page.add(new_circle(vec2(50, 50), 45), new_style(new_brush_style(INK, "Ink Pen", 1.6), steady));
-page.add(new_circle(vec2(170, 50), 45), new_style(new_brush_style(INK, "Ink Pen", 1.6), shaky));
+page.add(new_circle(vec2(50, 50), 45), new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.6 }), steady));
+page.add(new_circle(vec2(170, 50), 45), new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.6 }), shaky));
 ```
 
 ![handwriting](images/handwriting.svg)
@@ -1528,13 +1602,32 @@ A copy of the style with some settings changed, checked together as its construc
 | `settings` | What to change. | a map of the properties its constructor's options take. |
 
 ```rhai render=changed
-let pen = new_brush_style(INK, "Ink Pen", 1.0);
+let pen = new_brush_style(INK, "Ink Pen", #{ brush_size: 1.0 });
 for i in 0..5 {
 	page.add(new_line(vec2(10 + i * 40, 10), vec2(10 + i * 40, 90)), new_style(pen.changed(#{ brush_size: 0.6 + i }), new_handwriting_style()));
 }
 ```
 
 ![changed](images/changed.svg)
+
+### `blend(a, b, t)`
+
+Settings part way from a to b, for a hand that changes as it goes. Numbers, vecs and lists of numbers go between the two (whole numbers rounded); colours go between in linear light, so halfway between black and white is lighter than #808080; what can't go between (a brush, a glyphset, a pressure profile, a gradient, a switch, a setting only one side has) is a's below halfway and b's from halfway on. A brush's inputs go between only if both are of one brush. Gives what it's given: a colour (#rrggbb, or rgba() if it isn't opaque); a style, a brush, handwriting, type or paragraph style, checked as its constructor checks it; or a map, key by key, the maps in it too, so two text settings maps, roles or text_style bundles blend, their styles, types, paragraphs and spans with them.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a`, `b` | What to blend. | two colours, two styles, brush styles, handwriting styles, type styles or paragraph styles of one kind, or two maps. |
+| `t` | How far from a to b: 0 is a, 1 is b. | a number from 0 to 1. |
+
+```rhai render=blend
+let neat = #{ style: #{ color: INK, brush_size: 1.2, glyph_rotation_jitter: 0.0 }, type: new_type_style(PLAIN, 20) };
+let wild = #{ style: #{ color: RED, brush_size: 3.0, glyph_rotation_jitter: 0.25, glyph_position_jitter: 2.0 }, type: new_type_style(PLAIN, 28) };
+for i in 0..5 {
+	page.add(write_line("Lorem ipsum dolor", vec2(0, i * 36), blend(neat, wild, i / 4.0)));
+}
+```
+
+![blend](images/blend.svg)
 
 ## Gradients
 
@@ -1547,7 +1640,7 @@ A gradient along each stroke from its start to its end, to use in place of a col
 | `colors` | The colours, in order. Unplaced colours at the ends sit at 0 and 1, and the others evenly between their placed neighbours. | an array of at least two, each a CSS colour or [position, colour] with the position from 0 to 1; positions mustn't go back. |
 
 ```rhai render=gradient
-let brush = new_brush_style(new_gradient([RED, INK]), "Ink Pen", 8, #{ pressure_profile: "constant" });
+let brush = new_brush_style(new_gradient([RED, INK]), "Ink Pen", #{ brush_size: 8, pressure_profile: "constant" });
 page.add(new_wave(vec2(0, 30), vec2(400, 30), #{ amplitude: 20, waves: 2 }), new_style(brush, new_handwriting_style()));
 ```
 
@@ -1827,6 +1920,15 @@ An array of glyphs moved, scaled about the origin (positions and sizes alike), o
 ### `glyph.path()`
 
 Its strokes, placed, as a new path; empty for blanks.
+
+### `glyph.parts()`
+
+Its parts, placed, as new paths by name: a glyph its glyphset draws in parts (see Glyphset files) gives each, and any other the one part "glyph"; a blank gives none.
+
+```rhai
+let pig = glyphset("figures").glyph("pig", #{ scale: 120.0, position: vec2(100, 100) });
+pig.parts().keys();   // ["ear", "eye", "far_legs", "hooves", "legs", "mouth", "nostrils", "outline", "snout", "tail"]
+```
 
 ### `glyph.copy()`
 
@@ -2116,6 +2218,42 @@ page.add(arc.fit_text("lorem ipsum dolor sit amet", #{ style: TEXT.style, type: 
 ```
 
 ![fit_text](images/fit_text.svg)
+
+### `path.write_along(text, settings)`
+
+The text written once along the path, its subpaths one after another, each glyph turned to it (or held at the paragraph's angle): `#{ canvas, rest, length }`. `rest` is what didn't fit (the blanks it starts with trimmed; the symbols left, for a symbol set's text), and `length` how far along the path the text ends, the end of its last glyph, to start what's written next from. A word isn't split between subpaths unless it's longer than one. Takes the type's glyphset, glyph_scale and glyph_tracking, the paragraph's angle, clearance and breaking words, and the style.
+
+| argument | what it does | takes |
+|---|---|---|
+| `text` | The text to write; marked up, its spans are set as it's written (see Marked-Up Text). | a string, markdown(text), or a symbol set's text. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `settings.avoid` | nothing | What glyphs keep clear of (see Keeping Text Clear). | an avoidance tree, a path, a canvas, a glyph or image paint, or an array of any of these. |
+| `settings.scale_along` | none | Each glyph's scale, a factor of the glyph_scale, by how far along the path it's set, its pen's brush_size scaled with it: shrinking text in a spiral. Glyphs and the gaps between them are set at their size. | a function \|d\| giving a positive number. |
+| `settings.offset` | 0 | How far off the path the glyphs' middles sit, toward their tops. | a number. |
+| `settings.flip` | false | The path written backward, its last subpath first: the glyphs' tops to the other side. | true or false. |
+| `settings.from` | 0 | How far along the path to start. | a number, 0 or more. |
+| `settings.toward` | none | A second style: glyph by glyph, the text's style blends into it (as blend does), from the first glyph in the text's own to the last in this. Where glyphs go is left as it is. | a style, or a map of its settings. |
+| `settings.stop_at` | "glyph" | Unless all of it fits, the text cut back to the last whole word or sentence (ending at . ! or ?) that fits, the rest going to rest. | "glyph", "word" or "sentence"; a symbol set's text has no sentences. |
+
+```rhai render=write_along
+let spiral = [];
+for i in 0..400 { let a = i * 0.04; spiral.push(vec2(110, 110) + vec2(a.cos(), a.sin()) * (100 - a * 5.5)); }
+let way = new_polyline(spiral);
+let len = way.length();
+let hand = #{ style: TEXT.style, type: new_type_style(PLAIN, 22) };
+page.add(way.write_along("round and round it goes, and smaller as it goes, and round again and in and round, and in to the middle of it all", hand + #{ scale_along: |d| 1.0 - 0.75 * d / len }).canvas);
+let walls = new_path().move_to(vec2(240, 30)).line_to(vec2(440, 30)).move_to(vec2(240, 90)).line_to(vec2(420, 90));
+page.add(walls, RED_PEN);
+let w = walls.write_along("lorem ipsum dolor sit. amet consectetur adipiscing elit sed do", hand + #{ offset: 14, stop_at: "sentence" });
+page.add(w.canvas);
+page.add(write_line(w.rest, vec2(240, 150), #{ style: RED_PEN, type: new_type_style(PLAIN, 14) }));
+let wild = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 3.5 }), new_handwriting_style(#{ stroke_warp: 3.0 }));
+page.add(new_line(vec2(240, 210), vec2(440, 210)).write_along("neat to wild", hand + #{ toward: wild }).canvas);
+```
+
+![write_along](images/write_along.svg)
 
 ### `write_line(text, at, settings)`
 
@@ -3642,6 +3780,311 @@ Helper types: the files in helpers/, lock files that transform data between lock
 | `symbols_to_string` | Symbols written out as a string, a letter each: in bases up to 26 the base's first letters, A for 0 (base 10 too, A to J, not digits as symbol_text writes it); in base 27 a space for 0, then A to Z. Takes symbols, in the base; gives text, a String. Unlocking reads the string back, its letters in either case; a character the base hasn't is an error. | options: base (required), a whole number from 2 to 27. |
 | `symbols_to_digits` | Each symbol written as digits in another base, the biggest first, width digits to a symbol (as few as hold every symbol, with width 0): what the symbol_rows illustration draws a text's letters as, in moons or eyes. Takes symbols, in input_base; gives digits, in output_base. Unlocking reads the digits back, width at a time. | options: input_base and output_base (required), whole numbers from 2 to 27; width (default 0), a whole number: 0, or as many digits as it takes at least. |
 
+## Isometric Worlds
+
+Worlds of blocks seen from above at a corner and engraved: halls, stairs and wells in stone, under `iso::`. A world is whole cells: a block stands from (x, y, z), w cells along x, d along y and h up z. A view draws the point (x, y, z) at `at + ((x - y)·cos 30°, (x + y)·sin 30° - z)·cell`, so the faces that show are the tops, the faces toward +x (the right-hand ones) and toward +y (the left-hand ones), and a step along all three at once lands where it started. The page is cut into a lattice of triangles, each showing one face of one block, the nearest of all drawn there (a block's `lift` draws it nearer, for joins that can't be built). `world.engrave` hatches every face in the tone its light leaves it, rules its edges and the masonry's joints in ink where the stone's lit and cuts them bare where it's dark, as a wood engraver does. The library's `lib/halls` builds stairs, doors and blocks set along any way up from these.
+
+### `iso::view(at, cell)`
+
+A view: how a world is drawn on the page.
+
+| argument | what it does | takes |
+|---|---|---|
+| `at` | Where (0, 0, 0) is drawn. | a vec2. |
+| `cell` | How long a cell's edge is on the page. | a positive number. |
+
+| property | what it is |
+|---|---|
+| `view.at` | Where (0, 0, 0) is drawn: a vec2. |
+| `view.cell` | A cell's edge on the page. |
+
+### `view.point(p)`
+
+Where the point `p` (a vec3, in cells) is drawn: a vec2.
+
+### `view.shape(points)`, `view.curve(points)`
+
+The points (an array of vec3s) drawn as a closed shape, or as an open line through them: a path.
+
+### `view.lay_on(canvas, origin, along, up)`
+
+A flat canvas (writing, mostly) laid on a plane of the world: its x taken along `along` and its y down `up` from `origin` (vec3s), a cell to every `view.cell` units of it, so what's written along x from (0, 0) is written on the plane from `origin`. In place; gives the canvas.
+
+| argument | what it does | takes |
+|---|---|---|
+| `canvas` | What to lay on the plane. | a canvas. |
+| `origin` | Where the canvas's (0, 0) goes. | a vec3. |
+| `along` | The way its x runs, a cell to `cell` units. | a vec3. |
+| `up` | The way its -y runs (its lines go down the other way). | a vec3. |
+
+### `iso::block(x, y, z, w, d, h)`, `iso::block(x, y, z, w, d, h, options)`
+
+A block of whole cells, from (x, y, z), w along x, d along y and h up z (a size of 0 is nothing, drawn as nothing). Its options are also its properties (below).
+
+| argument | what it does | takes |
+|---|---|---|
+| `x`, `y`, `z` | Its least corner. | whole numbers (ints, or floats that are whole). |
+| `w`, `d`, `h` | How many cells it runs along x, along y and up. | whole numbers of at least 0. |
+
+| option | what it does | default | takes |
+|---|---|---|---|
+| `mat` | What it's of: stone, engraved with its joints; sand, hatched warmer and grained; or void, a dark with nothing in it (a door's depth, a pit). | `"stone"` | `"stone"`, `"sand"`, `"void"`. |
+| `lift` | How much nearer it's drawn than it stands: where two blocks would meet in a way they can't be built, the lifted one is drawn over. | `0` | a whole number. |
+| `top`, `xface`, `yface` | Whether its top, its face toward +x and its face toward +y are drawn. | `true` | true or false. |
+| `dark` | Added to its faces' tones. | `0.0` | a number. |
+| `shadow` | Whether it shades what's under it from a shaft of light falling down z. | `true` | true or false. |
+| `joints` | Whether its masonry's joints are ruled. | `true` | true or false. |
+| `course` | How high a course of its stone is, in cells. | `2` | a whole number of at least 1. |
+| `stretch` | How long a stone in a course is; each course is staggered half a stone. | `4` | a whole number of at least 1. |
+| `paving` | How wide the paving is on the face it stands on, in rows staggered half a stone; 0 for none. | `3` | a whole number of at least 0. |
+| `up` | Its way up, which its courses and paving follow: 0 (x), 1 (y) or 2 (z), so a hall built turned onto its side is laid as it stands. | `2` | 0, 1 or 2. |
+
+### `block.x`, `block.y`, `block.z`, `block.w`, `block.d`, `block.h`, `block.mat`, `block.lift`, `block.top`, `block.xface`, `block.yface`, `block.dark`, `block.shadow`, `block.joints`, `block.course`, `block.stretch`, `block.paving`, `block.up`, `block.changed(options)`
+
+A block's place, size and options, each read and set as a property (`b.mat = "void"`), checked as `iso::block` checks them. `block.changed(options)` gives a copy with the options given set on it: `b.changed(#{ x: b.x + 4, mat: "sand" })`.
+
+### `iso::carve(blocks, holes)`
+
+The blocks with the holes cut out of them: each block a hole cuts into split into the pieces of it left standing, each keeping the block's settings. Gives an array of blocks.
+
+| argument | what it does | takes |
+|---|---|---|
+| `blocks` | What to carve. | a block, or an array of blocks (arrays in it are flattened). |
+| `holes` | What to cut out. | a block, or an array of them. |
+
+### `iso::shaft(top, r)`, `iso::shaft(top, r, options)`
+
+A shaft of light falling through a hole: from `top` (a vec3, the hole's middle) down, `r` cells round. It lights the faces it falls on and glows on what's near where it lands, and the beam between a face and the eye brightens it.
+
+| option | what it does | default | takes |
+|---|---|---|---|
+| `down` | The way it falls: down z, or back along x or y (for a world built turned). | `"z"` | `"z"`, `"x"`, `"y"`. |
+| `power` | How strongly it lights. | `1.0` | a number. |
+| `haze` | How bright its beam is in the air. | `1.0` | a number. |
+| `floor` | Where it stops, along the way it falls. | `0.0` | a number. |
+| `glow` | How much it lights what's near where it lands. | `0.45` | a number. |
+| `through` | Whether it lights faces under something else (as through a grating), not only those open to the sky. | `false` | true or false. |
+
+### `iso::lamp(at, r)`, `iso::lamp(at, r, options)`
+
+A lamp at `at` (a vec3), lighting the faces turned toward it, fading out `r` cells away.
+
+| option | what it does | default | takes |
+|---|---|---|---|
+| `power` | How strongly it lights. | `1.0` | a number. |
+
+### `light.kind`, `light.at`, `light.r`, `light.down`, `light.floor`, `light.power`, `light.haze`, `light.glow`, `light.through`
+
+What a shaft or a lamp was made with, read-only: its kind (`"shaft"` or `"lamp"`), where it was given (a shaft's hole, a lamp's place: a vec3), its radius, the way it falls (`""` for a lamp), and its options (a lamp's floor, haze and glow are 0, and it isn't through).
+
+### `new_iso_world()`
+
+An empty world, to add blocks to.
+
+### `world.add(blocks)`, `world.carve(holes)`
+
+Adds blocks to the world, or cuts holes out of the blocks it has (as `iso::carve` does); each takes a block or an array of them and gives the world. `world.blocks` is an array of its blocks.
+
+### `world.engrave(view)`, `world.engrave(view, options)`
+
+The world engraved in the view: every face hatched in the tone its light leaves it (on the page's lattice, so faces side by side are hatched as one), lines along the face first and crossed as it darkens; the edges and the masonry's joints ruled in ink, and, where it's darker than `cut`, cut bare instead. Gives a map: `canvas`, the engraving; and for colouring it, `lit` and `beam` (for each light, in order, the faces it lights and the stretch of its beam the eye sees, each [strong, faint] as closed paths), `dark` (where it's darkest) and `sand` (the sand's faces).
+
+| option | what it does | default | takes |
+|---|---|---|---|
+| `lights` | What lights it. | `[]`: all in the dark | an array of shafts and lamps. |
+| `ambient` | The light everywhere. | `0.0` | a number. |
+| `lit` | How dark [tops, right-hand faces, left-hand faces] are in full light. | `[0.03, 0.2, 0.4]` | an array of three numbers. |
+| `unlit` | How dark they are unlit. | `[0.58, 0.72, 0.86]` | an array of three numbers. |
+| `haze` | How much a beam brightens what's behind it. | `0.85` | a number. |
+| `gap` | How far apart the hatching's lines are. | `3.2` | a positive number. |
+| `levels` | How many tones the faces are hatched in. | `16` | a whole number of at least 2. |
+| `ink` | The ink it's engraved in. | `"#17120d"` | a colour or a gradient. |
+| `sand_ink` | The sand's hatching's ink, where it's lighter than 0.78. | `"#3b2c1c"` | a colour or a gradient. |
+| `edges`, `joints` | Whether the edges, and the masonry's joints, are drawn. | `true` | true or false. |
+| `cut` | How dark either side of an edge or joint is before it's cut bare rather than ruled. | `0.6` | a number. |
+| `black`, `joint_black` | How dark both sides of an edge, or a joint, are before it's lost in the dark and not drawn at all. | `2.0` | a number. |
+| `gloom` | The dark closing in on the page: k of the way to black past r1 from (x, y), none within r0. | none | `[x, y, r0, r1, k]`. |
+| `clip` | Only what's drawn in this box of the page. | everything | `[x0, y0, x1, y1]`. |
+| `section` | The faces of kind f (0 tops, 1 right-hand, 2 left-hand) at p along their axis: where the world's cut through, drawn in `section_tone`. | `[]` | an array of `[f, p]`. |
+| `section_tone` | The cut faces' tone. | `0.12` | a number. |
+
+```rhai render=iso_world
+let v = iso::view(vec2(160, 40), 9.0);
+let hall = new_iso_world();
+hall.add([iso::block(0, 0, 0, 16, 16, 1), iso::block(0, 0, 1, 16, 2, 9), iso::block(0, 2, 1, 2, 14, 9)]);
+hall.add(iso::block(7, 7, 1, 3, 3, 2));
+hall.carve(iso::block(9, 0, 1, 3, 2, 5));
+hall.add(iso::block(9, 1, 1, 3, 1, 5, #{ mat: "void" }));
+let st = hall.engrave(v, #{ lights: [iso::shaft(vec3(10, 10, 30), 3.0)] });
+page.add(st.canvas);
+```
+
+![iso_world](images/iso_world.svg)
+
+### `world.visible(view, strokes)`, `world.visible(view, strokes, options)`
+
+What of the strokes shows: each an array of vec3s close together, drawn where nothing of the world stands in front of it, as a path of the runs left. A thread laid through the halls, sand falling down a well.
+
+| option | what it does | default | takes |
+|---|---|---|---|
+| `eps` | How far in front of a face a point has to be to show: a little more than 0 for what lies on one. | `0.05` | a number. |
+
+### `world.visible_points(view, points)`, `world.visible_points(view, points, options)`
+
+The points (vec3s) that show, drawn: an array of vec2s. Options as `world.visible`.
+
+### `world.hiding(view, points)`, `world.hiding(view, points, options)`
+
+Where something stands in front of the points (vec3s): the lattice triangles over those that don't show, merged into a closed path. Options as `world.visible`.
+
+### `world.showing(view, plane, u0, v0, u1, v1)`
+
+The part of a plane that shows from (u0, v0) to (u1, v1) on it: where its own faces are the nearest, merged into a closed path, for a mark on a face to be cut to. The plane is `#{ f, p }`: faces of kind f (0 tops, 1 right-hand, 2 left-hand) at p along their axis; u and v are the other two axes in order (halls::on(plane, u, v) gives the point).
+
+```rhai render=iso_showing
+let v = iso::view(vec2(140, 30), 9.0);
+let w = new_iso_world().add([iso::block(0, 0, 0, 14, 14, 1), iso::block(0, 0, 1, 14, 1, 10), iso::block(4, 4, 1, 3, 3, 6)]);
+page.add(w.engrave(v, #{ ambient: 0.6 }).canvas);
+let wall = w.showing(v, #{ f: 2, p: 1 }, 0, 1, 14, 11);
+let words = write_line("HERE", vec2(0, 0), TEXT);
+v.lay_on(words, vec3(1.5, 1, 8), vec3(1, 0, 0), vec3(0, 0, 1));
+page.add(words.keep_bare(new_rectangle(vec2(150, 150), 400, 400).subtract(wall)));
+```
+
+![iso_showing](images/iso_showing.svg)
+
+## Mazes
+
+Mazes of cells, on a grid, hexes or rings: maze:: makes the cells, carve opens their sides into a tree, so one way goes between any two, and a hand kept on the wall walks every blind way of it. The walls the hand goes along, set out as runs, are paths to write along. A maze is a plain value: carve, gate and warp give a new one. (new_maze, above, is a lock's maze on a square grid, a value kind of its own.)
+
+A cell is a polygon whose sides go clockwise round it; a side is a wall or opens into the next cell. Cells are numbered from 0, a side by its place in its cell's sides, and a side between two cells is one wall seen from both.
+
+### `maze::grid(cols, rows, cell, options)`
+
+Square cells cell across, numbered row by row from the top left, each's sides top, right, bottom, left. Gives a CellMaze, uncarved: every side a wall.
+
+| argument | what it does | takes |
+|---|---|---|
+| `cols`, `rows` | How many cells across and down. | whole numbers, 1 or more. |
+| `cell` | A cell's side. | a positive number. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `at` | vec2(0, 0) | The top left corner. | a vec. |
+| `keep` | every cell | Which cells are in the maze; the rest are left out, and the cells beside them walled. | a function \|col, row\| giving true or false. |
+
+### `maze::hex(cols, rows, cell, options)`
+
+Hexes, pointed at the top, cell across their flats, odd rows set half a cell right, numbered row by row; each's sides from the top right round clockwise. Otherwise as maze::grid, with the same options.
+
+### `maze::rings(counts, options)`
+
+Rings of cells about a centre, ring k (0 the innermost) cut into counts[k] sectors, the first starting at the top and going clockwise, numbered ring by ring. A cell's sides go round it clockwise: its outer arc, cut in as many as the cells outside it, its clockwise edge, its inner arc, its other edge.
+
+| argument | what it does | takes |
+|---|---|---|
+| `counts` | Each ring's cells, from the inside; each a whole multiple of the one inside it. | an array of whole numbers, 1 or more. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `at` | vec2(0, 0) | The centre. | a vec. |
+| `wide` | 40 | How wide each ring is. | a positive number. |
+| `inner` | wide | The innermost ring's inner radius. | a number, 0 or more. |
+| `start` | -PI() / 2 | Where the first sector starts, an angle. | a number. |
+| `keep` | every cell | Which cells are in the maze. | a function \|ring, sector\| giving true or false. |
+
+```rhai render=maze_kinds
+let walls = |m| m.carve(5).walls(#{ thick: 3 });
+page.add(walls.call(maze::grid(8, 8, 18, #{ at: vec2(10, 20) })), PEN);
+page.add(walls.call(maze::hex(6, 8, 20, #{ at: vec2(175, 20) })), PEN);
+page.add(walls.call(maze::rings([6, 12, 12, 24], #{ at: vec2(410, 92), inner: 14, wide: 18 })), PEN);
+```
+
+![maze_kinds](images/maze_kinds.svg)
+
+### `maze.cells`, `maze.first`
+
+The maze's cells, as an array of maps, made each time it's read (take it once for a loop): out (left out of the maze), centre, open (for each side, whether it's open), a grid's or hexes' col and row, or a ring's ring, sector and split (how many cells outside each of it), and sides. Each side is a map: a and b, its ends; to, the cell it opens into (-1 at the edge), and back, which of that cell's sides it is; middle and inward, its middle and the way into the cell from there; arc, and for an arc, c, r, t0 and t1, its centre, radius and angles from and to. first: the first cell of each ring, for rings (empty otherwise).
+
+### `maze.carve(seed, options)`
+
+The maze carved into a tree from a cell: the same every time for a seed. Gives the carved maze.
+
+| argument | what it does | takes |
+|---|---|---|
+| `seed` | Picks the maze. | a number. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `kind` | "backtrack" | How it's carved: "backtrack" (long winding ways, as the options below steer them), "prim" (many short branches) or "wilson" (every tree as likely as any other). | one of those. |
+| `from` | the first cell in the maze | Where carving starts. | a cell. |
+| `branch` | 0.1 | Backtrack's: how often it grows from somewhere it's been instead of where it's carving, so blind ways come off as side passages. | a number from 0 to 1. |
+| `straight` | 0.3 | Backtrack's: how often a way runs straight on rather than turning. | a number from 0 to 1. |
+| `hug` | 0 | Backtrack's: how often it goes where there's least room left, filling its ground before it moves on, which leaves few blind ways. | a number from 0 to 1. |
+| `gates` | none | Sides opened to the outside after carving. | an array of [cell, side]. |
+
+### `maze.gate(cell, side)`
+
+The maze with side side of cell opened: a way out, when it's on the edge. Gives the new maze.
+
+### `maze.warp(f)`
+
+The maze with its cells' corners and centres moved where f takes them: turned, slanted, seen from above at an angle. f must keep each cell's sides going clockwise. Rings' arcs can't be warped.
+
+| argument | what it does | takes |
+|---|---|---|
+| `f` | Where each point goes. | a function \|p\| giving a vec. |
+
+### `maze.walk(cell, side, stop_cell, stop_side, options)`
+
+The walk with a hand on the wall, in by side side of cell, until the hand comes to side stop_side of stop_cell (the far gate). Gives #{ touched, dead }: the walls the hand goes along, in order, each [cell, side]; and the blind ways' ends, in the order the walk comes to them, each #{ cell, at }, at the end wall's place in touched (the wall furthest from the way in). Fails if it walks out of the maze first.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `hand` | "left" | Which hand is on the wall. | "left" or "right". |
+
+### `maze.solve(a, b)`
+
+The cells from cell a to cell b through open sides, a and b among them, as an array; empty if no way goes between them.
+
+### `maze.runs(touched, offset, height, options)`
+
+The walls a walk touched as runs to write along: each stretch of wall the hand goes along without turning, set offset off the wall into the way and cut at its ends so that glyphs height high don't meet at the corners. Gives #{ path, runs }: the runs as one path, a subpath each in walking order, the glyphs' tops to the wall when written along; and each run's #{ path, start, end, length, first, last }, first and last its places in touched.
+
+| argument | what it does | takes |
+|---|---|---|
+| `touched` | The walls, in order. | an array of [cell, side], as walk gives. |
+| `offset` | How far off the wall a run is. | a number. |
+| `height` | How high the glyphs written along it are. | a number. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `gap` | 3 | How far apart runs' ends stay at the corners. | a number. |
+| `least` | 1.3 height | Runs shorter than this are left out. | a number. |
+| `bare` | none | Walls to leave bare (a blind way's end), as places in touched; the runs beside them stop room further off. | an array of whole numbers. |
+| `room` | height | How far runs beside a bare wall stop from it. | a number. |
+
+```rhai render=maze_walk
+let m = maze::grid(9, 5, 46, #{ at: vec2(20, 10) }).carve(4, #{ branch: 0.0, hug: 0.6 }).gate(0, 3).gate(44, 1);
+let w = m.walk(0, 3, 44, 1);
+let ends = [];
+for d in w.dead { ends.push(d.at); }
+let r = m.runs(w.touched, 9, 10, #{ bare: ends });
+page.add(m.walls(#{ thick: 4 }), PEN);
+page.add(r.path.write_along("keep your left hand on the wall and keep it there, and every way in here goes by under it, blind ways and all, and brings you out at the far gate in the end", #{ style: TEXT.style, type: new_type_style(PLAIN, 10) }).canvas);
+for d in w.dead { page.add(new_circle(m.cells[d.cell].centre, 3), RED_PEN); }
+```
+
+![maze_walk](images/maze_walk.svg)
+
+### `maze.walls(options)`
+
+The closed sides, each once, gates left open: as lines, or with thick as bands that wide, run on past their ends so they meet at the corners, joined into one shape. Gives a path.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `thick` | none, lines | How thick the walls are. | a positive number. |
+
 ## Modular Arithmetic
 
 Counting round a base: the arithmetic of a lock's symbols, 0 to n - 1, as a reader does it by hand. The functions are in journals and lock files alike, under `modular::`. They take and give whole numbers, working in larger numbers inside so nothing overflows unnoticed (a result too large is an error); a modulus n is at least 2 unless said, and a number is counted round it first. Unlike rhai's `%`, which keeps the left side's sign (-3 % 7 is -3), they give numbers from 0 to n - 1. Lists stop at a million, and factoring at 10¹².
@@ -4425,7 +4868,7 @@ glyphsets/NAME.json: a glyphset, a JSON object. Glyph units span about -1 to 1, 
 
 | key | default | what it does | takes |
 |---|---|---|---|
-| `glyphs` | required | Each character's glyph (or each symbol's, by name): SVG path data, or an array of variants, one picked at random each time it's set; or a linked glyph, drawn from another glyph of the glyphset (see below). A cursive glyph's first stroke runs from where it's entered to where it's left; dots and crossbars come after. | an object of strings, arrays of strings, or linked glyphs. |
+| `glyphs` | required | Each character's glyph (or each symbol's, by name): SVG path data, or its parts, or an array of variants, one picked at random each time it's set; or a linked glyph, drawn from another glyph of the glyphset (see below). A glyph in parts, { "outline": "M ...", "eye": "M ..." }, is drawn whole by text and canvas.add(glyph, style), and part by part in styles of their own by canvas.add(glyph, styles) (glyph.parts gives them); a variant is picked whole, so its parts always match. A glyph of path data is one part, "glyph". A cursive glyph's first stroke runs from where it's entered to where it's left; dots and crossbars come after. | an object of strings, objects of part names to strings, arrays of either, or linked glyphs. A part can't be named from, move, turn, scale, skew or add. |
 | `character_padding` | 0 | Room between glyphs' outlines, in glyph scales. | a number of at least 0. |
 | `space_width` | 0.5 | A space's width, in glyph scales. | a positive number. |
 | `fallback` | none | The glyphset to look in for characters this one hasn't. | a glyphset's name. |
@@ -4433,7 +4876,7 @@ glyphsets/NAME.json: a glyphset, a JSON object. Glyph units span about -1 to 1, 
 | `joins` | none | Joins words up, as glyphset.joined says: enter and leave, the glyphs that join the glyph before and the glyph after; leave_high, those left high, after which a variant entered high is drawn; x_height and baseline, the heights a variant's entry is told high or low by, and between them the x-height how far apart glyphs join is measured in. | an object: enter, leave and leave_high (default none), strings of glyphs; x_height and baseline, glyph units, x_height less than baseline. |
 | `references` | none | The glyph editor's pictures behind glyphs, to draw over: each a picture of the journal's (images/), fitted in -1 to 1, placed as a linked glyph's parent is, and faded. The drawing ignores them. | an object of glyphs to { image, move, turn, scale, skew, opacity }: image, a picture's name; opacity (1), 0 to 1; the rest as a linked glyph's. |
 
-A linked glyph is the glyph it's linked to as that is now, so it changes when that does: each of its variants with every point p moved to move + R(turn) K(skew) S(scale) p, about the glyph's origin (as the visual editor's edits are, but about 0, 0), then the linked glyph's own strokes over each. It may be linked to a linked glyph, but links mustn't loop. `"b": { "from": "d", "scale": [-1, 1] }` is d mirrored; `"É": { "from": "E", "add": "M 0 -1.3 L 0.2 -1.5" }` is E with an accent.
+A linked glyph is the glyph it's linked to as that is now, so it changes when that does: each of its variants with every point p moved to move + R(turn) K(skew) S(scale) p, about the glyph's origin (as the visual editor's edits are, but about 0, 0), then the linked glyph's own strokes over each, part by part. It may be linked to a linked glyph, but links mustn't loop. `"b": { "from": "d", "scale": [-1, 1] }` is d mirrored; `"É": { "from": "E", "add": "M 0 -1.3 L 0.2 -1.5" }` is E with an accent.
 
 | key | default | what it does | takes |
 |---|---|---|---|
@@ -4442,7 +4885,7 @@ A linked glyph is the glyph it's linked to as that is now, so it changes when th
 | `turn` | 0 | How far it's turned, clockwise. | degrees. |
 | `scale` | [1, 1] | How much it's stretched each way; negative mirrors it. | [x, y], neither 0. |
 | `skew` | 0 | How far it leans: points further down go further right. | degrees, under 89 either way. |
-| `add` | none | Strokes of its own, drawn over each variant where they are (not moved). | SVG path data. |
+| `add` | none | Strokes of its own, drawn over each variant where they are (not moved): path data goes in the part "glyph"; parts go in the parts of those names, or are added as new ones. | SVG path data, or an object of part names to it. |
 
 ### `text_style(name), text_style(name, options)`
 
@@ -4454,7 +4897,7 @@ A text style file's bundle, styles/NAME.json, the journal's or the library's: #{
 
 | option | default | what it does | takes |
 |---|---|---|---|
-| `options` | the file's own | Its options: size, the glyph scale, which its glyph_position_jitter and baseline_wander follow, and color, its ink. | a map of size, a positive number, and color, a colour or a gradient, whole or as data (see Gradients), or image paint (see Images). |
+| `options` | the file's own | Its options: size, the glyph scale, which its glyph_position_jitter and baseline_wander follow, and in a file of version 2 its other lengths (see Style files), and color, its ink. | a map of size, a positive number, and color, a colour or a gradient, whole or as data (see Gradients), or image paint (see Images). |
 
 ### `content(name)`
 
@@ -4753,24 +5196,27 @@ A scripted set defines:
 
 styles/NAME.json: a text style, a JSON object of every setting a style, type and paragraph have, as the web editor's style form sets them, every key optional; text_style(name) gives what it describes. Styles were once scripts, styles/NAME.rhai: the web editor converts those a file can say all of when it loads a journal, and says what's stopping the others; nothing else reads them.
 
+A file of version 2 gives its lengths in glyph scales, so one file writes the same hand at any size: its brush's size (brush_size), pressure_wander_length, pass_end_jitter, stroke_point_jitter, stroke_warp and stroke_warp_length, and its paragraph's clearance, line_start_jitter, line_gap_jitter and overhang, a span's and a line's style's too, all times its size, which they then need. Those it leaves out are 0.05 (brush_size), 0.5 (pressure_wander_length), 0.8 (stroke_warp_length) and 0.1 (clearance) glyph scales, the rest 0. In an older file, of version 1 or none, they're in canvas units, as a style takes them; the web editor brings such a file up to version 2 when it loads a journal, each length over its size.
+
 | key | default | what it does | takes |
 |---|---|---|---|
+| `version` | 1 | Whether its lengths are in glyph scales (2) or canvas units (1), as above. The web editor writes 2. | 1 or 2. |
 | `description` | none | What it's for, as the web editor lists it. | a string. |
 | `example` | lorem ipsum, content("lorem") | The text to preview it with, as the web editor does and cargo test checks. | a string. |
 | `color` | black | Its ink, and the color option's default. | a colour, or a gradient as data: { colors, ...new_gradient's options } (see Gradients). |
-| `brush`, `brush_size`, `min_pressure`, `max_pressure`, `pressure_profile`, `pressure_wander`, `pressure_wander_length`, `pool`, `pool_depth`, `color_jitter` | default_style()'s | Its pen. | as new_brush_style takes them. |
-| `passes`, `pass_end_jitter`, `stroke_point_jitter`, `glyph_rotation_jitter`, `glyph_scale_jitter` | default_style()'s | Its hand. | as new_handwriting_style takes them. |
+| `brush`, `brush_size`, `min_pressure`, `max_pressure`, `pressure_profile`, `pressure_wander`, `pressure_wander_length`, `pool`, `pool_depth`, `color_jitter` | default_style()'s, its lengths as above | Its pen; brush_size and pressure_wander_length in glyph scales in a file of version 2. | as new_brush_style takes them. |
+| `passes`, `pass_end_jitter`, `stroke_point_jitter`, `stroke_warp`, `stroke_warp_length`, `glyph_rotation_jitter`, `glyph_scale_jitter` | default_style()'s, its lengths as above | Its hand; pass_end_jitter, stroke_point_jitter, stroke_warp and stroke_warp_length in glyph scales in a file of version 2. | as new_handwriting_style takes them. |
 | `glyph_position_jitter`, `baseline_wander` | 0 | Its hand, in glyph scales here, not canvas units, wherever they're written, a span's and a line's too: they follow its size, and need one. | numbers of at least 0; glyph_position_jitter also [across, down]. |
 | `glyphset` | none | The glyphs it's set in. | a glyphset's name. |
 | `size` | none | Its glyph scale, and the size option's default. | a positive number. |
 | `glyph_scale_factor`, `glyph_outline_gap`, `glyph_tracking`, `space_width`, `skew`, `italic`, `joined` | those of a type_style | Its type. | as new_type_style takes them. |
 | `underline`, `strike` | none | Lines under and through it. | as new_type_style takes them, a line's style a map of settings, its colour a colour or a gradient as data. |
-| `line_height`, `paragraph_gap`, `indent`, `align`, `valign`, `fit`, `layout`, `angle`, `split_words`, `split_padding`, `break_words`, `clearance`, `line_start_jitter`, `line_gap_jitter`, `overhang` | those of a paragraph_style | Its paragraph. | as new_paragraph_style takes them. |
+| `line_height`, `paragraph_gap`, `indent`, `align`, `valign`, `fit`, `layout`, `angle`, `split_words`, `split_padding`, `break_words`, `clearance`, `line_start_jitter`, `line_gap_jitter`, `overhang` | those of a paragraph_style, its lengths as above | Its paragraph; clearance, line_start_jitter, line_gap_jitter and overhang in glyph scales in a file of version 2. | as new_paragraph_style takes them. |
 | `spans` | none | Named spans, as a role has them: each one's style and type are maps of settings, colours and gradients as above and glyphsets by name. | an object of span names to their style and type. |
 
 ### Brush files
 
-brushes/NAME.yaml: a Darkly brush, in the format Darkly writes and copies brushes in, so a brush can go from one to the other as it is. Its nodes are wired from the pen (pen_input: position, pressure, tilt, speed...) through shapes, textures and maths to the nodes that paint each dab (brush_settings, stamp, paint...). Styles draw with it by its name, its name key or, without one, NAME: new_brush_style(colour, name, size). Two of a journal's brush files of one name are an error; a journal's stands in for a library brush of its name. The web editor's brush editor wires its nodes, previews it in Darkly, and writes it back in this format.
+brushes/NAME.yaml: a Darkly brush, in the format Darkly writes and copies brushes in, so a brush can go from one to the other as it is. Its nodes are wired from the pen (pen_input: position, pressure, tilt, speed...) through shapes, textures and maths to the nodes that paint each dab (brush_settings, stamp, paint...). Styles draw with it by its name, its name key or, without one, NAME: new_brush_style(colour, name, #{ brush_size: size }). Two of a journal's brush files of one name are an error; a journal's stands in for a library brush of its name. The web editor's brush editor wires its nodes, previews it in Darkly, and writes it back in this format.
 
 SVG output can't paint a brush as Darkly does, so it draws a band of the stroke's width; a tag in the brush's file, `tags: ["svg:LOOK"]`, draws it otherwise: faint (the band, faint: washes), soft (faint at its edges, stronger down its middle: glows), dashed (a thread down its middle, cut into dashes), dotted (dots scattered through it: stipple, stars), hatched (short lines at a slant across it), crosshatched (both ways) or lines (fine lines down it: staves, strands). Solid without one; Darkly keeps tags as they are.
 
@@ -4785,6 +5231,7 @@ A noise node's scale (its grain's feature size) is in pixels at scale 1 without 
 | `nodes` | required | Its nodes, by id: each one's `type` (a Darkly node type), and optionally its `name`, a `comment`, `inputs` set otherwise than their defaults, and `ranges` for its inputs' sliders. | a map of ids to nodes. It must have a brush_settings node, whose size and stabilize it's drawn at. |
 | `connections` | none | Its wires, each from an output to an input of a type it takes. | a list of "node.output -> node.input". |
 | `exposed_ports` | none | The inputs Darkly's brush bar shows, in order. | a map of "node.input" to {}. |
+| `defaults` | none | The settings new_brush_style starts a style in it with, so it draws well as it comes: its size, pressures, profile and the rest. Darkly keeps them and doesn't read them. | a map of brush style settings (any but color, brush and inputs, which its nodes set) to their values, as new_brush_style's options take them. |
 
 ## The Library
 
@@ -4803,6 +5250,7 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `balanced_ternary` | A glyph for each three-trit balanced-ternary number, -13 to 13: glyph(balanced_ternary(n)) draws n. |
 | `symbols` | Marks named for what they are (basic_eye, archangel_0 to archangel_3, ploughdiem...): glyphset("symbols").characters() names them. |
 | `the_four_divine` | Base 4 digits, written a, i, l and v. |
+| `figures` | Small pictures, in parts to style apart (glyph.parts, canvas.add(glyph, styles)): gull (outline, mantle, tips, lines, legs, eye, spot), gull_flying (one stroke), pig (outline, legs, far_legs, hooves, snout, nostrils, ear, eye, mouth, tail), pig_above (outline, snout, ears, tail), hermit (shell, shell_lines, crab, eyes, pupils), scarecrow (post, coat, coat_lines, arms, straw, head, face, hat) and footprint (sole, toes), each facing right or up. |
 | `thirteen_black_priests` | Base 13 digits, written 0 to 8, A, E, f and s. |
 
 | symbol set | what it draws |
@@ -4921,6 +5369,7 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `lib/routes` | Texts written into a grid's cells along a route and read off row by row, the empty cells skipped: what knights_tour and turning_grille share. order(route, count) gives which place of the text each place of the cipher text comes from; check(route, cells, what) throws unless the route takes every cell once. |
 | `lib/shapes` | Shapes to draw with: arrays from a function (steps(n, f) gives f(0) to f(n), times(n, f) f(0) to f(n - 1); as a range's own map does: (0..=n).map(f) and (0..n).map(f)), one path of a list of paths (join(items)), the unit vec at an angle (polar), an array backwards (reversed), a grid cell's middle (cell_centre); closed shapes (shape, closed: wound clockwise so shapes added together merge; wound), rings and discs (ring(centre, inner, outer)), what of a path shows behind a solid (behind; canvas.add's covers and canvas.keep_bare do this by each stroke's reach); smooth curves through points (curve, loop_curve), arcs, ellipses and whorls as points (arc_points, ellipse_points, whorl_points), halves mirrored (mirrored), points moved to one side of the way they run (offset(points, d)), tubes and slivers along a curve (tube, as points; sliver, as new_tube draws it; side); and gothic tracery: pointed arches and their orders (arch_points, arch_order, arch_rise), lancets (lancet_points) and foils (foil_points). |
 | `lib/sky` | Night skies and night water, each call giving what it draws (a canvas, or a path to draw or leave bare) and every options map optional: night washed on in rough watercolour (sky::wash(region, colour, o): w 34, gap, angle 0.02, brush, lo and hi pressure, holes; it spills about twice its width past its region) or laid in mezzotint velvet (sky::velvet(region, colour, o): w 9, gap, angle 1.15, holes); airbrushed rings of light (sky::halo(centre, r0, r1, colour, o): n 4, squash 1, strength 0.6, w) and one stroke of Glow along a path (sky::glow(path, colour, w, o): pressure 0.85); stars scattered through a shape, most faint and a few bright (sky::stars(region, count, o): seed 0, sizes [1, 9], scatter poisson_disk, density a number or a function \|p\|, fill_rule, ink, pen, and star, a function \|at, size, k\| giving each star's path; sky::star(at, size) by default, a dot with four rays and then eight); water rippled in perspective below a horizon (sky::ripples(region, horizon, o): gaps [3, 26], dashes [6, 60] and weights [0.4, 1.4], each far and near, ink, brush, seed, holes); what stands over it mirrored, squashed and broken (sky::reflection(path, horizon, o): squash 0.8, wave 3, gap 7, cut 2, 0 for unbroken); and the moon's road (sky::moon_road(x, horizon, bottom, w, o): engraving::moon_road's glints; seed, split). |
+| `lib/halls` | What iso:: worlds are put together with, each giving blocks: blocks set with options (every(list, o)), moved (moved(list, dx, dy, dz)) or turned a third of the way round (turned(list), and the points and ways down turned with them: turned_point, turned_down); a block in a frame of its own (framed(foot, up, run, side, u0, u1, r0, r1, a0, a1, o)); a flight of stairs (flight(foot, up, run, side, n, o); o: rise 1, deep 1, wide 3, thick 0, and block options); a corbelled doorway's shape (doorway(x, y, z, along, w, t, h, corbel)), a door cut through a wall into a void (door(list, x, y, z, along, w, h, deep)) and a row of them (doors); the point (u, v) on a plane #{ f, p } (on); and a region engraved as world.engrave engraves a face of kind f, to darken or redraw part of one (face_tone(region, t, f, o); o: ink, gap). |
 | `lib/engraving` | Darks as an engraver lays them, in an ink given, each as a canvas to add: shapes massed solid with holes left bare (mass(outline, holes, ink, gap)), closed shapes filled ragged-edged (dark(region, ink, gap)), a mezzotint's velvet (velvet(region, ink, gap)), a shape hatched with its lit side left bare (shade(region, gap, o): o as path.hatch takes it, and lit, a vec toward the light: what the shape moved that far covers is left bare; gives the path), water at night in level lines laid so close they close up black (black_water(region, holes, ink, o); o: gap, wave, weight, seed), and the moon's road on it as slivers to leave bare (moon_road; o.split leaves a reflection dark). |
 | `lib/gothic` | Gothic figures: headstones (headstone, kinds round, gothic, shoulder, cross), bare trees, rooks flying and perched, reeds, as closed shapes to mass; a star that watches (watcher), looking-glasses with their glints (looking_glass, glints), a canvas reflected or a text written backwards (reflected, backwards); swords and knives of black glass (sword, glass_knife). Each draws in the ink it's given; glints(glass, centre, size, ink) gives a canvas. |
 | `lib/leaves` | A journal's aged leaves: leaf(name, seed, o) gives a leaf stained, foxed, folded, tide-marked and burnt or rotted at its edges (o: size; ink, black; stains, 3, in tea, [96, 58, 20], stain_size [110, 90] and stain_strength [0.1, 0.08]; foxing, 140, in fox, [110, 66, 26], foxing_margin 30 in; fold, "none", "down" or "across"; tide, 0, in tide_ink; burn, 1, with char, brown, brown_width and rim); place, place_open, clear and jot put figures and notes on it with the account kept off them; bind(leaf, account, o) walls the account round them and gives the page (o: size, hand, area, density). Writing: note (a cursive note turned a little, o.hand for another hand), centred, wall (o.density, 0.5, how much text it's given), ribbon(points, width, text, hand, ink) (a band of writing along a curve, #{ canvas, hole }), old_text, repeated; the hands: wall_hand, note_hand, figures_hand, title_hand, carved_hand; the ageing on its own: stains, foxing, crease, tidemarks, scorch (stains, foxing and crease give a canvas to add). |

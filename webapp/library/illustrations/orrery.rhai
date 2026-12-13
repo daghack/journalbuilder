@@ -47,10 +47,10 @@ fn fallbacks(o) {
 	for s in 0..o.base { ordering.push(s); }
 	#{
 		ordering: ordering,
-		orbit_style: #{ style: new_style(new_brush_style(o.orbit_ink, "Ink Pen", 0.9, steady), hand) },
-		world_style: #{ style: new_style(new_brush_style(o.world_ink, "Ink Pen", 1.5, steady), hand) },
+		orbit_style: #{ style: new_style(new_brush_style(o.orbit_ink, "Ink Pen", #{ brush_size: 0.9 } + steady), hand) },
+		world_style: #{ style: new_style(new_brush_style(o.world_ink, "Ink Pen", #{ brush_size: 1.5 } + steady), hand) },
 		symbol_set: symbol_set("letters", #{ color: o.glyph_ink }),
-		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", 2.2, #{ min_pressure: 0.4, max_pressure: 0.8 }), hand) },
+		glyph_style: #{ style: new_style(new_brush_style(o.glyph_ink, "Ink Pen", #{ brush_size: 2.2, min_pressure: 0.4, max_pressure: 0.8 }), hand) },
 	}
 }
 

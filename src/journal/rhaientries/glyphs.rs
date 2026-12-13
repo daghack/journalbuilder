@@ -102,7 +102,15 @@ fn register_glyph(engine: &mut Engine) {
             Ok(g.update(|s| s.rotate_rad_by(rad)))
         })
         // The glyph's strokes, placed, as a new path. Empty for blanks.
-        .register_fn("path", |g: &mut Glyph| Path::new(g.borrow().placed_strokepath()));
+        .register_fn("path", |g: &mut Glyph| Path::new(g.borrow().placed_strokepath()))
+        // Its parts, placed, as paths by name: "glyph" alone for a glyph
+        // its glyphset gives no parts.
+        .register_fn("parts", |g: &mut Glyph| -> Map { glyph_parts(&g.borrow()) });
+}
+
+/// A glyph's parts, placed, as paths by name.
+fn glyph_parts(glyph: &Symbol) -> Map {
+    glyph.placed_parts().into_iter().map(|(name, path)| (name.into(), Dynamic::from(Path::new(path)))).collect()
 }
 
 /// Add (a copy of) a glyph's strokes to a canvas, gone over as the style's
@@ -292,6 +300,11 @@ pub fn register(engine: &mut Engine, symdict: Rc<FontBook>, rng: SharedRng) {
         canvas.borrow_mut().drawing(|data, rng| add_glyph(data, &glyph, &style, rng))?;
         Ok(canvas.clone())
     });
+    // Each part in the style styles has under its name, as canvas.add(parts, styles).
+    engine.register_fn("add", |canvas: &mut Canvas, glyph: Glyph, styles: Map| -> RhaiResult<Canvas> {
+        let parts = glyph_parts(&glyph.borrow());
+        super::canvas::add_parts(canvas, parts, styles)
+    });
     engine.register_fn("add", |canvas: &mut Canvas, glyphs: Array, style: Style| -> RhaiResult<Canvas> {
         let glyphs = glyph_array("canvas.add", glyphs)?;
         let glyphs: Vec<Symbol> = glyphs.iter().map(|g| g.borrow().clone()).collect();
@@ -426,7 +439,7 @@ mod tests {
         // Leaning glyphs mustn't open up the spaces between them: the line
         // is longer by about one glyph's lean, not every glyph's.
         let widths: Array = eval(r#"
-            let s = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let s = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let line = new_line(vec2(0.0, 0.0), vec2(4000.0, 0.0));
             let text = "the quick brown fox jumps over the lazy dog";
             [line.fill_with_text(text, #{ style: s, type: new_type_style(glyphset("plain"), 20.0) })[0].bounds().width,
@@ -464,7 +477,7 @@ mod tests {
     #[test]
     fn spaces_are_blank_glyphs_and_add_nothing() {
         let script = r#"
-            let style = new_style(new_brush_style("black", "Ink Pen", 1.0), new_handwriting_style());
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
             let g = glyphset("loche_upper").glyphs("a b");
             if !g[1].is_blank || g[0].is_blank { throw "expected only the space to be blank"; }
             let canvas = new_canvas();
@@ -508,7 +521,7 @@ mod tests {
             ("let ok = 1;\nlet g = glyphset(\"copper\").glyph(\"a\"); g.skew = -1.6;", "glyph.skew: skew must be an angle"),
             ("let ok = 1;\nlet f = glyphset(\"copper\"); f.fallback = 3;", "a fallback is a glyphset, a glyphset's name or ()"),
             ("let ok = 1;\nglyphset(\"symbols\").glyph(\"no_such_glyph\");", "glyph: glyphset 'symbols' has no glyph 'no_such_glyph'"),
-            ("let ok = 1;\nnew_canvas().add([glyphset(\"symbols\").glyph(\"X\"), 3], new_style(new_brush_style(\"black\", \"Ink Pen\", 1.0), new_handwriting_style()));", "canvas.add: item 1"),
+            ("let ok = 1;\nnew_canvas().add([glyphset(\"symbols\").glyph(\"X\"), 3], new_style(new_brush_style(\"black\", \"Ink Pen\", #{ brush_size: 1.0 }), new_handwriting_style()));", "canvas.add: item 1"),
         ] {
             let err = fails(script);
             assert!(err.contains(want) && err.contains("line 2"), "{}: {}", want, err);

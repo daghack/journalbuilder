@@ -351,7 +351,7 @@ fn strands(from, toward, count, spread, seed) {
 
 // A pen for strands of hair and loose thread: the Strands brush, fine.
 fn strand_pen(ink, size) {
-	new_style(new_brush_style(ink, "Strands", size, #{ min_pressure: 0.3, max_pressure: 0.8, pressure_profile: "taper" }), new_handwriting_style())
+	new_style(new_brush_style(ink, "Strands", #{ brush_size: size, min_pressure: 0.3, max_pressure: 0.8, pressure_profile: "taper" }), new_handwriting_style())
 }
 
 // ---- the bells ----
@@ -428,7 +428,7 @@ fn deep_water(region, holes, ink, gap, o) {
 		lines.erase_outside(region, #{ fill_rule: "nonzero" });
 		if !holes.is_empty { lines.erase_inside(holes, #{ fill_rule: "nonzero" }); }
 		let w = gap * (0.16 + 0.34 * k / 11.0);
-		c.add(lines, new_style(new_brush_style(ink, "Rough Ink", w, #{ min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
+		c.add(lines, new_style(new_brush_style(ink, "Rough Ink", #{ brush_size: w, min_pressure: 0.75, max_pressure: 0.95, pressure_profile: "constant", color_jitter: 0.03 }), new_handwriting_style()));
 	}
 	c
 }

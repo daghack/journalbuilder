@@ -1,5 +1,7 @@
 name: Shroud
 description: A length of black gauze drawn across the page. It lies in soft folds that run the stroke's length, darker where the cloth doubles and thin enough between to see through, and one laid over another deepens it, for veils, smoke and whatever stands behind them.
+defaults:
+  brush_size: 30.0
 nodes:
   brush_settings:
     type: brush_settings
