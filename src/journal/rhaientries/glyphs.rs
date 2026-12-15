@@ -57,6 +57,9 @@ use super::canvas::TextRun;
 use super::{Canvas, CanvasData, Path, Shared, Style, Vec2};
 use crate::journal::fonts::{Font, Mapping};
 use crate::journal::symbol::{joined_paths, Symbol};
+use crate::journal::fill::Fill;
+use crate::journal::hatch::FillRule;
+use crate::journal::path_ops::region;
 use crate::journal::fonts::FontBook;
 
 use super::RhaiResult;
@@ -114,13 +117,17 @@ fn glyph_parts(glyph: &Symbol) -> Map {
 }
 
 /// Add (a copy of) a glyph's strokes to a canvas, gone over as the style's
-/// hand goes, from `rng`; blanks add nothing.
+/// hand goes, from `rng`, over its parts laid flat (see `add_fills`);
+/// blanks add nothing.
 pub(super) fn add_glyph(canvas: &mut CanvasData, glyph: &Glyph, style: &Style, rng: &mut StdRng) -> RhaiResult<()> {
     let glyph = glyph.borrow();
     if !glyph.is_blank() {
+        add_fills(canvas, std::slice::from_ref(&*glyph), style, rng)?;
         let path = glyph.placed_strokepath();
         super::check_finite("add_glyph", &path)?;
-        canvas.add_text_path(path, TextRun { glyphs: 1, mid_word: false }, style, rng);
+        if !path.commands().is_empty() {
+            canvas.add_text_path(path, TextRun { glyphs: 1, mid_word: false }, style, rng);
+        }
     }
     Ok(())
 }
@@ -130,8 +137,26 @@ pub(super) fn add_glyph(canvas: &mut CanvasData, glyph: &Glyph, style: &Style, r
 /// where `breaks` says so.
 pub(super) fn add_glyphs(canvas: &mut CanvasData, glyphs: &[Symbol], breaks: impl Fn(usize) -> bool, style: &Style, rng: &mut StdRng) -> RhaiResult<()> {
     for (span, path) in joined_paths(glyphs, breaks) {
+        add_fills(canvas, &glyphs[span.clone()], style, rng)?;
         super::check_finite("add_glyph", &path)?;
-        canvas.add_text_path(path, TextRun::of(glyphs, span), style, rng);
+        if !path.commands().is_empty() {
+            canvas.add_text_path(path, TextRun::of(glyphs, span), style, rng);
+        }
+    }
+    Ok(())
+}
+
+/// Lay the glyphs' parts that are laid flat (see `symbol::is_fill_part`)
+/// in `style`'s colour, each glyph's as one fill, before their strokes are
+/// drawn over them. Their parts come as their insides (see `fonts::whole`),
+/// which the nonzero rule lays together.
+pub(super) fn add_fills(canvas: &mut CanvasData, glyphs: &[Symbol], style: &Style, rng: &mut StdRng) -> RhaiResult<()> {
+    for fills in glyphs.iter().filter_map(Symbol::placed_fills) {
+        super::check_finite("add_glyph", &fills)?;
+        let shape = region(&fills, FillRule::NonZero);
+        if !shape.commands().is_empty() {
+            canvas.add_fill(shape, style, Fill::default(), rng);
+        }
     }
     Ok(())
 }
@@ -214,6 +239,68 @@ fn glyph(f: &Font, key: &Dynamic) -> RhaiResult<Glyph> {
         .ok_or_else(|| format!("glyph: glyphset '{}' has no glyph '{}'", f.name(), key).into())
 }
 
+/// What `glyphset.block` takes, besides a glyph's properties.
+const BLOCK_KEYS: [&str; 7] = ["rows", "frame", "corner", "inset", "gap", "squeeze", "aspect"];
+
+/// `glyphset.block(text[, options])`: the glyphs of `text` (a string, each
+/// character as `glyphs` picks it, or an array of glyph names, as `glyph`
+/// takes them), spaces left out, composed into one glyph in a frame (see
+/// `cartouche::block`).
+fn block(ctx: &NativeCallContext, f: &Font, text: &Dynamic, options: Map, book: &FontBook, rng: &SharedRng) -> RhaiResult<Glyph> {
+    use crate::journal::cartouche::{self, BlockSettings, Frame};
+    use super::options::{check_keys, number, one_of};
+    const CALLER: &str = "glyphset.block";
+    let known: Vec<&str> = BLOCK_KEYS.iter().chain(GLYPH_PROPS.iter()).copied().collect();
+    check_keys(CALLER, &options, &known)?;
+    let glyphs: Vec<Symbol> = if text.is_string() {
+        f.build(&text.clone().into_string()?, book, &mut *rng.borrow_mut())
+    } else if text.is_array() {
+        text.clone().into_array()?.iter().map(|key| glyph(f, key).map(|g| g.get())).collect::<RhaiResult<_>>()?
+    } else {
+        return Err(format!("{}: the text should be a string or an array of glyph names, got {}", CALLER, text.type_name()).into());
+    };
+    let glyphs: Vec<Symbol> = glyphs.into_iter().filter(|g| !g.is_blank()).collect();
+    if !(1..=9).contains(&glyphs.len()) {
+        return Err(format!("{}: a block holds from 1 to 9 glyphs, got {}", CALLER, glyphs.len()).into());
+    }
+    let rows = match options.get("rows") {
+        None => cartouche::default_rows(glyphs.len()),
+        Some(v) => {
+            let rows = v.clone().into_array().ok()
+                .and_then(|rows| rows.iter().map(|n| n.as_int().ok().filter(|&n| n >= 1).map(|n| n as usize)).collect::<Option<Vec<usize>>>())
+                .filter(|rows| !rows.is_empty())
+                .ok_or_else(|| format!("{}: 'rows' should be an array of whole numbers from 1, how many glyphs each row holds, got {}", CALLER, v))?;
+            if rows.iter().sum::<usize>() != glyphs.len() {
+                return Err(format!("{}: 'rows' should hold the block's {} glyphs between them, but holds {}", CALLER, glyphs.len(), rows.iter().sum::<usize>()).into());
+            }
+            rows
+        }
+    };
+    let frame = match options.get("frame") {
+        None => Frame::Round,
+        Some(v) => Frame::from_name(&one_of(CALLER, "frame", v, &Frame::NAMES)?).expect("one of the names"),
+    };
+    let between = |key: &str, default: f32, lo: f32, hi: f32| -> RhaiResult<f32> {
+        match number(CALLER, &options, key)? {
+            None => Ok(default),
+            Some(n) if n >= lo && n <= hi => Ok(n),
+            Some(n) => Err(format!("{}: '{}' should be from {} to {}, got {}", CALLER, key, lo, hi, n).into()),
+        }
+    };
+    let settings = BlockSettings {
+        rows,
+        frame,
+        corner: between("corner", 0.35, 0.0, 1.0)?,
+        inset: between("inset", 0.16, 0.0, 0.9)?,
+        gap: between("gap", 0.08, 0.0, 1.0)?,
+        squeeze: super::art::flag(CALLER, &options, "squeeze", true)?,
+        aspect: between("aspect", 1.0, 0.1, 10.0)?,
+    };
+    let block = Glyph::new(cartouche::block(&glyphs, &settings, f.character_padding));
+    let props: Map = options.into_iter().filter(|(k, _)| GLYPH_PROPS.contains(&k.as_str())).collect();
+    apply_props(ctx, CALLER, block, props, &GLYPH_PROPS)
+}
+
 /// What `glyphset` and `ternary_glyphset` take, as a glyphset's properties.
 const GLYPHSET_PROPS: [&str; 5] = ["glyph_outline_gap", "space_width", "skew", "joined", "fallback"];
 /// What `glyphset.glyph` takes, as a glyph's properties.
@@ -285,6 +372,14 @@ pub fn register(engine: &mut Engine, symdict: Rc<FontBook>, rng: SharedRng) {
     engine.register_fn("glyph", |f: &mut Font, key: Dynamic| glyph(f, &key));
     engine.register_fn("glyph", |ctx: NativeCallContext, f: &mut Font, key: Dynamic, options: Map| -> RhaiResult<Glyph> {
         apply_props(&ctx, "glyph", glyph(f, &key)?, options, &GLYPH_PROPS)
+    });
+    let (b, r) = (book.clone(), rng.clone());
+    engine.register_fn("block", move |ctx: NativeCallContext, f: &mut Font, text: Dynamic| -> RhaiResult<Glyph> {
+        block(&ctx, f, &text, Map::new(), &b, &r)
+    });
+    let (b, r) = (book.clone(), rng.clone());
+    engine.register_fn("block", move |ctx: NativeCallContext, f: &mut Font, text: Dynamic, options: Map| -> RhaiResult<Glyph> {
+        block(&ctx, f, &text, options, &b, &r)
     });
     let b = book;
     let r = rng.clone();

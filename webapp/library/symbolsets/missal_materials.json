@@ -1,0 +1,20 @@
+{
+	"description": "The thirteen materials of a missal's rites, each a brush-written mark, named.",
+	"glyphset": "missal_materials",
+	"style": "missal_materials",
+	"symbols": [
+		{"name": "Ivory", "glyph": "a", "association": "bone, the moon"},
+		{"name": "Wood", "glyph": "b", "association": "growth, the living"},
+		{"name": "Malachite", "glyph": "c", "association": "green, healing"},
+		{"name": "Gold", "glyph": "d", "association": "the sun, wealth"},
+		{"name": "Silver", "glyph": "e", "association": "the moon, purity"},
+		{"name": "Lapis", "glyph": "f", "association": "the night sky, truth"},
+		{"name": "Red Coral", "glyph": "g", "association": "the sea, blood"},
+		{"name": "Obsidian", "glyph": "h", "association": "the mountain's fire, sight"},
+		{"name": "Amber", "glyph": "i", "association": "held time, the past"},
+		{"name": "Copper", "glyph": "j", "association": "love, conducting"},
+		{"name": "Brass", "glyph": "k", "association": "music, imitation"},
+		{"name": "Crystal", "glyph": "l", "association": "clarity, the seer"},
+		{"name": "Fallen Iron", "glyph": "m", "association": "the sky, falling stars"}
+	]
+}

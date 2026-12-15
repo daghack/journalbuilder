@@ -25,6 +25,12 @@
 //!   "b": { "from": "d", "move": [0, 0], "turn": 0, "scale": [-1, 1], "skew": 0, "add": "M ..." }
 //!   ```
 //!
+//!   A glyph (or a variant) can be in named parts, `{ "outline": "M ...",
+//!   "eye": "M ..." }`, drawn as one but styled apart. A part named
+//!   `fill`, or starting `fill_`, is laid flat in the glyph's colour, under
+//!   its strokes, rather than drawn: its closed shapes, those inside others
+//!   cutting holes in them.
+//!
 //!   A linked glyph is drawn as the glyph it's linked to (`from`, which may
 //!   itself be linked), as that is now: each of its variants with every
 //!   point `p` moved to `move + R(turn) K(skew) S(scale) p`, about the
@@ -79,8 +85,10 @@ use std::rc::Rc;
 use parry2d::math::Vec2;
 
 use super::affine::Affine;
+use super::hatch::FillRule;
+use super::path_ops::region;
 use super::paths::StrokePath;
-use super::symbol::{Joins, Symbol, SymbolBase, SymbolType};
+use super::symbol::{is_fill_part, Joins, Symbol, SymbolBase, SymbolType};
 
 /// The built-in library's glyphsets directory. Resolved at build time, so
 /// it's found whatever directory journalbuild (or a test) runs from.
@@ -305,11 +313,15 @@ fn variant_parts(key: &str, variant: &Variant) -> Result<Parts, String> {
     }
 }
 
-/// A glyph's parts as one path: each part's, in name order.
-fn whole(parts: &Parts) -> StrokePath {
+/// A glyph's parts drawn (`fills` false) or laid flat (`fills` true, see
+/// `symbol::is_fill_part`) as one path: each part's, in name order. A part
+/// laid flat goes in as its inside (its closed shapes, those inside others
+/// cutting holes in them), as rings inside by the nonzero rule, so where
+/// such parts overlap they add up rather than cut holes in each other.
+fn whole(parts: &Parts, fills: bool) -> StrokePath {
     let mut path = StrokePath::new();
-    for part in parts.values() {
-        path.append(part.clone());
+    for (_, part) in parts.iter().filter(|(name, _)| is_fill_part(name) == fills) {
+        path.append(if fills { region(part, FillRule::Holes) } else { part.clone() });
     }
     path
 }
@@ -399,6 +411,26 @@ pub struct Font {
     pub mapping: Mapping,
     /// Whether its glyphs join up, for a glyphset with `joins`.
     pub joined: bool,
+    /// Whether it sets lower case as small capitals: each letter's capital,
+    /// `SMALL_CAPS` its size.
+    pub small_caps: bool,
+}
+
+/// How big a small capital is, next to a capital: about as tall as the
+/// x-height of a glyphset drawn to plain's metrics, a little over.
+pub const SMALL_CAPS: f32 = 0.76;
+
+/// The capital a lower case letter is set as in small capitals: one
+/// character, its upper case, if it has one.
+fn small_capital(c: char) -> Option<char> {
+    if !c.is_lowercase() {
+        return None;
+    }
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(u), None) if u != c => Some(u),
+        _ => None,
+    }
 }
 
 impl Font {
@@ -444,6 +476,7 @@ impl Font {
             fallback: None,
             mapping: Mapping::Characters,
             joined: false,
+            small_caps: false,
         })
     }
     /// This font and then its fallbacks, in order.
@@ -467,8 +500,13 @@ impl Font {
         // Whether the last glyph was left high, if it joins on.
         let mut left_high = None;
         text.chars().map(|c| {
-            let glyph = self.glyph_for(c, book, rng, left_high);
+            // In small capitals, a lower case letter is its capital, smaller.
+            let small = self.small_caps.then(|| small_capital(c)).flatten();
+            let mut glyph = self.glyph_for(small.unwrap_or(c), book, rng, left_high);
             left_high = glyph.joins().filter(|j| j.leaves && glyph.joined()).map(|j| j.exit_high);
+            if small.is_some() {
+                glyph.scale_by(SMALL_CAPS);
+            }
             if glyph.is_blank() { glyph } else { glyph.with_skew(self.skew) }
         }).collect()
     }
@@ -607,7 +645,7 @@ impl FontBook {
             for key in entry.glyphs.keys() {
                 let paths = glyph_paths(key, &entry.glyphs, &mut done, &mut Vec::new()).map_err(bad)?;
                 let bases = paths.into_iter().map(|parts| {
-                    let path = whole(&parts);
+                    let (path, fills) = (whole(&parts, false), whole(&parts, true));
                     let ends = entry.joins.as_ref().and_then(|joins| path.subpaths().first().and_then(|first| {
                         let points: Vec<_> = first.commands().iter().filter_map(|c| c.ending_point()).collect();
                         let high = |y: f32| (y - joins.x_height).abs() < (y - joins.baseline).abs();
@@ -621,7 +659,7 @@ impl FontBook {
                     }));
                     // a glyph of one part, "glyph", keeps none
                     let named = if parts.len() == 1 && parts.contains_key("glyph") { Vec::new() } else { parts.into_iter().collect() };
-                    Rc::new(SymbolBase::new(SymbolType::Pathed(path)).with_joins(ends).with_parts(named))
+                    Rc::new(SymbolBase::new(SymbolType::Pathed(path)).with_joins(ends).with_parts(named).with_fills(fills))
                 }).collect();
                 glyphs.insert(key.clone(), bases);
             }
@@ -644,6 +682,7 @@ impl FontBook {
                 fallback,
                 mapping: Mapping::Characters,
                 joined: entry.joins.is_some(),
+                small_caps: false,
             })
         }
         let fonts = loaded.keys().map(|name| Ok((name.clone(), resolve(name, &loaded, &mut Vec::new())?)))

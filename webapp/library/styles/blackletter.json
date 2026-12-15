@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "description": "textura in the blackletter glyphset: a flat nib cut square, held at 40 degrees.",
+  "color": "#2b1d12",
+  "brush": "Fraktur",
+  "brush_size": 0.034,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "inputs": {
+    "nib.rotation": 0.7
+  },
+  "glyphset": "blackletter",
+  "size": 40,
+  "line_height": 1.2,
+  "example": "Deathbride"
+}

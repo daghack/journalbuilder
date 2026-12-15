@@ -1,0 +1,19 @@
+{
+	"description": "The twelve liturgy glyphs of a book of rites, each a word of power, in blue.",
+	"glyphset": "lang_liturgy",
+	"style": "lang_liturgy",
+	"symbols": [
+		{"name": "Ra", "glyph": "r", "association": "strength, the home, health, change"},
+		{"name": "Set", "glyph": "s", "association": "plenty, inheritance, worth"},
+		{"name": "Ret", "glyph": "e", "association": "reaction, defence, conflict"},
+		{"name": "Mar", "glyph": "m", "association": "the door opened, foresight, luck, protection"},
+		{"name": "Het", "glyph": "h", "association": "drive, purpose, wanting"},
+		{"name": "Na", "glyph": "n", "association": "water, the sea, renewal, healing"},
+		{"name": "Sul", "glyph": "u", "association": "dreams, mysteries, the deep, the underworld"},
+		{"name": "Oul", "glyph": "o", "association": "gifts, sacrifice, balance"},
+		{"name": "Vet", "glyph": "v", "association": "courage, action, endurance, wisdom"},
+		{"name": "Hex", "glyph": "x", "association": "signs, inspiration, speech, naming"},
+		{"name": "Sang", "glyph": "g", "association": "the fire of life, power, transformation"},
+		{"name": "Vul", "glyph": "l", "association": "the wrath of nature, storms, the unconscious"}
+	]
+}

@@ -43,6 +43,7 @@ pub struct Down {
 struct Pipelines {
     device: wgpu::Device,
     layer: wgpu::ComputePipeline,
+    place: wgpu::ComputePipeline,
     down: wgpu::ComputePipeline,
     sheet: wgpu::ComputePipeline,
 }
@@ -74,6 +75,7 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
         let p = Arc::new(Pipelines {
             device: device.clone(),
             layer: pipeline("journal-layer", include_str!("gpu_pixels.wgsl"), "layer_main"),
+            place: pipeline("journal-place", include_str!("gpu_pixels.wgsl"), "place_main"),
             down: pipeline("journal-downsample", include_str!("gpu_downsample.wgsl"), "downsample_main"),
             sheet: pipeline("journal-parchment", include_str!("gpu_parchment.wgsl"), "sheet_main"),
         });
@@ -127,7 +129,8 @@ impl Layers {
         let acc = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("journal-layers"),
             size: bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            // COPY_DST to clear it, for a fill that comes first.
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Some(Layers { size, acc, first: true })
@@ -213,6 +216,45 @@ impl Layers {
             pass.set_pipeline(&pipes.layer);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(self.size.0.div_ceil(16), self.size.1.div_ceil(16), 1);
+        }
+        queue.submit([encoder.finish()]);
+    }
+
+    /// Lay `image` (pixels worked out on the CPU, such as a fill's) over the
+    /// passes before it, where it's placed on the render.
+    pub fn place(&mut self, engine: &mut DarklyEngine, image: &Placed) {
+        let (device, queue) = engine.wgpu();
+        let pipes = pipelines(device);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("journal-place") });
+        if std::mem::replace(&mut self.first, false) {
+            encoder.clear_buffer(&self.acc, 0, None);
+        }
+        let (w, h) = (image.image.width(), image.image.height());
+        // In bands of rows, each as big as a binding may be.
+        let band = ((device.limits().max_storage_buffer_binding_size / (w as u64 * 4).max(1)) as u32).clamp(1, h.max(1));
+        let raw = image.image.as_raw();
+        let mut row = 0;
+        while row < h {
+            let rows = band.min(h - row);
+            let params = uniform(device, "journal-place-params", &[self.size.0, self.size.1, w, rows,
+                image.at.0 as i32 as u32, (image.at.1 + row as i64) as i32 as u32, 0, 0]);
+            let pixels = storage(device, "journal-placed", &raw[(row * w * 4) as usize..((row + rows) * w * 4) as usize]);
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("journal-place"),
+                layout: &pipes.place.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 2, resource: self.acc.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 6, resource: params.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 7, resource: pixels.as_entire_binding() },
+                ],
+            });
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("journal-place"), timestamp_writes: None });
+                pass.set_pipeline(&pipes.place);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.dispatch_workgroups(w.div_ceil(16), rows.div_ceil(16), 1);
+            }
+            row += rows;
         }
         queue.submit([encoder.finish()]);
     }

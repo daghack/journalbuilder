@@ -266,11 +266,11 @@ pub fn pdf(entry: &Entry, engine: &mut DarklyEngine, path: &str, title: &str, re
 
 /// A page rendered with Darkly as one image, `label` being its name in
 /// output: its canvases layered in order, each where it is on the page, on
-/// parchment if the render is on it. On parchment, a page that isn't a tile (or
+/// its paper (parchment, unless `page.paper` says) if the render is on it. On parchment, a page that isn't a tile (or
 /// typeset) gets a border of paper round its strokes; each tile of a split
 /// page is a sheet of its own, like a big drawing spread over several
 /// pages. On parchment, light inks are drawn dark so they show (see
-/// `StrokeColor::as_ink_on_paper`), and ink soaks in a little unevenly
+/// `StrokeColor::as_ink_on_paper`; fills keep their colours), and ink soaks in a little unevenly
 /// (see `parchment::soak`). `None` if nothing is drawn.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn page_image(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render) -> Option<RgbaImage> {
@@ -296,6 +296,7 @@ pub struct StartedPage {
     label: String,
     scale: f32,
     parchment: bool,
+    paper: parchment::Paper,
     effects: Vec<Effect>,
     /// The whole page's region, which a tile is part of.
     region: Aabb,
@@ -321,14 +322,14 @@ pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, r
         let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
-    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment, effects: page.effects().to_vec(), region })
+    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment, paper: page.paper().unwrap_or_default(), effects: page.effects().to_vec(), region })
 }
 
 impl StartedPage {
     /// The page's image, once its canvases are back, `None` if nothing is
     /// drawn. Fails if the GPU does.
     pub async fn image(self, engine: &mut DarklyEngine) -> Result<Option<RgbaImage>, String> {
-        let StartedPage { canvases, frame, label, scale, parchment, effects, region } = self;
+        let StartedPage { canvases, frame, label, scale, parchment, paper, effects, region } = self;
         let mut layers = Vec::new();
         for (at, rendered) in canvases {
             layers.push(Placed { at, image: rendered.image().await? });
@@ -354,11 +355,12 @@ impl StartedPage {
                 ((ink.at.0 - border as i64, ink.at.1 - border as i64), (w + 2 * border, h + 2 * border))
             }
         };
-        let sheet = Sheet { corner, size, scale, seed: stable_hash(&label) };
+        let sheet = Sheet { corner, size, scale, seed: stable_hash(&label), paper };
         if !effects.is_empty() {
             return Ok(Some(damage::on_parchment(&effects, &ink, &sheet, region)));
         }
-        if std::env::var_os("JOURNAL_CPU_PIXELS").is_none()
+        // The GPU draws parchment; other papers are drawn here.
+        if std::env::var_os("JOURNAL_CPU_PIXELS").is_none() && paper == parchment::Paper::Parchment
             && let Some(page) = crate::journal::gpu_pixels::on_parchment(engine, &ink, &sheet).await? {
             return Ok(Some(page));
         }

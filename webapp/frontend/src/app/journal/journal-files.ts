@@ -106,7 +106,12 @@ export interface Manifest {
   linked_content?: string[];
   /** The journal's colours by name, for scripts' palette(name). */
   palette?: Record<string, string>;
+  /** What its pages are drawn on when rendered on paper, those that don't say (page.paper). */
+  paper?: string;
 }
+
+/** The papers pages can be drawn on. */
+export const PAPERS = ['parchment', 'cream', 'photocopy'];
 
 /** A journal: its name (its directory's), manifest, and files by path, journal.json aside. */
 export interface JournalData {
@@ -157,7 +162,7 @@ export function editsPath(name: string): string {
 export function checkManifest(value: unknown): Manifest {
   if (!value || typeof value !== 'object') throw new Error('journal.json should be a JSON object');
   const m = value as Record<string, unknown>;
-  const known = ['version', 'title', 'description', 'entries', 'bundled', 'linked_content', 'palette'];
+  const known = ['version', 'title', 'description', 'entries', 'bundled', 'linked_content', 'palette', 'paper'];
   const unknown = Object.keys(m).find((key) => !known.includes(key));
   if (unknown) throw new Error(`journal.json has '${unknown}', which a manifest doesn't: ${known.join(', ')}`);
   if (m['version'] !== MANIFEST_VERSION) throw new Error(`journal.json is version ${String(m['version'])}; this editor reads ${MANIFEST_VERSION}`);
@@ -185,6 +190,8 @@ export function checkManifest(value: unknown): Manifest {
       if (typeof colour !== 'string' || !colour.trim()) throw new Error(`palette colour '${name}' should be a colour, as a string`);
     }
   }
+  const paper = m['paper'];
+  if (paper !== undefined && (typeof paper !== 'string' || !PAPERS.includes(paper))) throw new Error(`journal.json's paper should be one of ${PAPERS.join(', ')}`);
   return {
     version: MANIFEST_VERSION,
     title: m['title'],
@@ -193,6 +200,7 @@ export function checkManifest(value: unknown): Manifest {
     ...(bundled ? { bundled: bundled as string[] } : {}),
     ...(Array.isArray(linked) && linked.length ? { linked_content: linked as string[] } : {}),
     ...(palette && Object.keys(palette).length ? { palette: palette as Record<string, string> } : {}),
+    ...(typeof paper === 'string' ? { paper } : {}),
   };
 }
 
@@ -205,6 +213,7 @@ export function manifestText(manifest: Manifest): string {
     entries: manifest.entries,
     ...(manifest.bundled?.length ? { bundled: manifest.bundled } : {}),
     ...(manifest.palette && Object.keys(manifest.palette).length ? { palette: manifest.palette } : {}),
+    ...(manifest.paper ? { paper: manifest.paper } : {}),
   };
   return JSON.stringify(ordered, null, 2) + '\n';
 }

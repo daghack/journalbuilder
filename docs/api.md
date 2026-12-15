@@ -89,6 +89,7 @@ A new, empty page, its properties (below) set by the options as setting them doe
 | `options.size` | () | As page.size. | as page.size. |
 | `options.margin` | () | As page.margin. | as page.margin. |
 | `options.svg_style` | the defaults below | As page.svg_style. | as page.svg_style. |
+| `options.paper` | () | As page.paper. | as page.paper. |
 
 ### `page.add(canvas)`
 
@@ -104,7 +105,7 @@ Something happens to the page, over every canvas on it, once they're drawn; retu
 
 | argument | what it does | takes |
 |---|---|---|
-| `effect` | What happens to it. | a PageEffect, from new_water_damage, new_fire_damage, new_fold, new_crumple, new_tear or new_sun_fading. |
+| `effect` | What happens to it. | a PageEffect, from new_water_damage, new_fire_damage, new_fold, new_crumple, new_tear, new_sun_fading, new_stains, new_print_wear, new_gutter or new_deckle. |
 
 ### `new_water_damage(region), new_water_damage(region, options)`
 
@@ -255,6 +256,77 @@ let card = new_rectangle(vec2(330, 1270), 330, 220).rotated(vec2(330, 1270), -0.
 journal_entry.add(new_page(#{ name: "window", size: vec2(1200, 1600) }).add(text).add(new_sun_fading(#{ covered: card, seed: 2 })));
 ```
 
+### `new_stains(), new_stains(options)`
+
+Stains soaked into the page, to add to the page (page.add(effect)), where they show: tea, coffee, a watercolourist's spilt water, smoke. Each is a lobed blot, its edge wandering, mottled inside and darker at its rim where it dried, laid over the paper and the ink alike, as a transparent colour is. They fall about the page, or within a region of it, and stains that overlap darken each other.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Where they fall, how big each is, and the noise that shapes them. | a whole number of at least 0. |
+| `options.count` | 5 | How many. | a whole number of at least 0. |
+| `options.size` | 260 | About how wide the biggest is, in canvas units; others are smaller, down to about a third of it. | a positive number. |
+| `options.color` | #998770 | Their colour, which the paper and ink are darkened toward. | a CSS colour (its alpha is ignored). |
+| `options.strength` | 0.45 | How dark they are, 0 for none. | a number of at least 0. |
+| `options.rim` | 0.6 | How much darker their rims are, where they dried: 0 for none, as smoke leaves them. | a number of at least 0. |
+| `options.soft` | 0 | How far their edges fade over, in canvas units: 0 for an edge that dried, more for smoke or damp. | a number of at least 0. |
+| `options.region` | the whole page | Where they fall (their middles; they spread past it). Its subpaths are taken as closed shapes (nonzero, as new_water_damage's). | a path enclosing something, or () for the whole page. |
+| `options.tolerance` | 0.5 | How closely the region's curves are followed, in canvas units. | a positive number. |
+
+```rhai
+// Grey-violet stains, and dark smoke along the foot of a page.
+let leaf = new_page(#{ name: "stained", size: vec2(1200, 1600) }).add(text);
+leaf.add(new_stains(#{ seed: 3, count: 4, size: 420, color: "#8f86a0", strength: 0.35, rim: 0.5 }));
+leaf.add(new_stains(#{ seed: 8, size: 500, color: "#5d5b59", rim: 0, soft: 90, region: new_rectangle(vec2(600, 1450), 1200, 300) }));
+journal_entry.add(leaf);
+```
+
+### `new_print_wear(), new_print_wear(options)`
+
+The page's ink as old print, or a photocopy, gives it back, to add to the page (page.add(effect)), where it shows: its edges roughened, faint ink dropped out and the rest gone solid, the paper showing through solid ink in fine specks, and toner scattered in dots near it.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Where the specks and dots fall. | a whole number of at least 0. |
+| `options.wear` | 0.25 | How much of the paper shows through the ink, in specks, and how rough its edges are: 0 for none, 1 for about a third. | a number from 0 to 1. |
+| `options.contrast` | 0.5 | How hard ink is pushed to all or nothing: 0 leaves it as it is, 1 drops what's under half there and makes the rest solid. | a number from 0 to 1. |
+| `options.scatter` | 0.4 | How much toner lands near the ink, 0 for none. | a number of at least 0. |
+
+```rhai
+journal_entry.add(new_page(#{ name: "copied", size: vec2(1200, 1600), paper: "photocopy" }).add(text).add(new_print_wear(#{ scatter: 0.6 })));
+```
+
+### `new_gutter(), new_gutter(options)`
+
+The shadow of a book's binding along one side of the page, to add to the page (page.add(effect)), where it shows: dark at the spine, falling away fast and then slowly, the page catching the light where it turns down into it. It's measured from the edge of the page (its size, or its strokes' region without one).
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.side` | left | Which side the spine is on: left for a right-hand page, right for a left-hand one. | left, right, top or bottom. |
+| `options.width` | 160 | How far into the page its shadow reaches, in canvas units. | a positive number. |
+| `options.depth` | 0.45 | How dark it is at the spine: 0 for none, 1 for black. | a number from 0 to 1. |
+
+```rhai
+journal_entry.add(new_page(#{ name: "recto", size: vec2(1200, 1600) }).add(text).add(new_gutter(#{ width: 200 })));
+```
+
+### `new_deckle(), new_deckle(options)`
+
+The page's edges deckled, to add to the page (page.add(effect)), where they show: ragged and thinning to fibres, as handmade paper's are, nothing past them (transparent, in PNGs and PDFs). It's measured from the edge of the page (its size, or its strokes' region without one).
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise makes the edge wander. | a whole number of at least 0. |
+| `options.sides` | all four | Which edges are deckled; the rest are left cut. | an array of left, right, top and bottom, at least one. |
+| `options.width` | 9 | How far in from the edge it wanders, in canvas units. | a number of at least 0. |
+| `options.feather` | 4 | How far it thins to nothing over, in canvas units. | a number of at least 0. |
+
+```rhai
+// A book's page: deckled but for the bound edge, in the binding's shadow.
+journal_entry.add(new_page(#{ name: "leaf", size: vec2(1200, 1600) }).add(text)
+	.add(new_deckle(#{ sides: ["top", "right", "bottom"] }))
+	.add(new_gutter()));
+```
+
 ### `page.name = text`
 
 The page's name in output files.
@@ -270,6 +342,14 @@ A set size: the page is exactly the region from the origin to this, and strokes 
 | argument | what it does | takes |
 |---|---|---|
 | `size` | The page's width and height. | a vec, vec2(width, height), each at least 1; or () (the default) for as big as its strokes. |
+
+### `page.paper = name`
+
+What the page is drawn on when it's rendered on paper (journalbuild --parchment, and its PDFs): parchment, an old scroll's, mottled cream and tan and browning toward ragged edges; cream, greyer and quieter, its edges barely darkened; or photocopy, white paper as a photocopier gives it back, veined with the creases of the sheet it was copied from, clouded grey, gritty with toner in patches and toward its edges. The GPU draws parchment; the others are drawn on the CPU. Reading it gives () until it's set, or the journal's paper once the entry is built.
+
+| argument | what it does | takes |
+|---|---|---|
+| `name` | The paper. | parchment, cream or photocopy; or () (the default) for the journal's (journal.json's paper), or parchment. |
 
 ### `page.margin = number`
 
@@ -429,7 +509,7 @@ page.add(ground).add(figure, #{ covers: disc });
 
 ### `canvas.add(parts, styles)`
 
-Adds each path of a map of parts, as art::bramble, art::eye, art::huffman_stars, art::moon and art::snake give them, in the style styles has under its name, in name order; parts with no style aren't drawn.
+Adds each path of a map of parts, as art::bramble, art::eye, art::huffman_stars, art::moon and art::snake give them, in the style styles has under its name, in name order; parts with no style aren't drawn. A part named fill, or starting fill_, is laid flat in its style's colour, as path.flood lays a shape, rather than drawn.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -1141,6 +1221,48 @@ page.add(new_rectangle(vec2(150, 60), 50, 110).tone(0.35, RED_PEN, #{ gap: 3.0, 
 
 ![tone_field](images/tone_field.svg)
 
+### `path.flood(style), path.flood(style, options)`
+
+The inside of a closed path laid flat in a colour, as a printer's solid or a colourist's wash rather than built up from lines, as a canvas; the path itself is unchanged. Its colour is the style's: a colour, a gradient (across the page; one down each path, or along it, runs down the shape) or image paint, each point the picture's colour there, jittered by its color_jitter. Its brush and hand go unused: the shape is laid as it is, not gone over. Open subpaths are closed.
+
+In Darkly renders it's laid over what's drawn before it and under what's drawn after, so a line drawn after it lies on it; a brush that moves ink (Smudge, Blur) doesn't reach into it. In SVG it's a filled path, crisp and ungrained. On parchment it keeps its colour, where pens' light inks are drawn dark. Kept bare of a shape (canvas.keep_bare, or a covers that lies over it), it has the shape cut out of it, grown by the reach given, if any: a flood has no pen's reach.
+
+| argument | what it does | takes |
+|---|---|---|
+| `style` | Its colour. | a style, or a map of style settings over default_style(): #{ color: RED }. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.fill_rule` | holes | Which parts of overlapping subpaths are inside. | holes, evenodd or nonzero, as for hatch. |
+| `options.holes` | none | Shapes left bare, every one, where they overlap too (nonzero). | a path. |
+| `options.inset` | 0 | How far inside the path the colour stops, all round, so a line drawn over it covers its edge. | a number of at least 0. |
+| `options.offset` | vec2(0, 0) | How far it's shifted from the path, as colour printed or laid out of register is. | a vec2. |
+| `options.soft` | 0 | How wide its edge fades over, from all colour to none, centred on the path; 0 is crisp. Darkly renders only. | a number of at least 0. |
+| `options.ragged` | 0 | How far its edge wanders in and out of the path, in bumps a few times that across. Darkly renders only. | a number of at least 0. |
+| `options.grain` | 0 | How much of the paper shows through it, its pits first, as specks, then more, as worn print or a dry brush leaves it. Darkly renders only. | a number from 0 to 1. |
+| `options.texture` | flat | What it's laid as. leaf: metal leaf in its colour (gold, silver or copper, as the colour is), crumpled into facets large and small that catch the light their own ways under a broad sheen, its edge burnished darker. wash: a watercolour wash, pooled darker along its edge where it dried, laid heavier here and lighter there, mottled, blooming paler in patches edged where the water stopped, settled in the paper's pits, its colour drifting a little warmer and cooler; its colour's alpha is how strong it is, the pooling stronger. Darkly renders only: SVGs have it flat. Each flood's texture is its own. | flat, leaf or wash. |
+| `options.wear` | 0 | How worn leaf is: cracks along its folds, showing what it's laid on, and flakes lost, most at its edge. Only leaf wears. | a number from 0 to 1. |
+
+```rhai render=flood
+let ring = new_circle(vec2(60, 60), 50).append(new_circle(vec2(60, 60), 25));
+page.add(ring.flood(#{ color: INK }));
+let star = new_star(vec2(180, 60), 55, 24, 7);
+page.add(star.flood(#{ color: "rgba(155, 35, 24, 0.75)" }, #{ inset: 3, offset: vec2(4, 3) }));
+page.add(star, PEN);
+let disc = new_circle(vec2(300, 60), 52);
+page.add(disc.flood(#{ color: new_gradient([RED, INK], #{ center: vec2(285, 45), radius: 70 }) }, #{ holes: new_star(vec2(300, 60), 26, 11, 7) }));
+```
+
+![flood](images/flood.svg)
+
+```rhai
+// A gold roundel under its ring, and a wash of violet.
+let roundel = new_circle(vec2(200, 200), 120);
+page.add(roundel.flood(#{ color: "#d4a640" }, #{ texture: "leaf", wear: 0.2 }));
+page.add(roundel, PEN);
+page.add(new_polygon(vec2(500, 200), 120, 6).flood(#{ color: "rgba(110, 80, 190, 0.45)" }, #{ texture: "wash", ragged: 0.8 }));
+```
+
 ### `path.erase_inside(shape), path.erase_inside(shape, options)`
 
 Cuts away the parts of the path a closed shape covers, as lines behind a figure are, in place; gives the same path. Lines and curves are cut where they cross the shape's outline and stay lines and curves; pieces that run on stay one stroke, and a closed subpath the shape doesn't touch stays closed.
@@ -1303,6 +1425,104 @@ page.add(grid.warp(|p| vec2(p.x + 170.0, p.y + 8.0 * (p.x * 0.05).sin())), PEN);
 ```
 
 ![warp](images/warp.svg)
+
+### `path.band(art), path.band(art, options)`
+
+Art repeated along the path and bent to it, as a printer's border runs: each subpath on its own, with as many whole repeats as fit it best, each stretched along a little to fill it exactly, and bent to every turn, the art's top on the path's left (outward round a path that runs clockwise, as circles and rectangles do). A closed subpath, or one that comes back to its start as circles do, is gone round once, the last repeat meeting the first. Corners are mitred: a band round a sharp corner crowds there, so frame a rectangle with art::frame. The path is unchanged. Gives a path for a path, and parts for a glyph or a map of paths, named as the art's are, for canvas.add(parts, styles): a part named fill or fill_... is a shape, each repeat's inside by the holes rule and all of them one shape, which canvas.add lays flat; the rest are lines.
+
+| argument | what it does | takes |
+|---|---|---|
+| `art` | What's repeated. It's fitted by its bounds: their height is the band's breadth, their top its outer edge. | a path; a glyph (its parts as placed, or one part, glyph, for a glyph without parts), as glyphset("ornaments").glyph("bead"); or a map of paths, as art::star gives. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.breadth` | the art's own height | How broad the band is, across the path. | a number above 0. |
+| `options.count` | as many as fit best | How many repeats along each subpath. | a whole number from 0 to 100000. |
+| `options.gap` | 0 | Room left between repeats. | a number of at least 0. |
+| `options.offset` | 0 | How far the band's middle is to the left of the path, or to its right if negative. | a number. |
+| `options.flip` | false | The art's top on the path's right, mirrored. | true or false. |
+
+```rhai render=band
+let o = glyphset("ornaments");
+page.add(new_circle(vec2(70, 70), 58).band(o.glyph("bead"), #{ breadth: 10, gap: 2 }), #{ fill: PEN, lines: PEN });
+page.add(new_circle(vec2(70, 70), 40).band(o.glyph("rosette"), #{ breadth: 16 }), #{ fill: RED_PEN, lines: PEN });
+page.add(new_wave(vec2(160, 70), vec2(430, 70), #{ amplitude: 18 }).band(o.glyph("leaf_band"), #{ breadth: 36 }), #{ fill: RED_PEN, lines: PEN });
+page.add(new_line(vec2(460, 70), vec2(600, 70)).band(new_circle(vec2(0, 0), 1), #{ breadth: 14, gap: 6 }), PEN);
+```
+
+![band](images/band.svg)
+
+### `path.dashed(dash, gap), path.dashed(dash, gap, options)`
+
+The path in dashes, as a new path: each subpath from its start (a closed one round to its start again), dash long and gap apart, following its curves. A border on a map, a doubtful line of descent.
+
+| argument | what it does | takes |
+|---|---|---|
+| `dash` | How long each dash is. | a number above 0. |
+| `gap` | How far apart the dashes are. | a number of at least 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.fit` | false | Each subpath's dashes and gaps stretched alike so it starts and ends with a whole dash. | true or false. |
+
+```rhai render=dashed
+page.add(new_wave(vec2(10, 30), vec2(300, 30)).dashed(12, 6), PEN);
+page.add(new_circle(vec2(370, 40), 34).dashed(14, 8, #{ fit: true }), RED_PEN);
+```
+
+![dashed](images/dashed.svg)
+
+### `path.faces(), path.faces(options)`
+
+The faces the path's lines part the page into, as an array of paths: every region its lines close all round, each a path of its outline (and the outlines of what's inside it, as holes), to fill or flood one by one: a star's facets, a rose window's panes, a yantra's triangles. Lines that end inside a region, or run out past the drawing, part nothing; curves are followed to within a tenth of a unit, and a circle counts once round. They come outward from the middle of the drawing's box, those about as far out (a ring of them) clockwise from the top, so every other face of a ring is every other petal.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.min_area` | 1 | Faces smaller than this are left out: slivers where lines nearly meet. | a number of at least 0. |
+
+```rhai render=faces
+let star = new_polygon(vec2(100, 100), 92, 8, #{ step: 3 });
+for (face, k) in star.faces() {
+	if k % 2 == 1 { page.add(face.flood(RED_PEN)); }
+}
+page.add(star, PEN);
+let rose = new_circle(vec2(300, 55), 45).radial(vec2(300, 100), 6);
+rose.append(new_circle(vec2(300, 100), 90));
+for (face, k) in rose.faces() {
+	if k % 2 == 0 { page.add(face.flood(RED_PEN)); }
+}
+page.add(rose, PEN);
+```
+
+![faces](images/faces.svg)
+
+### `path.radial(center, count), path.radial(center, count, options), canvas.radial(center, count), canvas.radial(center, count, options)`
+
+count copies of a path or a canvas round center, each turned a count-th of the way round from the one before, the first where the art is: petals round a rose, marks round a ring, a figure facing out all round. As one new path or canvas; the art is left as it was. A canvas's copies are drawn as it would be, each on a stream split off its own.
+
+| argument | what it does | takes |
+|---|---|---|
+| `center` | What they go round. | a vec. |
+| `count` | How many copies, the art in its place the first. | a whole number from 1 to 10000. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.phase` | 0 | How much further every copy is turned, the first too. | a number, in radians. |
+| `options.flip` | false | Every other copy mirrored across the line from the centre through the middle of its box, so a motif that leans leans each way in turn. | true or false. |
+| `options.upright` | false | Copies moved round without turning: each keeps the art's way up. | true or false. |
+| `options.alternate` | none | Other art for every other copy, the second, the fourth and so on, set round as the art is: a path's for a path, a canvas for a canvas. | a path, or a canvas. |
+
+```rhai render=radial
+let comma = new_curve([vec2(100, 15), vec2(125, 40), vec2(112, 66), vec2(90, 60)]);
+page.add(comma.radial(vec2(100, 110), 10, #{ flip: true }), PEN);
+let tick = new_canvas().add(new_line(vec2(300, 20), vec2(300, 48)), PEN);
+let dot = new_canvas().add(new_circle(vec2(300, 34), 6), RED_PEN);
+page.add(tick.radial(vec2(300, 110), 16, #{ alternate: dot }));
+let letter = new_canvas().add(PLAIN.glyph("R", #{ position: vec2(500, 32), scale: 34 }), PEN);
+page.add(letter.radial(vec2(500, 110), 8, #{ upright: true }));
+```
+
+![radial](images/radial.svg)
 
 ### `path.subpaths()`
 
@@ -1832,6 +2052,36 @@ for (name, i) in symbols.characters() {
 
 ![glyph](images/glyph.svg)
 
+### `glyphset.block(text), glyphset.block(text, options)`
+
+A few glyphs composed into one, as cartouches hold names and some scripts build their blocks: the glyphs of text, spaces left out, set in rows in a box, each stretched to fill its cell, and the box framed. A glyph like any other, spanning -1 to 1 its longer way, to scale, place, turn, set in a ring or add to a canvas. Its parts are its glyphs' own, merged by name ("glyph" for glyphs of one part), and frame: canvas.add(block, #{ glyph, frame }) styles them apart.
+
+| argument | what it does | takes |
+|---|---|---|
+| `text` | Its glyphs: each character as glyphset.glyphs picks it, or each name as glyphset.glyph takes it. | a string, or an array of glyph names: from 1 to 9 glyphs, spaces left out. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.rows` | by how many: [1], [2], [1, 2], [2, 2], [2, 3], [3, 3], [2, 3, 2], [3, 2, 3] or [3, 3, 3] | How many glyphs each row holds, top to bottom, the glyphs in order. | an array of whole numbers from 1, holding all the glyphs between them. |
+| `options.frame` | round | Its frame: a box with rounded corners, a square one, an oval, or none. | round, square, oval or none. |
+| `options.corner` | 0.35 | A round frame's corners' radius, as a fraction of half its shorter side. | a number from 0 to 1. |
+| `options.inset` | 0.16 | Room between the frame and the glyphs, in glyph units (2 across the block its longer way). | a number from 0 to 0.9. |
+| `options.gap` | 0.08 | Room between glyphs, in glyph units. | a number from 0 to 1. |
+| `options.squeeze` | true | Each glyph stretched to fill its cell; with false, scaled evenly to fit it. | true or false. |
+| `options.aspect` | 1 | The block's width over its height. | a number from 0.1 to 10. |
+| `options.position`, `options.scale`, `options.rotation`, `options.skew` | as glyphset.glyph's | The block's properties, set as glyph.position and the rest set them. | as the properties take. |
+
+```rhai render=block
+let el = glyphset("eldritch");
+page.add(el.block("ab", #{ position: vec2(60, 60), scale: 90 }), #{ glyph: PEN, frame: RED_PEN });
+page.add(el.block("cde", #{ position: vec2(170, 60), scale: 90 }), #{ glyph: PEN, frame: RED_PEN });
+page.add(el.block("fghi", #{ position: vec2(280, 60), scale: 90 }), #{ glyph: PEN, frame: RED_PEN });
+page.add(el.block("jkl", #{ position: vec2(390, 60), scale: 90, frame: "oval", aspect: 0.6, rows: [1, 1, 1] }), PEN);
+page.add(el.block("mn", #{ position: vec2(500, 60), scale: 90, frame: "square", squeeze: false }), PEN);
+```
+
+![block](images/block.svg)
+
 ### `glyphset.variants(name)`
 
 Every variant of one of the glyphset's own glyphs.
@@ -1919,7 +2169,7 @@ An array of glyphs moved, scaled about the origin (positions and sizes alike), o
 
 ### `glyph.path()`
 
-Its strokes, placed, as a new path; empty for blanks.
+Its strokes, placed, as a new path; empty for blanks. Parts it lays flat (see Glyphset files) aren't strokes: glyph.parts() gives them.
 
 ### `glyph.parts()`
 
@@ -1967,6 +2217,8 @@ A type style: the glyphs text is set in and their scale, shaped as the options s
 | `options.skew` | the glyphset's | As type_style.skew. | as type_style.skew. |
 | `options.italic` | the glyphset's | As type_style.italic. | as type_style.italic. |
 | `options.joined` | the glyphset's | As type_style.joined. | as type_style.joined. |
+| `options.small_caps` | false | As type_style.small_caps. | as type_style.small_caps. |
+| `options.raise` | 0 | As type_style.raise. | as type_style.raise. |
 | `options.underline` | false | As type_style.underline. | as type_style.underline. |
 | `options.strike` | false | As type_style.strike. | as type_style.strike. |
 
@@ -2035,6 +2287,28 @@ Whether a cursive glyphset's words are joined up, over the glyphset's (see glyph
 |---|---|---|
 | `on` | Whether they join; true joins only a glyphset whose file gives joins. | true or false. |
 
+### `type_style.small_caps = on`
+
+Sets small letters as small capitals: each its capital (found as a capital is, in the glyphset or its fallbacks), at 0.76 of the glyph scale, on the baseline; capitals, digits and the rest stay as they are. In a span, it makes a run-in head of a paragraph's first words: `[Of the Deathbrides.]{head}`, the role's spans having `head: #{ type: #{ small_caps: true } }`.
+
+| argument | what it does | takes |
+|---|---|---|
+| `on` | Whether small letters are small capitals. Default false. | true or false. |
+
+```rhai render=small_caps
+page.add(write_line("Of the Deathbrides", vec2(0, 0), #{ style: TEXT.style, type: new_type_style(PLAIN, 30, #{ small_caps: true }) }));
+```
+
+![small_caps](images/small_caps.svg)
+
+### `type_style.raise = number`
+
+How far above the baseline glyphs are set, in glyph scales of the text they're in, as a note's marker is (markdown's `[^label]`, whose span note is by default #{ type: #{ glyph_scale_factor: 0.6, raise: 0.45 } }). Page layouts' typesetting lifts them; other text calls leave them on the line.
+
+| argument | what it does | takes |
+|---|---|---|
+| `number` | How far. Default 0; negative lowers them. | a number. |
+
 ### `type_style.underline = lines, type_style.strike = lines`
 
 Lines under the text, one below another, or through it, back and forth as one stroke, scribbling it out. A strike can instead hide the text under one stroke made by hand, reaching a little above and below it: a scribble, a tight zigzag back and forth across it working down it; loops, a coil of loops along it; or a blot, rows back and forth filling a lumpy round of ink. Drawn where text is typeset (flows and labels, and spans in markdown); lines run across the spaces between words and break where the text does.
@@ -2070,6 +2344,14 @@ Extra room between paragraphs, in lines (default 0.5); and how much further in a
 | argument | what it does | takes |
 |---|---|---|
 | `number` | The room. | a number of at least 0. |
+
+### `paragraph_style.hang = number`
+
+How much further in a line starts that goes on from the last, wrapped rather than after a line break: verse's run-over lines, each line of verse a line of the text and stanzas paragraphs. Page layouts only, as indent.
+
+| argument | what it does | takes |
+|---|---|---|
+| `number` | The room, in glyph scales. Default 0. | a number of at least 0. |
 
 ### `paragraph_style.align = name`
 
@@ -2905,6 +3187,195 @@ for (phase, i) in [0.125, 0.25, 0.5, 0.75, 0.875] {
 
 ![moon](images/moon.svg)
 
+### `art::frame(center, width, height), art::frame(center, width, height, options)`
+
+A frame of printer's ornament round a rectangle: corner art in each corner's square, mirrored into place (or turned), and edge art repeated along each side between them, turned so its top faces out, as many whole repeats as fit the side best, each stretched along a little to fill it exactly. Drawing only some sides makes a bar: a heading's, with sides: ["top"]. Gives parts, named as the art's are (a part named fill or fill_... is one shape, which canvas.add lays flat; see path.band), and rules, if asked for.
+
+| argument | what it does | takes |
+|---|---|---|
+| `center` | The frame's centre. | a vec. |
+| `width`, `height` | Its outer size. | numbers above 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.breadth` | a tenth of the width or height, whichever is less | How broad the border is: the corners' squares' side and the sides' art's height. | a number above 0, no more than the width or height. |
+| `options.corner` | none | The corners' art, fitted to the top left corner's square, its top and left outward. | a path, a glyph or a map of paths, as path.band takes. |
+| `options.edge` | none | The sides' art, fitted to the border's breadth, its top outward, running clockwise round the frame. | a path, a glyph or a map of paths. |
+| `options.mirror` | true | The other corners are the top left's mirrored; false turns it a quarter round for each, clockwise. | true or false. |
+| `options.sides` | all four | Which sides are drawn; a corner is drawn where a side it ends is. | an array of top, right, bottom and left. |
+| `options.gap` | 0 | Room left between the sides' repeats. | a number of at least 0. |
+| `options.rules` | false | A part rules: the outline of the border drawn, its outer and inner edges (the bar's outline, for some sides). | true or false. |
+
+```rhai render=frame
+let o = glyphset("ornaments");
+page.add(art::frame(vec2(110, 110), 200, 200, #{ breadth: 30, corner: o.glyph("rosette_tile"), edge: o.glyph("scroll_band"), rules: true }), #{ fill: PEN, lines: PEN, rules: PEN });
+page.add(art::frame(vec2(400, 30), 320, 32, #{ breadth: 32, sides: ["top"], corner: o.glyph("scroll_corner"), edge: o.glyph("scroll_band") }), #{ fill: RED_PEN, lines: PEN });
+page.add(art::frame(vec2(400, 150), 320, 150, #{ breadth: 26, corner: o.glyph("corner_curl"), edge: o.glyph("leaf_band"), mirror: false }), #{ fill: RED_PEN, lines: PEN });
+```
+
+![frame](images/frame.svg)
+
+### `art::interlace(paths, width), art::interlace(paths, width, options)`
+
+Bands woven over and under one another, as knotwork and interlaced formations are: each subpath of the paths is the middle of a band width across, and wherever bands cross (two strands, or one crossing itself), one goes over and the other under, over and under in turn along every band. Where a band goes under, it stops a gap short of the edges of the one over it. A closed subpath, or one that comes back to its start as circles do, is a ring, gone round once; an open one's band is cut square at its ends. Corners are mitred. Gives #{ fill, edges, middle }: the shape the bands make, cut back where they go under (fill, which canvas.add lays flat; path.flood gilds it); their edges, an open band's ends included; and their middles, edges and middles broken where they go under. The same paths weave the same way.
+
+| argument | what it does | takes |
+|---|---|---|
+| `paths` | The bands' middles. | a path, or an array of paths. |
+| `width` | How wide the bands are, edge to edge. | a number above 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.gap` | a fifth of the width | How far short of the edges of the band over it one going under stops. | a number of at least 0. |
+| `options.start` | over | Whether the first band's first crossing goes over or under: the other way swaps every crossing. | over or under. |
+
+```rhai render=interlace
+let c = vec2(100, 100);
+let star = art::interlace([new_polygon(c, 86, 4), new_polygon(c, 86, 4, #{ angle: PI() / 4.0 })], 12);
+page.add(star, #{ edges: PEN });
+let rings = art::interlace([new_circle(vec2(265, 100), 62), new_circle(vec2(350, 100), 62)], 18, #{ gap: 3 });
+page.add(rings, #{ fill: RED_PEN, edges: PEN });
+let trefoil = [];
+for i in 0..72 {
+	let t = i.to_float() / 72.0 * 2.0 * PI();
+	trefoil.push(vec2(520, 105) + vec2(sin(t) + 2.0 * sin(2.0 * t), cos(t) - 2.0 * cos(2.0 * t)) * 27.0);
+}
+page.add(art::interlace(new_curve(trefoil, #{ closed: true }), 14), #{ edges: PEN, middle: RED_PEN });
+```
+
+![interlace](images/interlace.svg)
+
+### `geo::sri_yantra(center, radius), geo::sri_yantra(center, radius, options)`
+
+The geo:: figures are sacred geometry, what ritual circles are built on, each a map of parts to style apart with canvas.add(parts, styles) (a part given no style is left out). The Sri Yantra's: triangles, its nine triangles in a circle of radius, four pointing up and five down, their sides meeting three at a point; bindu, a small circle in the middle of the innermost; circles, round the triangles and round each ring of petals (radius, 1.25 and 1.5 times it); lotus, eight petals and then sixteen, each closed along its circle, to fill; girdles, three circles just outside them; and gate, the square gate (bhupura), three lines of it with a T-shaped door in each side, reaching 2.36 times the radius from the middle. The triangles' faces (triangles.faces()) are the small triangles their sides cut each other into, to colour.
+
+| argument | what it does | takes |
+|---|---|---|
+| `center` | Its middle. | a vec. |
+| `radius` | The radius of the triangles' circle. | a number above 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.angle` | 0 | How far it's turned: 0 with the apex of its biggest upward triangle up the page. | a number, in radians. |
+
+```rhai render=sri_yantra
+let yantra = geo::sri_yantra(vec2(110, 110), 44);
+page.add(yantra, #{ triangles: RED_PEN, bindu: RED_PEN, circles: PEN, lotus: PEN, girdles: PEN, gate: PEN });
+let c = vec2(330, 110);
+let triangles = geo::sri_yantra(c, 95).triangles;
+for face in triangles.faces() {
+	// Every other band of them out from the middle.
+	if ((face.bounds().center - c).length() / 14.0).to_int() % 2 == 0 { page.add(face.flood(RED_PEN)); }
+}
+page.add(triangles, PEN);
+```
+
+![sri_yantra](images/sri_yantra.svg)
+
+### `geo::flower_of_life(center, radius), geo::flower_of_life(center, radius, options)`
+
+The flower of life in a circle of radius: circles of one size on a hexagonal lattice, rings of them round the middle one, and the arcs of the next ring that fall inside the border, finishing the petals at its edge. Parts: circles, and border, the circle round them all.
+
+| argument | what it does | takes |
+|---|---|---|
+| `center` | Its middle. | a vec. |
+| `radius` | The border's radius: each circle's is radius / (rings + 1). | a number above 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.rings` | 2 | How many rings of circles round the middle one: 2 is the flower of life's nineteen, 1 the seed of life's seven. | a whole number from 1 to 30. |
+| `options.angle` | 0 | How far it's turned: 0 with the first circle round the middle straight up from it. | a number, in radians. |
+
+```rhai render=flower_of_life
+page.add(geo::flower_of_life(vec2(100, 100), 92), #{ circles: PEN, border: RED_PEN });
+page.add(geo::flower_of_life(vec2(300, 100), 92, #{ rings: 1, angle: PI() / 6.0 }), #{ circles: PEN, border: RED_PEN });
+```
+
+![flower_of_life](images/flower_of_life.svg)
+
+### `geo::metatron(center, radius), geo::metatron(center, radius, options)`
+
+Metatron's cube reaching radius from center: the thirteen circles of the fruit of life, one in the middle, six touching it and six more beyond those, each a fifth of the radius across; and a line from every circle's middle to every other's, seventy-eight. Parts: circles, lines.
+
+| argument | what it does | takes |
+|---|---|---|
+| `center` | Its middle. | a vec. |
+| `radius` | How far the outer circles reach. | a number above 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.angle` | 0 | How far it's turned: 0 with the first six straight up the page. | a number, in radians. |
+
+```rhai render=metatron
+page.add(geo::metatron(vec2(100, 100), 95), #{ circles: PEN, lines: RED_PEN });
+```
+
+![metatron](images/metatron.svg)
+
+### `geo::vesica(a, b)`
+
+The vesica piscis: two circles of one size through each other's middles, a and b. Parts: circles; and lens, where they overlap, closed, to fill.
+
+| argument | what it does | takes |
+|---|---|---|
+| `a`, `b` | The circles' middles: each one's radius is how far apart they are. | vecs, apart. |
+
+```rhai render=vesica
+let v = geo::vesica(vec2(70, 100), vec2(150, 100));
+page.add(v.lens.flood(RED_PEN));
+page.add(v, #{ circles: PEN, lens: PEN });
+```
+
+![vesica](images/vesica.svg)
+
+### `geo::nested_polygons(center, radius, sides), geo::nested_polygons(center, radius, sides, options)`
+
+Regular polygons nested in circles: the first in the circle of radius, each next in the circle inside the one before (touching its sides), as Kepler nested the planets' spheres. Parts: polygons; and circles, from the outermost to the one inside the last polygon.
+
+| argument | what it does | takes |
+|---|---|---|
+| `center` | Their middle. | a vec. |
+| `radius` | The outermost circle's radius. | a number above 0. |
+| `sides` | Each polygon's sides, outermost first. | an array of 1 to 100 whole numbers from 3 to 1000. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.angle` | 0 | How far they're turned: 0 with a corner of each straight up the page. | a number, in radians. |
+
+```rhai render=nested_polygons
+page.add(geo::nested_polygons(vec2(100, 100), 95, [3, 4, 5, 6, 7]), #{ polygons: RED_PEN, circles: PEN });
+```
+
+![nested_polygons](images/nested_polygons.svg)
+
+### `music::staff(text, at, width), music::staff(text, at, width, options)`
+
+Music written as text, in the commonest parts of ABC notation, engraved on staves width long, the first's top line at `at` and each next spacing under it (lower if what hangs under one needs it): each staff starts with its clef and key, the first with its time, and its bars are justified to its width. Gives its parts, to draw with canvas.add(parts, styles): staff (the staff lines and ledger lines), bars (the thin bar lines), signs (the lines of clefs and key and time signatures), notes (stems, ties and slurs, and the lines of heads, flags, accidentals, rests, marks and tuplets' numbers), fill (what's laid flat of the notes: heads, beams, dots, thick bars, repeat dots) and fill_signs (what's laid flat of the signs: a sharp's bars). The glyphs come from the music glyphset, a staff space a tenth of their scale.
+
+The text: a line that starts with a letter and a colon is a field: `K:` the key (C, G, D, A, E, B, F#, C#, F, Bb, Eb, Ab, Db, Gb, Cb or none, each maybe minor, Am; then bass, or clef=bass, for the bass clef), `M:` the time (3/4, C, C|, none), `L:` the length a bare note has (1/8; 1/16 if the time is under 3/4); a field holds from where it's given, and the time is shown on the first staff and where it changes. Other fields (X:, T: and the rest) are passed over, and `%` starts a comment. Every other line is a staff of music: a note is a letter, `C` to `B` from middle C up and `c` to `b` the octave above, `'` raising it an octave and `,` lowering it, `^` (sharp), `_` (flat), `=` (natural), `^^` or `__` before it; then its length, times L: `2`, `3/2`, `/2` or `/`, `//`. `z` is a rest, `x` an unseen one; `[CEG]` a chord. Notes of an eighth or less written with no space between are beamed. Bars: `|`, `||`, `|]`, `[|`, `|:`, `:|`, `::` (a number after one, as `|1`, is passed over). `-` after a note ties it to the next; `(` and `)` slur what's between them; `(3` makes a triplet of the next three notes (`(2` to `(9` likewise); `{g}` grace notes before a note; `>` and `<` dot one note and halve the next; `H` or `!fermata!` a fermata, `!accent!` an accent, `.` staccato. Text in quotes (chord names) is passed over. An error names the line and the column it can't read.
+
+| argument | what it does | takes |
+|---|---|---|
+| `text` | The music. | a string. |
+| `at` | The first staff's top line's left end. | a vec. |
+| `width` | How long each staff is. | a number above 0. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.space` | 8 | A staff space: how far apart its lines are. | a number above 0. |
+| `options.spacing` | ten spaces | How far each staff's top line is under the one before's, at the least. | a number of at least 0. |
+| `options.justify` | true | Whether each staff's notes are spread to its width; false sets them at their own room, the last bar at the width. A staff given more than fits its width is squeezed, its notes closer than they'd like: give it fewer bars. | true or false. |
+| `options.glyphs` | the music glyphset | What to draw clefs, notes and signs with: a glyphset with the music glyphset's glyph names. | a glyphset. |
+
+```rhai render=music_staff
+let thin = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 0.9 }), new_handwriting_style());
+let pen = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.4 }), new_handwriting_style());
+let tune = "M:3/4\nL:1/8\nK:A\ne2 A2 B2 | c2 e2 {a}e2 | dc B2 cd |\n(3efe d2 c>B | [CEA]4 z2 | A6 :|";
+page.add(music::staff(tune, vec2(10, 30), 520, #{ space: 9 }), #{ staff: thin, bars: thin, signs: pen, notes: pen, fill: pen, fill_signs: pen });
+```
+
+![music_staff](images/music_staff.svg)
+
 ### `art::huffman_stars(symbols, output_base, center, width, height), art::huffman_stars(symbols, output_base, center, width, height, options)`
 
 A star chart whose constellation is a Huffman tree: the code the huffman lock would build from the symbols, rewriting them in output_base (ties go to the lower symbol, so it is the lock's code exactly). Its nodes are stars, bigger the more often their symbols come up (a branch weighs its symbols together, so the root is biggest, the rarest symbols a third its size, on a log scale); its branches are the links, each one digit of the code. The tree is grown out from its root, near the middle, at random angles and lengths, each subtree looking for room, then tidied by forces: each star has a space of its own (stars nearer than their spaces push apart, and off the chart's edge), each link a length of its own (longer links pull together), and links push away stars that aren't theirs. Links never cross, and no link passes nearer a star than its radius and the gap. Gives #{ stars, links, points, edges, nodes }: stars, a circle for every star, and links, a line for every link stopping gap short of its stars, as paths (canvas.add(parts, styles) draws them); points, the stars' centres, and edges, [parent, child] index pairs into them, as new_edges takes; and nodes, a map for every star in the order of points, the root first then breadth first: position, its centre; radius; weight, how often its symbol comes up, smoothing included, or its leaves together; depth, 0 for the root; code, its digits from the root, an array of whole numbers (a leaf's is its symbol's code); symbol, a leaf's symbol, or () for a branch; text, that symbol as text (space for 0 in base 27), or (); and parent, its parent's index, or () for the root. Weightless leaves the lock pads merges with take digits but aren't stars.
@@ -3241,7 +3712,7 @@ Read only: the layout's name.
 
 ### `layout.typeset(options)`
 
-Typesets pages until every flow has run out, giving them as an array. Fails, naming the flows, if a page sets none of what's left, or if text is left after max_pages.
+Typesets pages until every flow and its notes have run out, giving them as an array. Fails, naming the flows, if a page sets none of what's left, or if text is left after max_pages.
 
 | option | default | what it does | takes |
 |---|---|---|---|
@@ -3290,6 +3761,19 @@ A slot for text from a flow; what doesn't fit goes on in the next slot of the sa
 | option | default | what it does | takes |
 |---|---|---|---|
 | `options` | none | Its flex style and slot settings (see Flex styles and Slots). | a map. |
+| `options.filler` | none | Art to end the slot in where its flow runs out short of the slot's foot: drawn in the room under the last line (or the whole slot, if none of the flow reaches it), fitted whole, or tiled. A name is the art's name; a map gives art, the name, required; gap, the room kept under the text, the glyph size; min, the least height worth filling, twice the glyph size; and tile, how many copies go across, 0 (the default) to fit one whole, the copies in whole rows up from the slot's foot. It's drawn in the role named after the art, as a figure is. | an art's name, or a map of art, gap and min (numbers of at least 0) and tile (a whole number from 0 to 100). |
+
+### `notes(name), notes(name, options)`
+
+A slot for the notes of a flow given as markdown with `[^label]` notes: each a paragraph starting with its marker, as far as the flow has been set, a note only once its marker has been. Notes slots are set after the page's flows, so one under a column has the notes of the markers set above it (footnotes) and one beside it side notes; what doesn't fit goes on in the next notes slot of that flow, on the next page. Its role, unless options say one, is notes. A flow's notes count as text left until they're set, so a layout whose flow has notes needs a notes slot for it; info.notes says how many characters of them are left.
+
+| argument | what it does | takes |
+|---|---|---|
+| `name` | Whose notes it sets. | a name in typeset's flows. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options` | none | Its flex style and slot settings (see Flex styles and Slots). | a map. |
 
 ### `label(text), label(text, options)`
 
@@ -3314,6 +3798,8 @@ A drop cap: the next letter of a flow, filling its box, in the role initial unle
 | option | default | what it does | takes |
 |---|---|---|---|
 | `options` | none | Its flex style and slot settings. | a map. |
+| `options.filigree` | false | A manuscript initial's pen-work, all left of the letter: a fine wavy bar down the margin strung with beads, a rosette at each end, and sprigs curling in to the letter. | true, or #{ length, style }: how far down the bar runs from the box's top (default three times the box's height), and what it's drawn in, a style or a map of style settings over the letter's (default the letter's). |
+| `options.boxed` | false | A frame round the box, with a crown of knobbed bars standing on it; text wraps round both. | true, or #{ crown, style }: how many bars (0 to 40, default 0), and what it's drawn in, as filigree's. |
 
 ### `figure(name), figure(name, options)`
 
@@ -3346,6 +3832,7 @@ A line along the middle of the box, the long way, in the role rule's style unles
 | option | default | what it does | takes |
 |---|---|---|---|
 | `options` | none | Its flex style and slot settings. | a map. |
+| `options.kind` | line | What it draws along the box, scaled to its breadth: a line; two, a third of the breadth either side of the middle; a wave as deep as a third of the breadth, whole waves along; or a line broken at its middle by a lozenge between two dots. | line, double, wave or ornament. |
 
 ### `spacer(), spacer(options)`
 
@@ -3355,7 +3842,7 @@ Nothing: room.
 |---|---|---|---|
 | `options.flex` | none | Its flex style. | a flex style, or a map of flex settings. |
 
-A page function gets n (from 0) and info: #{ flows, art, width, height }, flows saying how many characters of each are left and art which art was given, so a layout can change as the text runs out.
+A page function gets n (from 0) and info: #{ flows, notes, art, width, height }, flows saying how many characters of each are left, notes how many of each flow's notes (flows with notes only), and art which art was given, so a layout can change as the text runs out.
 
 ### `new_flex_style(), new_flex_style(options)`
 
@@ -3416,11 +3903,12 @@ Text styled as it's set, for a layout's flows and every text call, wherever they
 
 | argument | what it does | takes |
 |---|---|---|
-| `text` | The text, with its marks: `*emphasis*` or `_emphasis_` is the span em; `**strong**` or `__strong__` the span strong; `~~text~~` the span struck; `[text]{settings}` is set with settings of its own: span names, and key: value pairs, separated by commas, a key alone meaning true. A word alone is a setting if it's one, and a span's name otherwise; the spans named are applied first, then the settings. A backslash writes a mark as it is. | a string. |
+| `text` | The text, with its marks: `*emphasis*` or `_emphasis_` is the span em; `**strong**` or `__strong__` the span strong; `~~text~~` the span struck; `[text]{settings}` is set with settings of its own: span names, and key: value pairs, separated by commas, a key alone meaning true. A word alone is a setting if it's one, and a span's name otherwise; the spans named are applied first, then the settings. `[^label]` marks a note, written as its number in the span note (see below). A backslash writes a mark as it is. | a string. |
 
 | option | default | what it does | takes |
 |---|---|---|---|
 | `options.spans` | none | Named spans of the text's own, over its role's. | a map of names to spans. |
+| `options.note_number` | # | How a note's number is written, in its marker and before its note, # standing for it. | a string with a #, as "(#)". |
 
 ```rhai render=markdown
 let warn = #{ warn: #{ style: #{ color: RED, passes: 2, pass_end_jitter: 1.2 } } };
@@ -3438,7 +3926,9 @@ A span: a style and a type, each whole or a map of settings over the text it's i
 | `style` | the text's | What it's drawn in. | a style, or a map of style settings. |
 | `type` | the text's | How it's set: a glyph_scale_factor multiplies the size of the text round it, and underline and strike draw lines under and through it. | a type style, or a map of type settings. |
 
-Settings in a span's braces are a style's and a type's: color, passes, pass_end_jitter and the rest; italic, skew, glyph_scale_factor, glyph_outline_gap, space_width, underline and strike. Lines take true, false (none, inside text that has them), a number of lines, or {count, spacing, style}, the style in braces too; a strike also takes kind, or a kind's name alone: `[text]{strike: blot}`.
+Settings in a span's braces are a style's and a type's: color, passes, pass_end_jitter and the rest; italic, skew, glyph_scale_factor, glyph_outline_gap, space_width, small_caps, raise, underline and strike. Lines take true, false (none, inside text that has them), a number of lines, or {count, spacing, style}, the style in braces too; a strike also takes kind, or a kind's name alone: `[text]{strike: blot}`.
+
+Notes. A note is a paragraph of its own anywhere in the text, starting `[^label]:` at the start of a line and running to the next blank line, marked up as the text is (but with no notes of its own); it's taken out of the text, and its marker, `[^label]`, is written where it's marked, the notes numbered from 1 in the order their markers first come. A marker of no note, a note with no marker, or a note written twice, is an error. The marker is the span note: by default small and raised, #{ type: #{ glyph_scale_factor: 0.6, raise: 0.45 } }. A page layout sets the notes in a notes(name) slot, each starting with its marker; other text calls write the markers and leave the notes out.
 
 ## Locks
 
@@ -4539,6 +5029,8 @@ Illustrations: the files in illustrations/, with the options lock.attach or illu
 | `vigil_candles` | Candles at a vigil, as vigil_candles leaves them: each a taper with its wick, a flame over the lit ones, in a grid (rows by columns) or round a ring (board ring, the first at the top, clockwise), each numbered from 1 beneath (numbers: false leaves them off). One canvas, its corner at the board's. Draws vigil (one vigil's candles, 1 lit and 0 dark, in reading order, a String) in candle_style, the flames in flame_style and the numbers in number_style (unwired, ink pens in ink and flame_ink, plain). An error when a grid's rows by columns aren't the vigil's candles. | options: board (grid): grid or ring; rows and columns (3); gap (70); radius (0, from the gap and candles); height (46); numbers (true); number_size (16); ink (#2b1d12); flame_ink (#8b1a1a). |
 | `concordance_clues` | A Concordance's clues written out, a numbered clue to a line (wrapped at width), each in a voice (lib/clues: same, at, differ, not_at, before, next_to, right_after, either and either_at), signs drawn as their marks within the line, names the set's names, associations each symbol's first, places words ("third"); other facets "facet 3". One canvas, its corner at the first line's left. Draws concordance with symbol_set's marks (unwired, seven_signs; an error when it has fewer than the concordance's places), in its own styles or with restyle_set in glyph_style's pen; words in note_style (unwired, an ink pen in note_ink, plain). | options: voice (voice_scholar), a content file's name; seed (0), which phrasing; numbered (true); width (1000); size (0: note_size and a half); note_size (28); line_gap (14); row_gap (14), more between clues; restyle_set (false); glyph_ink and note_ink (#2b1d12). |
 | `banded_disc` | A disc of rings within rings, as old diagrams of the heavens draw them, banded as its bands option lists from the outside in: each a map whose kind's key gives where it's drawn as a share of the disc's radius (1 the edge). rule: r, a ruled circle (double: true rules a finer one gap, 0.026, inside); ticks: [inner, outer], count (364) ticks, every every-th (28, 0 for none) reaching to long; solid: [inner, outer], a ring of solid ink; text: r, the inscription, as many whole words of it over and over as go round at size (0.08), in text_style (a TextStyle) at that size; marks: r, a ring of medallions size (0.2) across, the symbols of symbol_set (a SymbolSet) in them, or with none count (the whole set) of its own in order, clockwise from the top; star: r, a star polygon of points (13) joining every step-th (5); eye: r, an eye at the heart r across, looking toward look (a quarter turn, down). Any band takes red (false), to be drawn in blood (but text, in text_style's ink), weight (1), its pen heavier or lighter, and turn (0), to start that share of a turn round; a band naming no kind, or two, or a setting bands don't take, is an error. One canvas, size across and down. Draws inscription (a string; unwired, empty, and the text band is left out), symbols (unwired, none) and symbol_set (unwired, the priests'). With restyle_set, the set's marks are drawn in glyph_style's pen (a TextStyle; unwired, text_style's pen) rather than the set's own styles. | options: size (600); bands (a table of the thirteen: a double rule, the days ticked, a solid ring, the inscription, a double rule, thirteen medallions, a rule, the thirteen-pointed star three ways, a double rule and an eye); seed (0), the eye's; editor (empty), each mark committed to the visual editor as EDITOR_BAND_K; ink and blood; restyle_set (false). |
+| `lineage_tree` | A Graph drawn as a lineage, a family tree or a line of teachers, laid out by graph::tree: each way from a parent to a child, generations in rows down the canvas (or across it, by direction), each place its name, wrapped at name_width and centred, each parent joined to its children by a line down, across and down. A way written both ways (A -- B) is dashed, a doubtful descent; a second parent's way, or one back up the tree, goes round the rows between. A way's text is set beside the line down to its child. Each root, a place with no parent, has an asterisk over its name when root_mark. One canvas, width across, the tree centred across it and scaled down to fit width by height if it needs more room. Draws graph, a Graph, in name_style (the names), text_style (the ways' texts), line_style (the lines) and mark_style (the roots' asterisks, laid flat and outlined), TextStyles, each whole; names and texts are marked up. Unwired, near-black and red ink pens at a steady pressure, the names and texts in plain, centred. | options: width and height (1000 and 1200); direction (down); gap (16), between neighbours; level_gap (34), between generations; name_width (110); name_size and text_size (15 and 12), the unwired styles' sizes; padding (5), round a name; dash (5), a dashed way's dashes; root_mark (true); mark_size (22), the asterisks across. |
+| `timeline` | Lives, reigns or ages drawn as bars against a scale of years: each entry a bar from its from year to its to year, its name and its first year in brackets at its start and its last year in brackets at its end, a moment (no to) a dot; entries side by side in as few lanes as they fit without touching, the earliest first. The years go down the page with the lanes across it, or across with the lanes down it (direction), a year written every step along the scale's side, a rule across the lanes at each and a dashed one halfway to the next when ruled. One canvas, scaled down to fit width by height. Draws entries (an array of #{ name, from, to }, to left out for a moment; or text, an entry a line, "Name: 612-698", "Name: 980" or "Name: 1020 to 1093", lines starting # left out) in name_style (the names, wrapped at the lane when years go down), year_style (the scale's years and the entries'), bar_style (the bars and dots) and rule_style (the rules), TextStyles, each whole. Unwired, red and near-black ink pens, the text in plain. | options: width and height (1000 and 1400); direction (down or across); from and to (0 and 0: the entries' own, rounded out to step), the scale's ends; step (100); suffix (""), written after every year, an era's letter; length (1250), the scale's length on the page; lane (84), how far apart lanes are; gap (8), kept between entries in a lane; bar (2.5), how thick a bar is; ruled (true); name_size and year_size (14 and 14). |
 
 ```rhai render=graph_map
 let g = graph::parse("Paper Mazes: basic_eye\nSaint's Rest: ploughdiem\nPaper Mazes -> Saint's Rest: follow the _red thread_\nSaint's Rest -- The Cloister: down the bell stair");
@@ -4653,6 +5145,20 @@ page.add(illustration("concordance_clues", #{ width: 640.0, note_size: 20.0 }).r
 
 ![concordance_clues](images/concordance_clues.svg)
 
+```rhai render=lineage_tree
+let g = graph::parse("Catherine of Dalbrook -> Marcus the Bloody\nCatherine of Dalbrook -> Everard the Kind\nMarcus the Bloody -> Lennart of the Fens\nMarcus the Bloody -> Alys\nEverard the Kind -> Ronan the Pale\nThe Solemn Strider -> Veloria of Ewell\nVeloria of Ewell -> Ronan the Pale\nVeloria of Ewell -- Dennira the Pyre");
+page.add(illustration("lineage_tree", #{ width: 700.0, height: 400.0, name_size: 17.0 }).run(#{ graph: g })[0]);
+```
+
+![lineage_tree](images/lineage_tree.svg)
+
+```rhai render=timeline
+let lives = "Catherine of Dalbrook: 612-698\nMarcus the Bloody: 655-731\nEverard: 690-770\nAlys: 720-760\nThe Burning: 790\nRonan the Pale: 760-840";
+page.add(illustration("timeline", #{ width: 700.0, height: 420.0, length: 340.0, step: 50, suffix: "V", lane: 110.0, name_size: 16.0, year_size: 14.0 }).run(#{ entries: lives })[0]);
+```
+
+![timeline](images/timeline.svg)
+
 ### `graph::parse(text)`
 
 The Graph a .graph file's text writes, as content(name) reads a content/NAME.graph file. A line is a place, `Name`, `Name: glyph glyph` (its glyphs by name, from the drawing's glyphset) or `Name: glyphset "text"` (each of the text's characters a glyph of that glyphset, blanks left out: `Saint's Rest: thirteen_black_priests "4A0Ef"`), or a way, `A -> B` (one way) or `A -- B` (both ways), the arrow with a space either side, then `: text` if it has any; an indented line carries on the line above, # lines are comments, and blank lines are nothing. A way can name a place no line gives; places come in the order they're first named. Names can't hold a colon. Errors name the line: a place given two lines, a way from a place to itself, a line that's neither.
@@ -4702,6 +5208,41 @@ for edge in laid.edges {
 ```
 
 ![graph_layout](images/graph_layout.svg)
+
+### `graph::tree(graph, sizes), graph::tree(graph, sizes, options)`
+
+A Graph's ways from parent to child laid out as a tidy tree, a lineage: generations in rows, each place over its children, every subtree packed as close beside its neighbours as their widths let it, a parent centred over its first and last child, separate trees side by side. A child's first way in (that doesn't make a loop) is its tree's; any other way, a second parent or one back up the tree, is laid out too, its line going round the rows between. Gives #{ points, size, depths, edges }: each place's box's middle ([x, y]), the size used from (0, 0) ([width, height]), each place's generation (0 for a root), and each way's #{ index, from, to, tree, points }: which of the graph's edges it is, its two places, whether it's the tree's, and its line as [x, y] points, down from the parent's box to halfway to the next row, across, and down to the child's box (an extra way leaves and meets the boxes a little off their middles, toward each other, and runs a quarter of the gap further, so it stays clear of the tree's lines).
+
+| argument | what it does | takes |
+|---|---|---|
+| `graph` | What to lay out; each edge from a parent to a child. | a Graph. |
+| `sizes` | Each place's box. | an array of [width, height], one for each node. |
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.gap` | 12 | The room between neighbours in a generation; twice it between trees. | a number of at least 0. |
+| `options.level_gap` | 36 | The room between one generation's row and the next. | a number of at least 0. |
+| `options.direction` | down | Which way the generations run: down, up, right or left. | down, up, right or left. |
+
+```rhai render=graph_tree
+let g = graph::parse("Ada -> Bel\nAda -> Cy\nBel -> Dee\nBel -> Eli\nCy -> Fen\nGus -> Fen");
+let sizes = [];
+for n in g.nodes { sizes.push([60, 24]); }
+let laid = graph::tree(g, sizes, #{ gap: 16, level_gap: 30 });
+for (p, k) in laid.points {
+	let at = vec2(p[0], p[1]) + vec2(10, 10);
+	page.add(new_rectangle(at, 60, 24), PEN);
+	let name = write_line(g.nodes[k].name, vec2(0, 0), TEXT);
+	page.add(name.translate_by(at - name.bounds().center));
+}
+for e in laid.edges {
+	let points = [];
+	for p in e.points { points.push(vec2(p[0], p[1]) + vec2(10, 10)); }
+	page.add(new_polyline(points), if e.tree { PEN } else { RED_PEN });
+}
+```
+
+![graph_tree](images/graph_tree.svg)
 
 ### `evidence::holds(fact, law)`
 
@@ -4833,6 +5374,7 @@ journal.json: the journal's manifest, a JSON object.
 | `entries` | required | Its entries, in order: entries/NAME.rhai each. | a non-empty array of names: letters, digits and underscores. |
 | `bundled` | none | Library files an export copied in beside the journal's own, as paths from the journal (locks/huffman.rhai), so an import can drop them. | an array of strings. |
 | `palette` | none | The journal's colours, by name, for palette(name): one place to change a colour every entry uses. | an object of colours (CSS colours, as everywhere), each named with letters, digits and underscores: { "teal": "#2f6f6a" }. |
+| `paper` | parchment | What its pages are drawn on when they're rendered on paper, those that don't say (page.paper). | parchment, cream or photocopy. |
 | `linked_content` | none | Content outside the journal, in front of its own (see above): folders of content files, and content files, which a path ending .txt, .md, .json or .graph names. | an array of paths, none twice: each from the journal's directory (../notes), or absolute, ~/ starting from the home directory. |
 
 ### `palette(name)`
@@ -4868,7 +5410,7 @@ glyphsets/NAME.json: a glyphset, a JSON object. Glyph units span about -1 to 1, 
 
 | key | default | what it does | takes |
 |---|---|---|---|
-| `glyphs` | required | Each character's glyph (or each symbol's, by name): SVG path data, or its parts, or an array of variants, one picked at random each time it's set; or a linked glyph, drawn from another glyph of the glyphset (see below). A glyph in parts, { "outline": "M ...", "eye": "M ..." }, is drawn whole by text and canvas.add(glyph, style), and part by part in styles of their own by canvas.add(glyph, styles) (glyph.parts gives them); a variant is picked whole, so its parts always match. A glyph of path data is one part, "glyph". A cursive glyph's first stroke runs from where it's entered to where it's left; dots and crossbars come after. | an object of strings, objects of part names to strings, arrays of either, or linked glyphs. A part can't be named from, move, turn, scale, skew or add. |
+| `glyphs` | required | Each character's glyph (or each symbol's, by name): SVG path data, or its parts, or an array of variants, one picked at random each time it's set; or a linked glyph, drawn from another glyph of the glyphset (see below). A glyph in parts, { "outline": "M ...", "eye": "M ..." }, is drawn whole by text and canvas.add(glyph, style), and part by part in styles of their own by canvas.add(glyph, styles) (glyph.parts gives them); a variant is picked whole, so its parts always match. A part named fill, or starting fill_, is laid flat rather than drawn, as path.flood lays a shape (its closed shapes, those inside others cutting holes in them; fill parts that overlap each other add up, so a letter can be filled in pieces): under the glyph's strokes, in the text's colour wherever the glyph is drawn, or in its own style by canvas.add(glyph, styles). It counts in the room the glyph takes. A glyph of path data is one part, "glyph". A cursive glyph's first stroke runs from where it's entered to where it's left; dots and crossbars come after. | an object of strings, objects of part names to strings, arrays of either, or linked glyphs. A part can't be named from, move, turn, scale, skew or add. |
 | `character_padding` | 0 | Room between glyphs' outlines, in glyph scales. | a number of at least 0. |
 | `space_width` | 0.5 | A space's width, in glyph scales. | a positive number. |
 | `fallback` | none | The glyphset to look in for characters this one hasn't. | a glyphset's name. |
@@ -5246,6 +5788,20 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `sharp_lower` | Sharp small letters. |
 | `nivelia` | Traced from Nivelia's letter; it falls back on `loche_upper` for the capitals she never wrote. |
 | `lang` | Capitals, small letters and punctuation in a hand of its own. |
+| `blackletter` | Textura: broken minims with diamond feet, capitals, old-style figures and punctuation, for a broad flat nib (styles/blackletter); it falls back on `plain`. |
+| `rotunda` | Round gothic: textura's letters with their sides curved, and gothic capitals with a doubling hairline: display lines (styles/rotunda); it falls back on `plain`. |
+| `missal_hand` | A book hand: round letters on straight stems, an uncial d, capitals, figures and punctuation (styles/missal_hand); it falls back on `plain`. |
+| `missal_italic` | Its italic: narrower, leant, with single-storey a, a descending f and a looped k (styles/missal_italic); it falls back on `plain`. |
+| `jagged_caps` | Display capitals with spurred stems and uncial A, D, E and T, for a nib held flat (styles/jagged_caps); lower case is set in them. |
+| `lombardic` | Lombardic versals for initials: swelling crescents and waisted stems as filled parts with hairline serifs, A to Z (styles/lombardic); it falls back on `jagged_caps`. |
+| `ornaments` | Printer's ornament, each glyph a fill part (a woodcut's black ground, holes in it for its white, shapes in those black again) and lines, its outlines: rosette_tile and cross_tile, square woodcut tiles; scroll_band, a band's tile twice as long as it's broad, half rings at its ends that the next completes; scroll_corner, its corner; leaf_band, a band's vine; leaf_spray, a fleuron of five leaves; fleuron, a hedera leaf; rosette; bead; and corner_curl, a ruled corner. For art::frame and path.band; glyphset("ornaments").characters() names them. |
+| `music` | What music::staff engraves with, pen-drawn: treble and bass, sharp, flat, natural and double_sharp, rest_whole, rest_half, rest_quarter, rest_eighth and rest_sixteenth, head, head_open and head_whole, flag_up and flag_down, common and cut, fermata, coda, accent and the digits. Glyphs are in lines and fill parts, a staff space 0.2 glyph units, each glyph's origin where music::staff puts it (a clef's on its line, a head's at its pitch). Made by scripts/music_glyphs.py. |
+| `map_marks` | What lib/map draws a map's land with, engraved: mountain (four variants) and peak, their shaded sides a hatch part; hill; tree (three, crowns laid flat) and pine; town, city and castle; marsh and wave; compass, a rose; and pointer, a diamond pointing off the map. Mountains, hills and trees stand on their origin; each has a mask part, the outline it covers, which isn't drawn. Made by scripts/map_glyphs.py. |
+| `lang_liturgy` | The Book of Lang's liturgy: twelve broad, letter-like glyphs, under r, s, e, m, h, n, u, o, v, x, g and l, for a Fraktur nib in blue (styles/lang_liturgy); symbolsets/lang_liturgy names them. Made by scripts/book_scripts.py, as are the four below. |
+| `missal_runes` | Twenty-five runes under a to y, stems with forks, hooks and horns, for a Fraktur nib in red (styles/missal_runes); symbolsets/missal_runes names them. |
+| `missal_materials` | Thirteen marks of materials under a to m, written as with a brush, for a Fraktur nib held flat (styles/missal_materials); symbolsets/missal_materials names them. |
+| `eldritch_display` | Display glyphs under a to z, tall and angular, boxed, cupped and hooked, for a fine pen (styles/eldritch_display); it falls back on `plain`. |
+| `eldritch_cursive` | A cipher cursive under a to z, looped and joined up, each word written in one stroke (styles/eldritch_cursive); it falls back on `plain`. |
 | `eldritch` | Strange letters, one for each of a to z. |
 | `balanced_ternary` | A glyph for each three-trit balanced-ternary number, -13 to 13: glyph(balanced_ternary(n)) draws n. |
 | `symbols` | Marks named for what they are (basic_eye, archangel_0 to archangel_3, ploughdiem...): glyphset("symbols").characters() names them. |
@@ -5263,6 +5819,10 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `moons` | The moon in its phases, d / phases of the way through its month, dark side hatched. Options: phases (8), ink. |
 | `gazes` | Eyes (art::eye) each looking a way: 3 ways left, ahead and right; 5, ahead, up, right, down and left; 9, ahead then up and clockwise round the compass. Options: ways (9), ink, iris, seed. |
 | `small_marks` | A lozenge, a dot, a cross and a ring, to set between things. Option: ink. |
+| `veve_marks` | Eight marks from vévés (lib/veve): a cross with knobbed arms, a crow's foot, a fork, a fern, a ring hung with ticks, a dot, a cup hung with fringe and a ring of dots, standing up their glyphs, in heavy ink. Option: ink. |
+| `lang_liturgy` | The twelve liturgy glyphs of a book of rites (glyphset lang_liturgy), each named, Ra, Set, Ret, Mar, Het, Na, Sul, Oul, Vet, Hex, Sang and Vul, with what it stands for, in blue (styles/lang_liturgy). |
+| `missal_runes` | A missal's twenty-five runes (glyphset missal_runes), each named, Tree, Grain, Bow and so on to Death, under a to y in their order, so English written in them is a cipher, in red (styles/missal_runes). |
+| `missal_materials` | A missal's thirteen materials (glyphset missal_materials), each named, Ivory, Wood, Malachite, Gold, Silver, Lapis, Red Coral, Obsidian, Amber, Copper, Brass, Crystal and Fallen Iron (styles/missal_materials). |
 
 | brush | what it draws |
 |---|---|
@@ -5349,16 +5909,23 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 |---|---|
 | `locks/doublering`, `keyed_doublering`, `huffman`, `huffman_apply`, `huffman_encode`, `maze_lock`, `shift_cipher`, `shift_vigenere`, `star_chart`, `substitution_cipher`, `vigenere_cipher`, `rail_fence`, `columnar_transposition`, `book_cipher`, `circular_maze_lock`, `steiner_triples`, `steiner_cipher`, `star_alignment`, `knights_tour`, `turning_grille`, `scytale`, `morse_code`, `baconian`, `autokey`, `homophonic`, `straddling_checkerboard`, `trifid`, `chaocipher`, `affine_law`, `operation_table`, `seal_turnings`, `cycle_law`, `counting_out`, `change_ringing`, `sequence_key`, `two_classes`, `calendar_reckoning`, `index_table`, `residue_loom`, `magic_square`, `weavers_rule`, `vigil_candles`, `concordance` | Lock types (see Locks for each's options). |
 | `helpers/merge_alpha`, `split_symbols`, `string_to_symbols`, `symbols_to_string`, `symbols_to_digits` | Helper types, lock files that join, cut and convert values between locks. |
-| `illustrations/eye`, `graph_map`, `modular_maze`, `hidden_message`, `joined_symbol_ring`, `maze_glyphs`, `rearranged_symbol_ring`, `star_pages`, `styled_text`, `symbol_ring`, `trit_message`, `circular_maze`, `orrery`, `serpent`, `sigil`, `spider_web`, `star_sightings`, `steiner_wheels`, `symbol_rows`, `evidence_notes`, `symbol_legend`, `operation_table`, `seal_turnings`, `cycle_ring`, `counting_out`, `change_ringing`, `calendar_leaf`, `power_table`, `residue_loom`, `kamea_sigil`, `knot_rows`, `vigil_candles`, `concordance_clues` | Illustrations (see Value Kinds for what each draws). |
+| `illustrations/eye`, `graph_map`, `modular_maze`, `hidden_message`, `joined_symbol_ring`, `maze_glyphs`, `rearranged_symbol_ring`, `star_pages`, `styled_text`, `symbol_ring`, `trit_message`, `circular_maze`, `orrery`, `serpent`, `sigil`, `spider_web`, `star_sightings`, `steiner_wheels`, `symbol_rows`, `evidence_notes`, `symbol_legend`, `operation_table`, `seal_turnings`, `cycle_ring`, `counting_out`, `change_ringing`, `calendar_leaf`, `power_table`, `residue_loom`, `kamea_sigil`, `knot_rows`, `vigil_candles`, `concordance_clues`, `lineage_tree`, `timeline` | Illustrations (see Value Kinds for what each draws). |
 | `chains/moonlit_maze` | A chain: a secret locked under a key (vigenere_cipher), the cipher text hidden along a circular maze's one way (circular_maze_lock, drawn by circular_maze), and the key as the moons' phases, two a letter (symbols_to_digits, symbol_rows with the moons set). |
 | `chains/raven_sky` | A chain: a message locked with a text's Huffman code, and the code drawn as a sky of named stars cut into constellations, a page each: the pages are the key. |
 | `layouts/bordered_title` | A title page: the title, a flourish and the credits centred in a ruled frame, inside a border of ornamental bands. |
 | `layouts/captioned_figure` | A figure filling the page, with its caption centred beneath it. |
 | `layouts/two_column_article` | An article in two columns, opening with a heading, a drop cap and a captioned illustration, the body running on over as many pages as it takes. |
 | `layouts/hint_slips` | Graded hints as slips to cut out and hand over one at a time, the vaguest first: each slip ruled round, its number over a fold rule and its hint beneath, shrunk to fit; columns by rows of them a page, a heading over the first. Flows hint_1, hint_2, ... (up to 24) and title; roles title, number, hint, cut and fold; options width (1400), height (1080), columns (2), rows (3), gap (36) and word (Hint). A solution's hints, numbered, are its flows. |
+| `layouts/ritual_spread` | A rite over two facing pages: its name beside a bar of art; components and notes down the left column, a roundel at its foot that they wrap round; the rite down the right, beside a column of liturgy glyphs; and facing them the rite's diagram, framed, its name at the foot. A rite too long goes on after the diagram in the same two columns. Flows title, components, notes, rite, liturgy and diagram_title; roles for each, heading and folio; art bar, diagram, roundel, frame and filler; options width and height (1200), margin (80), gap (44), headings, liturgy_width (170), roundel (300) and folios (true). |
+| `layouts/missal_chapter` | A missal's chapter on landscape pages: its title in display capitals over a wavy rule and a subtitle, then two columns, a drop cap with pen-work opening the first, a woodcut under an arch and its caption the second, the body's notes at each column's foot, a column the text leaves short ending in its filler; later pages two columns. Flows title, subtitle, body and caption; roles for each, notes, initial, rule and folio; art woodcut, arch and filler; options width (1400), height (1100), margin (70), gap (54), initial (120), filigree (true), woodcut (0.46), notes (90), filler_tiles (3) and folios (true). |
+| `layouts/glyph_wall` | A wall of glyph text filling the page round a hole in its middle, the shape of the hole's art (four dots at a diamond's corners make a diamond), beside a sidebar of art. Flow wall; art hole and sidebar; options width (1100), height (1420), margin (70), hole (440), sidebar (left or right) and sidebar_width (110). |
+| `layouts/seal_page` | A seal over the upper page, a line of glyphs under it, the text in a block below and a row of art at the foot; text too long goes on over pages of the block alone. Flows text and caption; art seal and foot; options width (1100), height (1420), margin (90), seal (0.48, its share of the height) and foot (90). |
+| `layouts/missal_title` | A missal's front matter in a frame of bands: a title page (title, an ornament, subtitle and imprint), then a dedication, then the contents under a heading, each page made while its flows are left. Flows title, subtitle, imprint, dedication and contents; art strip (the bands above and below), side and ornament; options width (1400), height (1100), margin (60), strip (64), side (44) and contents_heading (Contents). |
 | `styles/plain_hand` | Easy-reading text in plain, written with an ink pen by a hand a little unsteady. |
 | `styles/heavy_glyphs`, `fine_glyphs`, `old_hand` | The pens the symbol sets' glyphs are drawn in: heavy rough ink in loche capitals; a fine ink pen in them, for small marks; a watcher's old drying hand in the eldritch glyphs. |
 | `styles/copper_heading` | Headings in copper, centred, with a broad calligraphy nib at a constant pressure; strong text gone over twice. |
+| `styles/blackletter`, `rotunda`, `missal_hand`, `missal_italic`, `jagged_caps`, `lombardic` | The pen-drawn book faces, each in its glyphset: a Fraktur nib at the angle each was drawn for (nib.rotation), at a constant pressure, in near-black, or red for jagged_caps and lombardic (lombardic's fills and an ink pen's hairlines). |
+| `styles/lang_liturgy`, `missal_runes`, `missal_materials`, `eldritch_display`, `eldritch_cursive` | The script glyphsets' pens, each in its glyphset: a Fraktur nib in blue for the liturgy, in red for the runes and near-black, held flat, for the materials; a fine ink pen for the eldritch display glyphs and the cursive. |
 | `content/lorem` | Lorem ipsum, a paragraph of it. |
 | `content/voice_scholar` | A scholar's voice for clues (lib/clues): lines of `kind: template`, three or four phrasings of each kind of fact and of a concordance's clues. |
 | `lib/clues` | Clue text: voice(text) reads a voice's lines into a map of each kind of fact's templates (maps, stays, swaps, returns, product, identity, undoes, order, cycle and class; and a concordance's clues, same, at, differ, not_at, before, next_to, right_after, either and either_at; {x}, {y}, {z}, {times} and {class} in them), and phrase(fact, set, o) says an Evidence fact in it, naming the symbols by their names or (refer: "association") what they stand for; o: voice (voice_scholar's), refer ("name"), seed (0), classes (the words for class 0 and 1, ["cursed", "blessed"]). The phrasing is picked by sum, not a random stream, so it moves no ink. |
@@ -5375,6 +5942,11 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `lib/leaves` | A journal's aged leaves: leaf(name, seed, o) gives a leaf stained, foxed, folded, tide-marked and burnt or rotted at its edges (o: size; ink, black; stains, 3, in tea, [96, 58, 20], stain_size [110, 90] and stain_strength [0.1, 0.08]; foxing, 140, in fox, [110, 66, 26], foxing_margin 30 in; fold, "none", "down" or "across"; tide, 0, in tide_ink; burn, 1, with char, brown, brown_width and rim); place, place_open, clear and jot put figures and notes on it with the account kept off them; bind(leaf, account, o) walls the account round them and gives the page (o: size, hand, area, density). Writing: note (a cursive note turned a little, o.hand for another hand), centred, wall (o.density, 0.5, how much text it's given), ribbon(points, width, text, hand, ink) (a band of writing along a curve, #{ canvas, hole }), old_text, repeated; the hands: wall_hand, note_hand, figures_hand, title_hand, carved_hand; the ageing on its own: stains, foxing, crease, tidemarks, scorch (stains, foxing and crease give a canvas to add). |
 | `lib/circular_maze`, `lib/steiner`, `lib/crt` | A circular maze's rings and its way through; the Steiner triple system S(2, 3, 13) (its 26 triples, and the pairs and third points they make); remainders, gcd, lcm and the Chinese remainder theorem. |
 | `lib/symbol_rings` | Rings of a base's symbols and the walks round them, for the symbol ring illustrations; arrowhead(tip, direction, size) draws an arrowhead; draw_walk, draw_symbols and draw_middle give a canvas of what they draw. |
+| `lib/marks` | Marks set round shapes: corners(path), each corner of each subpath as #{ at, out, angle } (out the unit vec away from the shape, halfway between its two edges and turned away from the subpath's middle; an open subpath's ends too, out along it); on_edges(path, count), count places evenly along each edge between corners, out the edge's side away from the middle; and staff(from, to, glyphs, style, o), a canvas: glyphs strung evenly on a stem from `from` to `to`, turned to run along it, each centred on its place, the stem broken round each (o: size, the glyphs' scale, 0 to fit the one reaching furthest along the stem to nine tenths of the room each has; gap 2; ends "none", "ring", "bar" or "dot"; end_size, a third of the longest glyph's reach; glyph_style, style). |
+| `lib/veve` | Vévés, drawn in one heavy ink, each stroke a path: fringe(path, o), ticks along one side (o: gap 8, length 10, side 1, to the left of the way it runs, outward round an arc drawn clockwise; -1 the right; 0 across); dots(path, o), small circles along it to fill (gap 10, size 2.5, a dot's radius); what lines end in, at a point, size long, pointing an angle: cross(at, size, angle) (centred, its arms knobbed), trefoil, fork, ring, fern(from, to, o) (a stem with barbs in pairs leaning toward `to`: count 8, length a quarter of the stem, spread 0.6, taper 0.4, bare 0.15), and any by name with terminal(kind, at, size, angle); ray(from, to, kind, size), a line ending in one; mirror(path, axis), a half and its mirror image across x = axis; and sigil(center, size, o), a whole vévé picked by o.seed (0), as #{ lines, fill }, the lines to draw in a heavy pen and the dots to lay flat. |
+| `lib/spirals` | Spirals, and circles packed to hold them: spiral(center, radius, o), wound from o.inner (0) out (o: turns 4; angle 0, where it ends; clockwise true); pack(region, o), circles filling a closed shape, the biggest room first, as #{ center, radius } (o: sizes [12, 90], each circle's cap picked between them; gap 4; seed 0; count 300, at most); panel(region, o), a path: a spiral in each circle pack finds, wound either way, its turns o.spacing (6) apart, and a ring round each where o.rings (true). |
+| `lib/map` | Maps drawn as old engraved maps are, each part a path or a canvas, in o's pen (near-black; fine for shading and a coast's second line) and text (plain, near-black): coast(points, o), a coastline roughened from a few points (o: closed true; detail 5, how often each span is split; rough 0.3, how far its middle moves; seed 0) and shore(coast, d), its second line d outside it; river(points, o), a river winding through points (o: step 11, the swings' spacing; wind 1.2, how far a swing goes, in steps; seed 0); border(points, o), dashed (o: dash 7, gap 5, curved false); mountains(points, o), a range along a ridge (o: size [34, 56], their heights; spacing 0.7; band 24, how far either side of the ridge; names, the glyphs to pick among; seed 0); forest(region, o), trees filling a closed shape (o: size 13, spacing 0.75, names ["tree"], seed 0); town(at, name, o), a mark and its name (o: kind town, city or castle; size 18 across, a castle 32; side right, left, above or below); pointer(at, name, angle, o), a diamond off the map's edge, its name beyond its tail (o: size 60); compass(at, o), a compass rose (o: size 80, north "N"); lettering(text, at, o), a name centred, or set along o.along; strew(region, name, o), waves or marsh tufts scattered (o: size 16, count 12, avoid a closed shape, seed 0); and marks(placed, o), map_marks glyphs drawn in order, each covering, with o.halo (a fifth of its size) round it, the lines of those before it, as the rest draw theirs. |
+| `lib/callouts` | Labels for a figure, in o's pen (near-black) and text (plain, near-black): aligned(points, labels, x, o), labels in a column at x, each as high as its point as the others let it be (o: gap 6, align right or left, leaders false, a line to each point stopping clear 4 short); around(points, labels, tree, o), each label at the first of eight places round its point, distance (26) off or twice that, clear of the avoidance tree and the labels set before it, which join the tree (o: leaders true, clear 3, margin 4); across(y, x0, x1, o), a rule broken round o.avoid (a closed shape, clear 8), labelled left and right under its ends and over on it at its start (in o.small, plain at 11); swatches(colors, at, o), a row of colour squares laid flat and outlined, names under them (o: size 24, gap 6, names, across true; false runs down, the names beside them). |
 | `lib/graph_maps` | A Graph drawn as a map, what graph_map and modular_maze draw with: draw(graph, options, styles, who) lays it out and draws it as graph_map does, with a style for each way (edge_styles and line_styles, by index) and the places listed in twice boxed twice; check(options, who) checks label_place. |
 
 ## Building
@@ -5393,10 +5965,10 @@ Runs a journal's entries, each on its own, with the visual editor's edits (edits
 | `--page P,...` | every page | Renders only these pages of each entry built; other pages' existing output is kept. | page indices (from 0) or names, separated by commas, as --page 0,maze. |
 | `--scale S` | 1 | Scales output images, brushes included; Darkly work scales with output size, so 0.25 renders much faster. | a positive number. |
 | `--supersample K` | 3 | Renders Darkly output K times larger and filters it back down, smoothing thin, aliased strokes; memory grows with K squared. Stops short of K where a render would pass 8192 pixels across or down. | a number of at least 1; 1 turns it off. |
-| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. What's happened to a page (page.add(effect): water, fire, folds, tears, the sun) isn't drawn in it. | a flag. |
+| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. What's happened to a page (page.add(effect): water, fire, folds, tears, the sun, stains, wear, a gutter, a deckle) isn't drawn in it, nor floods' grain and textures. | a flag. |
 | `--answers` | off | Also writes each entry's answer key, answers.md, beside its renders: every chain it ran (lock.run), what each was given and shows, and each deduction lock's solution: its steps, its hints from the vaguest, and its effort. | a flag. |
 | `--strict-glyphs` | off | Fails an entry before rendering it if any of its characters had no glyph, rather than drawing it as X and warning. | a flag. |
-| `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on procedural parchment; light inks are drawn dark, and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |
+| `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on its paper (page.paper, or the journal's: procedural parchment unless they say); light inks are drawn dark (but floods), and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |
 | `--pdf` | off | Puts each entry's pages in one PDF, ENTRY.pdf, a page each at 150 canvas units to the inch, rather than writing images; on parchment with --parchment; with --stitch N, N pages side by side to a PDF page. | a flag. |
 | `--stitch N` | off | Also lays every N pages side by side, in order, tops level, named for the pages they hold: page_0 to page_5 as darkly_page_0-5.png (the last may have fewer; a page left alone is not stitched). Pages are rendered one image each, as with --parchment, on parchment with it. With --pdf, the PDF's pages are the stitches instead, a page left alone at the end a page of its own. | a whole number of at least 1. |
 | `--crop X,Y,W,H` | the whole page | Renders only that region of each page, in canvas units, X and Y its top-left corner: to look closely at part of a page, quickly. | four numbers, separated by commas, the width and height above 0. |

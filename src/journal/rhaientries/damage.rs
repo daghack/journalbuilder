@@ -1,12 +1,13 @@
 //! What can have happened to a page (`page.add(effect)`): water, fire,
-//! folds, crumpling, tears and the sun (see `journal::damage`).
+//! folds, crumpling, tears, the sun and stains, and how it was printed and
+//! bound: worn print, a gutter and deckled edges (see `journal::damage`).
 
 use rhai::{Engine, EvalAltResult, Map};
 use parry2d::math::Vec2 as PVec;
 use super::options::{check_keys, number};
 use super::{Path, RhaiResult};
 use crate::journal::canvas::parse_color;
-use crate::journal::damage::{Crumple, Effect, Fire, Fold, Sun, Tear};
+use crate::journal::damage::{Crumple, Deckle, Effect, Fire, Fold, Gutter, Side, Stains, Sun, Tear, Wear};
 use crate::journal::water::Water;
 
 /// Each of `fields` set from the option of its name, if it's given: a
@@ -155,6 +156,78 @@ fn sun(options: Map) -> RhaiResult<Effect> {
     Ok(Effect::Sun(s))
 }
 
+/// `new_print_wear([options])`: the whole page's ink.
+fn print_wear(options: Map) -> RhaiResult<Effect> {
+    const CALLER: &str = "new_print_wear";
+    check_keys(CALLER, &options, &["seed", "wear", "contrast", "scatter"])?;
+    let mut w = Wear { seed: seed(CALLER, &options)?, ..Wear::default() };
+    amounts(CALLER, &options, &mut [("wear", &mut w.wear), ("contrast", &mut w.contrast), ("scatter", &mut w.scatter)])?;
+    for (key, v) in [("wear", w.wear), ("contrast", w.contrast)] {
+        if v > 1.0 {
+            return Err(format!("{}: '{}' must be from 0 to 1, got {}", CALLER, key, v).into());
+        }
+    }
+    Ok(Effect::Wear(w))
+}
+
+/// `new_stains([options])`: stains about the page, or a region of it.
+fn stains(options: Map) -> RhaiResult<Effect> {
+    const CALLER: &str = "new_stains";
+    check_keys(CALLER, &options, &["seed", "count", "size", "color", "strength", "rim", "soft", "region", "tolerance"])?;
+    let mut s = Stains { seed: seed(CALLER, &options)?, ..Stains::default() };
+    if let Some(v) = whole(CALLER, &options, "count")? { s.count = v; }
+    amounts(CALLER, &options, &mut [("strength", &mut s.strength), ("rim", &mut s.rim), ("soft", &mut s.soft)])?;
+    sizes(CALLER, &options, &mut [("size", &mut s.size)])?;
+    if let Some(c) = options.get("color") {
+        let c = c.clone().into_string().map_err(|t| -> Box<EvalAltResult> { format!("{}: 'color' should be a colour, got {}", CALLER, t).into() })?;
+        let rgba = parse_color(&c).map_err(|e| -> Box<EvalAltResult> { format!("{}: {}", CALLER, e).into() })?;
+        s.color = [rgba[0], rgba[1], rgba[2]];
+    }
+    if let Some(region_path) = options.get("region").filter(|v| !v.is_unit()) {
+        let path = region_path.clone().try_cast::<Path>()
+            .ok_or_else(|| -> Box<EvalAltResult> { format!("{}: 'region' should be a path, got {}", CALLER, region_path.type_name()).into() })?;
+        s.region = region(CALLER, &options, "'region'", &path)?;
+    }
+    Ok(Effect::Stains(s))
+}
+
+/// A side of the page, by name.
+fn side(caller: &str, key: &str, v: &rhai::Dynamic) -> RhaiResult<Side> {
+    let name = v.clone().into_string().map_err(|t| -> Box<EvalAltResult> { format!("{}: '{}' should be one of {}, got {}", caller, key, Side::NAMES.join(", "), t).into() })?;
+    Side::parse(&name).ok_or_else(|| format!("{}: '{}' should be one of {}, got '{}'", caller, key, Side::NAMES.join(", "), name).into())
+}
+
+/// `new_gutter([options])`: the binding's shadow along one side.
+fn gutter(options: Map) -> RhaiResult<Effect> {
+    const CALLER: &str = "new_gutter";
+    check_keys(CALLER, &options, &["side", "width", "depth"])?;
+    let mut g = Gutter::default();
+    if let Some(v) = options.get("side") { g.side = side(CALLER, "side", v)?; }
+    amounts(CALLER, &options, &mut [("depth", &mut g.depth)])?;
+    sizes(CALLER, &options, &mut [("width", &mut g.width)])?;
+    if g.depth > 1.0 {
+        return Err(format!("{}: 'depth' must be from 0 to 1, got {}", CALLER, g.depth).into());
+    }
+    Ok(Effect::Gutter(g))
+}
+
+/// `new_deckle([options])`: the page's edges, those `sides` names.
+fn deckle(options: Map) -> RhaiResult<Effect> {
+    const CALLER: &str = "new_deckle";
+    check_keys(CALLER, &options, &["seed", "sides", "width", "feather"])?;
+    let mut d = Deckle { seed: seed(CALLER, &options)?, ..Deckle::default() };
+    amounts(CALLER, &options, &mut [("width", &mut d.width), ("feather", &mut d.feather)])?;
+    if let Some(v) = options.get("sides") {
+        let sides = v.clone().try_cast::<rhai::Array>()
+            .ok_or_else(|| -> Box<EvalAltResult> { format!("{}: 'sides' should be an array of {}, got {}", CALLER, Side::NAMES.join(", "), v.type_name()).into() })?;
+        d.sides = sides.iter().map(|s| side(CALLER, "sides", s)).collect::<RhaiResult<_>>()?;
+        if d.sides.is_empty() {
+            return Err(format!("{}: 'sides' names no side", CALLER).into());
+        }
+    }
+    Ok(Effect::Deckle(d))
+}
+
 pub(super) fn register(engine: &mut Engine) {
     engine
         .register_type_with_name::<Effect>("PageEffect")
@@ -169,5 +242,13 @@ pub(super) fn register(engine: &mut Engine) {
         .register_fn("new_tear", |path: Path| tear(path, Map::new()))
         .register_fn("new_tear", tear)
         .register_fn("new_sun_fading", || sun(Map::new()))
-        .register_fn("new_sun_fading", sun);
+        .register_fn("new_sun_fading", sun)
+        .register_fn("new_print_wear", || print_wear(Map::new()))
+        .register_fn("new_print_wear", print_wear)
+        .register_fn("new_stains", || stains(Map::new()))
+        .register_fn("new_stains", stains)
+        .register_fn("new_gutter", || gutter(Map::new()))
+        .register_fn("new_gutter", gutter)
+        .register_fn("new_deckle", || deckle(Map::new()))
+        .register_fn("new_deckle", deckle);
 }

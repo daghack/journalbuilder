@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "description": "the eldritch display hand: a fine round pen, for columns and rows of tall glyphs under figures.",
+  "color": "#1c1714",
+  "brush": "Ink Pen",
+  "brush_size": 0.014,
+  "min_pressure": 0.9,
+  "max_pressure": 0.9,
+  "pressure_profile": "constant",
+  "glyphset": "eldritch_display",
+  "size": 40,
+  "line_height": 1.2,
+  "example": "eldritch"
+}

@@ -8,8 +8,11 @@ mod content;
 mod damage;
 mod edits;
 mod entry;
+mod flood;
 mod functional;
 mod generate;
+mod geo;
+mod music;
 mod glyphs;
 mod gradient;
 mod images;
@@ -260,6 +263,7 @@ impl JournalEngine {
         brushes::register(&mut engine, brushes.clone());
         canvas::register(&mut engine, rng.clone());
         tone::register(&mut engine, rng.clone());
+        flood::register(&mut engine, rng.clone());
         // iso::view, iso::block, new_iso_world and the rest.
         iso::register(&mut engine, rng.clone());
         cellmaze::register(&mut engine);
@@ -269,6 +273,7 @@ impl JournalEngine {
         functional::register(&mut engine);
         // modular::inverse(a, n) and the rest, as lock files have them.
         modular::register(&mut engine);
+        geo::register(&mut engine);
         permutation::register(&mut engine);
         style::register(&mut engine);
         vec::register(&mut engine);
@@ -336,6 +341,8 @@ impl JournalEngine {
         text_settings::register(&mut engine);
         blend::register(&mut engine);
         glyphs::register(&mut engine, symdict.clone(), rng.clone());
+        // music::staff, engraving with the music glyphset.
+        music::register(&mut engine, symdict.clone());
         gradient::register(&mut engine);
         generate::register(&mut engine, rng.clone());
         text::register(&mut engine, symdict.clone(), rng.clone());
@@ -435,8 +442,9 @@ impl JournalEngine {
         scope.push("journal_entry", Entry::default());
         let ast = prep::compile(&self.engine, script_str).map_err(|err| ScriptError::new(&err))?;
         self.engine.run_ast_with_scope(&mut scope, &ast).map_err(|err| ScriptError::new(&err))?;
-        scope.remove("journal_entry")
-            .ok_or_else(|| ScriptError { message: "the script replaced journal_entry with something that isn't an entry".to_string(), line: None, column: None })
+        let entry: Entry = scope.remove("journal_entry")
+            .ok_or_else(|| ScriptError { message: "the script replaced journal_entry with something that isn't an entry".to_string(), line: None, column: None })?;
+        Ok(entry.on_paper(self.resources.paper))
     }
     /// The illustration types' names.
     pub fn illustration_names(&self) -> Vec<String> {

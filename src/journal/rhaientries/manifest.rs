@@ -20,7 +20,8 @@
 //! files, or content files, each a path from the journal's directory or an
 //! absolute one (`~/` for the home directory). `palette` names the
 //! journal's colours, `"palette": { "teal": "#2f6f6a" }`, which scripts
-//! read with `palette("teal")`.
+//! read with `palette("teal")`. `paper` is what its pages are drawn on when
+//! they're rendered on paper, those that don't say (`page.paper`).
 
 use super::resources::Resources;
 use super::sources::Sources;
@@ -53,6 +54,9 @@ pub struct Manifest {
     /// The journal's colours by name, for `palette(name)`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub palette: std::collections::BTreeMap<String, String>,
+    /// What its pages are drawn on, those that don't say: a paper's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<String>,
 }
 
 impl Manifest {
@@ -89,7 +93,16 @@ impl Manifest {
                 return Err(format!("palette colour '{}' is empty", name));
             }
         }
+        if let Some(paper) = &manifest.paper
+            && crate::journal::parchment::Paper::parse(paper).is_none() {
+            return Err(format!("paper '{}' isn't a paper: one of {}", paper, crate::journal::parchment::Paper::NAMES.join(", ")));
+        }
         Ok(manifest)
+    }
+
+    /// What its pages are drawn on, those that don't say.
+    pub fn paper(&self) -> Option<crate::journal::parchment::Paper> {
+        self.paper.as_deref().and_then(crate::journal::parchment::Paper::parse)
     }
 
     /// The manifest as its file holds it.
@@ -177,7 +190,7 @@ impl Journal {
 
     /// Its own resources, in front of `library`'s, without its links.
     pub fn own_resources(&self, library: Resources) -> Resources {
-        Resources::dir(&self.dir).with_palette(&self.manifest.palette).over(library)
+        Resources::dir(&self.dir).with_palette(&self.manifest.palette).with_paper(self.manifest.paper()).over(library)
     }
 
     /// Where its linked content is: each path from its directory, or

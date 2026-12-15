@@ -12,6 +12,7 @@ use i_overlay::core::fill_rule::FillRule as Fill;
 use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::float::overlay::{FloatOverlay, OverlayOptions};
 use i_overlay::float::simplify::SimplifyShape;
+use i_overlay::float::slice::FloatSlice;
 use i_overlay::mesh::float::outline::offset::OutlineOffset;
 use i_overlay::mesh::float::stroke::offset::StrokeOffset;
 use i_overlay::mesh::float::style::{LineCap, LineJoin, OutlineStyle, StrokeStyle};
@@ -127,6 +128,166 @@ fn shapes(path: &StrokePath, rule: FillRule) -> Shapes {
             simplify(&filled, Fill::EvenOdd)
         }
     }
+}
+
+/// `path`'s inside under `rule` as closed rings, inside by the nonzero
+/// rule (outlines one way round, holes the other): every subpath closed,
+/// none crossing another.
+pub fn region(path: &StrokePath, rule: FillRule) -> StrokePath {
+    to_path(shapes(path, rule))
+}
+
+/// The shapes rings cover together, each ring filled all over whichever
+/// way round it runs, as closed lines (as `region` gives them).
+pub fn union_of(rings: &[Vec<Vec2>]) -> StrokePath {
+    let contours: Vec<Vec<Point>> = rings.iter().filter(|r| r.len() >= 3).map(|r| {
+        let mut ring: Vec<Point> = r.iter().map(|&p| point(p)).collect();
+        // All wound one way, so the nonzero rule fills each.
+        let area: f64 = (0..ring.len()).map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            a[0] * b[1] - b[0] * a[1]
+        }).sum();
+        if area < 0.0 {
+            ring.reverse();
+        }
+        ring
+    }).collect();
+    to_path(simplify(&contours, Fill::NonZero))
+}
+
+/// The path in dashes, `dash` long and `gap` apart, along each subpath
+/// from its start (a closed one round to its start again); with `fit`,
+/// each subpath's dashes and gaps are stretched alike so it starts and
+/// ends on a whole dash. Curves are followed to within TOLERANCE.
+pub fn dashed(path: &StrokePath, dash: f32, gap: f32, fit: bool) -> StrokePath {
+    let mut commands = Vec::new();
+    for (mut points, closed) in path.flattened(TOLERANCE) {
+        if closed && let Some(&first) = points.first() {
+            points.push(first);
+        }
+        if points.len() < 2 {
+            continue;
+        }
+        let mut along = vec![0.0f32];
+        for w in points.windows(2) {
+            along.push(along[along.len() - 1] + (w[1] - w[0]).length());
+        }
+        let total = along[along.len() - 1];
+        if total <= 0.0 {
+            continue;
+        }
+        let (dash, gap) = if fit && total > dash {
+            let n = ((total + gap) / (dash + gap)).round().max(1.0);
+            let stretch = total / (n * dash + (n - 1.0) * gap);
+            (dash * stretch, gap * stretch)
+        } else {
+            (dash, gap)
+        };
+        let at = |d: f32| -> (usize, Vec2) {
+            let k = along.partition_point(|&a| a <= d).clamp(1, points.len() - 1);
+            let (a, b) = (along[k - 1], along[k]);
+            let t = if b > a { (d - a) / (b - a) } else { 0.0 };
+            (k, points[k - 1] + (points[k] - points[k - 1]) * t.clamp(0.0, 1.0))
+        };
+        let mut start = 0.0f32;
+        while start < total - 1e-4 {
+            let end = (start + dash).min(total);
+            let (k0, p0) = at(start);
+            let (k1, p1) = at(end);
+            commands.push(PathCmd::MoveTo(p0.x, p0.y));
+            for p in &points[k0..k1] {
+                commands.push(PathCmd::LineTo(p.x, p.y));
+            }
+            commands.push(PathCmd::LineTo(p1.x, p1.y));
+            start += dash + gap.max(1e-4);
+        }
+    }
+    StrokePath::from_commands(commands)
+}
+
+/// The faces a path's lines part the page into: every region its lines
+/// close all round (lines that end inside one don't part it), each as a
+/// path of closed lines (its outline, and its holes), none smaller than
+/// `min_area`. They come outward from the middle of the drawing, those
+/// about as far out clockwise from the top: every other petal of a rose
+/// is every other face of its ring.
+pub fn faces(path: &StrokePath, min_area: f32) -> Vec<StrokePath> {
+    let lines: Vec<Vec<Point>> = path.flattened(TOLERANCE).into_iter()
+        .filter(|(points, _)| points.len() >= 2)
+        .map(|(mut points, mut closed)| {
+            // A circle goes round twice, the second time as a polygon, to
+            // close cleanly under a brush: once round is enough here.
+            if let Some(back) = (2..points.len()).find(|&k| (points[k] - points[0]).length() < 1e-3) {
+                points.truncate(back);
+                closed = true;
+            }
+            let mut line: Vec<Point> = points.into_iter().map(point).collect();
+            if closed {
+                line.push(line[0]);
+            }
+            line
+        })
+        .collect();
+    let all = || lines.iter().flatten();
+    let (Some(x0), Some(x1)) = (all().map(|p| p[0]).reduce(f64::min), all().map(|p| p[0]).reduce(f64::max)) else { return Vec::new() };
+    let (y0, y1) = (all().map(|p| p[1]).fold(f64::MAX, f64::min), all().map(|p| p[1]).fold(f64::MIN, f64::max));
+    // A frame round it all, cut up by the lines: the faces are the pieces
+    // that don't reach the frame.
+    let margin = (x1 - x0 + y1 - y0) * 0.05 + 1.0;
+    let frame = vec![[x0 - margin, y0 - margin], [x0 - margin, y1 + margin], [x1 + margin, y1 + margin], [x1 + margin, y0 - margin]];
+    let pieces = frame.slice_custom_by(&lines, Fill::NonZero, ogc(), Default::default());
+    let inside = |shape: &Vec<Vec<Point>>| shape.first().is_some_and(|outline| outline.iter().all(|p| {
+        p[0] > x0 - margin * 0.5 && p[0] < x1 + margin * 0.5 && p[1] > y0 - margin * 0.5 && p[1] < y1 + margin * 0.5
+    }));
+    let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+    let mut faces: Vec<(f64, f64, Vec<Vec<Point>>)> = pieces.into_iter()
+        .filter(inside)
+        .filter(|shape| shape.iter().map(|ring| signed_area(ring)).sum::<f64>().abs() >= min_area as f64)
+        .map(|shape| {
+            let c = centroid(&shape[0]);
+            let (dx, dy) = (c[0] - middle[0], c[1] - middle[1]);
+            // How far out: its middle's distance and its reach, so a ring
+            // round a disc, centred alike, comes after it.
+            let reach = shape[0].iter().map(|p| (p[0] - middle[0]).hypot(p[1] - middle[1])).fold(0.0, f64::max);
+            // Clockwise from the top, y down.
+            (dx.hypot(dy) + reach, dx.atan2(-dy).rem_euclid(std::f64::consts::TAU), shape)
+        })
+        .collect();
+    faces.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Those about as far out, a ring, clockwise from the top.
+    let near = (x1 - x0 + y1 - y0) * 1e-3;
+    let mut start = 0;
+    while start < faces.len() {
+        let end = (start..faces.len()).find(|&k| faces[k].0 - faces[start].0 > near).unwrap_or(faces.len());
+        faces[start..end].sort_by(|a, b| a.1.total_cmp(&b.1));
+        start = end;
+    }
+    faces.into_iter().map(|(_, _, shape)| to_path(vec![shape])).collect()
+}
+
+/// A ring's area, positive one way round and negative the other.
+fn signed_area(ring: &[Point]) -> f64 {
+    (0..ring.len()).map(|i| {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum::<f64>() / 2.0
+}
+
+/// The middle of the area a ring encloses.
+fn centroid(ring: &[Point]) -> Point {
+    let area = signed_area(ring);
+    if area.abs() < 1e-12 {
+        let n = ring.len().max(1) as f64;
+        return [ring.iter().map(|p| p[0]).sum::<f64>() / n, ring.iter().map(|p| p[1]).sum::<f64>() / n];
+    }
+    let (mut x, mut y) = (0.0, 0.0);
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let cross = a[0] * b[1] - b[0] * a[1];
+        x += (a[0] + b[0]) * cross;
+        y += (a[1] + b[1]) * cross;
+    }
+    [x / (6.0 * area), y / (6.0 * area)]
 }
 
 /// Shapes as a path of closed lines.
@@ -339,6 +500,41 @@ mod tests {
             let n = p.len();
             (0..n).map(|i| p[i].x * p[(i + 1) % n].y - p[(i + 1) % n].x * p[i].y).sum::<f32>() / 2.0
         }).sum::<f32>().abs()
+    }
+
+    #[test]
+    fn dashes_go_along_and_fit_whole() {
+        let line = StrokePath::line(Vec2::new(0.0, 0.0), Vec2::new(100.0, 0.0));
+        let plain = dashed(&line, 10.0, 5.0, false);
+        assert_eq!(plain.subpaths().len(), 7, "0-10, 15-25, ... 90-100");
+        let fitted = dashed(&StrokePath::line(Vec2::new(0.0, 0.0), Vec2::new(103.0, 0.0)), 10.0, 5.0, true);
+        let mut last = 0.0f32;
+        fitted.for_each_point(|p| last = last.max(p.x));
+        assert!((last - 103.0).abs() < 1e-3, "fitted dashes end on the end");
+    }
+
+    #[test]
+    fn lines_part_the_page_into_faces() {
+        // A square with a cross through it: four faces, the cross's ends
+        // past the square parting nothing more.
+        let mut drawing = square(0.0, 0.0, 10.0);
+        drawing.append(StrokePath::line(Vec2::new(-8.0, 0.0), Vec2::new(8.0, 0.0)));
+        drawing.append(StrokePath::line(Vec2::new(0.0, -8.0), Vec2::new(0.0, 8.0)));
+        let cells = faces(&drawing, 0.01);
+        assert_eq!(cells.len(), 4);
+        for cell in &cells {
+            assert!((area(cell) - 25.0).abs() < 0.01);
+        }
+        // A circle is one face, however it goes round; a ring in it two.
+        let mut target = StrokePath::circle(Vec2::ZERO, 20.0);
+        assert_eq!(faces(&target, 1.0).len(), 1);
+        target.append(StrokePath::circle(Vec2::ZERO, 10.0));
+        let rings = faces(&target, 1.0);
+        assert_eq!(rings.len(), 2);
+        // Outward from the middle: the disc, then the ring round it, with
+        // the disc as its hole.
+        assert_eq!(rings[1].subpaths().len(), 2);
+        assert!(area(&rings[0]) < area(&rings[1]));
     }
 
     #[test]

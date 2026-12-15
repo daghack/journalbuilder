@@ -227,10 +227,14 @@ impl AvoidanceTree {
     }
 
     /// Keep `clearance` away from every stroke on a canvas, measured from
-    /// the edges of its marks rather than the line down their middle.
+    /// the edges of its marks rather than the line down their middle, and
+    /// out of what's flooded (as far as its edge reaches).
     pub fn add_canvas(&mut self, canvas: &Canvas, clearance: f32) {
         for stroke in canvas.strokes() {
-            self.add_path(&stroke.path, clearance + stroke.style.reach());
+            match stroke.fill {
+                Some(fill) => self.add_region(&stroke.path.clone().translated_by(fill.offset), clearance + fill.soft / 2.0 + fill.ragged),
+                None => self.add_path(&stroke.path, clearance + stroke.style.reach()),
+            }
         }
     }
 

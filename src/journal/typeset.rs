@@ -59,6 +59,9 @@ pub struct TextStyle {
     pub align: Align,
     /// How far a paragraph's first line is indented.
     pub indent: f32,
+    /// How far a line that goes on from the last (wrapped, not after a
+    /// break) is indented, as verse's run-over lines are.
+    pub hang: f32,
     /// Extra space between paragraphs, in lines.
     pub paragraph_gap: f32,
     /// Extra space between glyphs.
@@ -87,6 +90,7 @@ impl TextStyle {
             line_height: 1.25,
             align: Align::Left,
             indent: 0.0,
+            hang: 0.0,
             paragraph_gap: 0.5,
             spacing: 0.0,
             clearance: size / 4.0,
@@ -224,8 +228,9 @@ pub fn set_text(rect: Aabb, style: &TextStyle, glyphs: &[Symbol], chars: &[char]
     // Glyphs smaller than the largest on their line sit on its baseline:
     // how far below the line's middle glyph k sits, on a line of glyphs up
     // to `scale`.
+    // A raised glyph (a note's marker) sits that far above it.
     let base = if glyphs[..n].iter().any(|g| g.scale() != glyphs[0].scale()) { baseline(&glyphs[..n]) } else { 0.0 };
-    let sink = |k: usize, scale: f32| base * (scale - glyphs[k].scale()) * size / 2.0;
+    let sink = |k: usize, scale: f32| base * (scale - glyphs[k].scale()) * size / 2.0 - glyphs[k].raise() * size;
     // Glyph k set beside the glyphs in `spacing`, `x` being where it would
     // start set at their widths, on a line of glyphs up to `scale`.
     let place = |spacing: &mut Spacing, k: usize, x: f32, scale: f32| {
@@ -387,6 +392,8 @@ pub fn set_text(rect: Aabb, style: &TextStyle, glyphs: &[Symbol], chars: &[char]
                 let mut shift = *inset.get_or_insert_with(|| rng.random::<f32>() * style.jagged * size);
                 if setting.paragraph_start {
                     shift += style.indent * size;
+                } else if breaks == 0 {
+                    shift += style.hang * size;
                 }
                 first.0 = (first.0 + shift).min(first.1);
             }

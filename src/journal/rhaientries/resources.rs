@@ -99,6 +99,9 @@ pub struct Resources {
     /// The journal's colours by name, from its manifest's `palette`, for
     /// `palette(name)`.
     pub palette: std::rc::Rc<std::collections::BTreeMap<String, String>>,
+    /// What the journal's pages are drawn on, those that don't say, from
+    /// its manifest's `paper`.
+    pub paper: Option<crate::journal::parchment::Paper>,
 }
 
 impl Resources {
@@ -145,6 +148,7 @@ impl Resources {
             png_images: sources("images", "png"),
             jpg_images: sources("images", "jpg"),
             palette: Default::default(),
+            paper: None,
         }
     }
 
@@ -173,7 +177,15 @@ impl Resources {
                 palette.extend(self.palette.iter().map(|(k, v)| (k.clone(), v.clone())));
                 std::rc::Rc::new(palette)
             },
+            paper: self.paper.or(under.paper),
         }
+    }
+
+    /// These resources with the journal's pages on `paper`, those that
+    /// don't say.
+    pub fn with_paper(mut self, paper: Option<crate::journal::parchment::Paper>) -> Self {
+        self.paper = paper;
+        self
     }
 
     /// These resources with `palette`'s colours.
@@ -229,6 +241,7 @@ impl Resources {
             png_images: record(self.png_images),
             jpg_images: record(self.jpg_images),
             palette: self.palette,
+            paper: self.paper,
         };
         (resources, used)
     }

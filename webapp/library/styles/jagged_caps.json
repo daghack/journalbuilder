@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "description": "the jagged capitals, for titles: a broad nib held nearly flat, so stems are thick and bars thin, in red.",
+  "color": "#9b2318",
+  "brush": "Fraktur",
+  "brush_size": 0.05,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "inputs": {
+    "nib.rotation": 0.12
+  },
+  "glyphset": "jagged_caps",
+  "size": 48,
+  "line_height": 1.1,
+  "example": "THE JAGGED MISSAL"
+}

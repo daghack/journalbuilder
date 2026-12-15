@@ -9,6 +9,7 @@ use parry2d::math::Vec2 as PVec;
 use crate::journal::canvas::Canvas as JournalCanvas;
 use crate::journal::canvas::{SvgStyle, Frame};
 use crate::journal::damage::Effect;
+use crate::journal::parchment::Paper;
 use crate::journal::stable_hash;
 
 #[derive(Debug, Default, Clone, CustomType)]
@@ -19,6 +20,14 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The entry with its pages that don't say what they're drawn on drawn
+    /// on `paper` (the journal's).
+    pub(super) fn on_paper(mut self, paper: Option<Paper>) -> Entry {
+        for page in &mut self.pages {
+            page.paper = page.paper.or(paper);
+        }
+        self
+    }
     pub(super) fn add_page(&mut self, page: Page) -> Result<(), Box<EvalAltResult>> {
         let label = page.label(self.pages.len());
         if self.pages.iter().enumerate().any(|(i, p)| p.label(i) == label) {
@@ -96,7 +105,7 @@ pub(super) fn check_name(caller: &str, name: Dynamic) -> Result<String, Box<Eval
 
 
 /// What `new_page` takes, as the page's properties.
-const PAGE_PROPS: [&str; 4] = ["name", "size", "margin", "svg_style"];
+const PAGE_PROPS: [&str; 5] = ["name", "size", "margin", "svg_style", "paper"];
 
 const SVG_STYLE_KEYS: [&str; 4] = ["roughness", "point_sample_distance", "trail_off_percent", "noise_amplitude"];
 
@@ -128,6 +137,10 @@ pub struct Page {
     /// pixels.
     #[rhai_type(skip)]
     pub(super) effects: Vec<Effect>,
+    /// What it's drawn on, when it's rendered on paper; `None` for the
+    /// journal's (journal.json's `paper`), or parchment.
+    #[rhai_type(skip)]
+    pub(super) paper: Option<Paper>,
 }
 
 impl Default for Page {
@@ -140,6 +153,7 @@ impl Default for Page {
             size: None,
             crop: None,
             effects: Vec::new(),
+            paper: None,
         }
     }
 }
@@ -260,6 +274,26 @@ impl Page {
             return Err(format!("page.margin: must be a finite number of at least 0, got {}", value).into());
         }
         self.margin = Some(value);
+        Ok(())
+    }
+    /// What it's drawn on, when it's rendered on paper; `None` for
+    /// parchment.
+    pub fn paper(&self) -> Option<Paper> {
+        self.paper
+    }
+    fn get_paper(&mut self) -> Dynamic {
+        self.paper.map_or(Dynamic::UNIT, |paper| Dynamic::from(paper.name().to_string()))
+    }
+    /// `page.paper = "cream"`, or `()` for the journal's.
+    fn set_paper(&mut self, paper: Dynamic) -> Result<(), Box<EvalAltResult>> {
+        if paper.is_unit() {
+            self.paper = None;
+            return Ok(());
+        }
+        let wanted = || format!("one of {}, or ()", Paper::NAMES.join(", "));
+        let name = paper.clone().into_string()
+            .map_err(|t| -> Box<EvalAltResult> { format!("page.paper: expected {}, got {}", wanted(), t).into() })?;
+        self.paper = Some(Paper::parse(&name).ok_or_else(|| -> Box<EvalAltResult> { format!("page.paper: expected {}, got '{}'", wanted(), name).into() })?);
         Ok(())
     }
     /// The page's name in output files, given its index in the entry.
@@ -413,6 +447,7 @@ impl Page {
                     crop: None,
                     // What happened lies where it is on the whole page.
                     effects: self.effects.clone(),
+                    paper: self.paper,
                 };
                 for (i, canvas) in &seeded {
                     let mut part = canvas.clone();
@@ -449,6 +484,7 @@ impl Page {
             .with_get_set("svg_style", Self::get_svg_style, Self::set_svg_style)
             .with_get_set("margin", Self::get_margin, Self::set_margin)
             .with_get_set("size", Self::get_size, Self::set_size)
+            .with_get_set("paper", Self::get_paper, Self::set_paper)
             .with_fn("split", |page: &mut Page| page.split_with(Map::new()))
             .with_fn("split", Self::split_with)
             .with_get("tile", Self::get_tile)

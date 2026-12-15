@@ -8,6 +8,8 @@
 //!     space_width: 0.4,          // a space's width, in glyph scales (default: the glyphset's)
 //!     skew: 0.2,                 // glyphs leant 0.2 radians (default: the glyphset's); or italic: true
 //!     joined: false,             // a cursive glyphset's words written unjoined (default: the glyphset's)
+//!     small_caps: true,          // lower case as small capitals
+//!     raise: 0.45,               // set above the baseline, in glyph scales (page layouts), as a note's marker
 //!     glyph_scale_factor: 1.5,   // times the glyph scale (default 1)
 //!     underline: true,           // one line under (or a number of lines, or #{ count, spacing, style })
 //!     strike: 2,                 // two lines through (or #{ kind: "scribble" }, "loops" or "blot",
@@ -17,6 +19,7 @@
 //! // Paragraphs: how lines are built and set.
 //! let para = new_paragraph_style(#{
 //!     line_height: 1.3, paragraph_gap: 0.5, indent: 1,    // in glyph scales (paragraph_gap in lines)
+//!     hang: 2,                    // run-over lines indented, as verse's (page layouts)
 //!     align: "justify", valign: "top", fit: false,
 //!     layout: "words",            // or "flat", glyph by glyph (default: the call's)
 //!     split_words: true, split_padding: 0.3,
@@ -147,6 +150,8 @@ pub struct TypeStyle {
     space_width: Option<f64>,
     skew: Option<f64>,
     joined: Option<bool>,
+    small_caps: bool,
+    raise: f64,
     underline: Option<RuleStyle>,
     strike: Option<RuleStyle>,
 }
@@ -163,6 +168,8 @@ impl TypeStyle {
             space_width: None,
             skew: None,
             joined: None,
+            small_caps: false,
+            raise: 0.0,
             underline: None,
             strike: None,
         }
@@ -183,6 +190,7 @@ impl TypeStyle {
         if let Some(joined) = self.joined {
             font.joined = joined && font.joins();
         }
+        font.small_caps = self.small_caps;
         Ok(font)
     }
     /// The glyph scale text is set at, factor included. `caller` needs one.
@@ -202,6 +210,10 @@ impl TypeStyle {
     }
     pub(super) fn outline_gap(&self) -> Option<f64> {
         self.glyph_outline_gap
+    }
+    /// How far above the baseline its glyphs sit, in glyph scales.
+    pub(super) fn raise(&self) -> f32 {
+        self.raise as f32
     }
     pub(super) fn underline(&self) -> Option<&RuleStyle> {
         self.underline.as_ref()
@@ -228,7 +240,7 @@ impl TypeStyle {
 impl Settings for TypeStyle {
     const NAME: &'static str = "type_style";
     const KEYS: &'static [&'static str] = &[
-        "glyphset", "glyph_scale", "glyph_scale_factor", "glyph_outline_gap", "glyph_tracking", "space_width", "skew", "italic", "joined", "underline", "strike",
+        "glyphset", "glyph_scale", "glyph_scale_factor", "glyph_outline_gap", "glyph_tracking", "space_width", "skew", "italic", "joined", "small_caps", "raise", "underline", "strike",
     ];
     fn get(&self, key: &str) -> Dynamic {
         let optional = |v: Option<f64>| v.map_or(Dynamic::UNIT, Dynamic::from);
@@ -243,6 +255,8 @@ impl Settings for TypeStyle {
             "skew" => optional(self.skew),
             "italic" => self.skew.map_or(Dynamic::UNIT, |s| Dynamic::from(s != 0.0)),
             "joined" => self.joined.map_or(Dynamic::UNIT, Dynamic::from),
+            "small_caps" => self.small_caps.into(),
+            "raise" => self.raise.into(),
             "underline" => rule(&self.underline),
             "strike" => rule(&self.strike),
             _ => Dynamic::UNIT,
@@ -272,6 +286,8 @@ impl Settings for TypeStyle {
                 self.skew = Some(if italic { ITALIC_SKEW } else { 0.0 });
             }
             "joined" => self.joined = Some(value.as_bool().map_err(|t| format!("{}: 'joined' should be true or false, got {}", caller, t))?),
+            "small_caps" => self.small_caps = value.as_bool().map_err(|t| format!("{}: 'small_caps' should be true or false, got {}", caller, t))?,
+            "raise" => self.raise = setting_number(caller, key, value)?,
             "underline" => self.underline = RuleStyle::read(caller, key, value)?,
             "strike" => self.strike = RuleStyle::read(caller, key, value)?,
             _ => unreachable!("{} isn't a type setting", key),
@@ -287,6 +303,7 @@ pub struct ParagraphStyle {
     line_height: Option<f64>,
     paragraph_gap: f64,
     indent: f64,
+    hang: f64,
     align: String,
     valign: String,
     fit: bool,
@@ -307,6 +324,7 @@ impl Default for ParagraphStyle {
             line_height: None,
             paragraph_gap: 0.5,
             indent: 0.0,
+            hang: 0.0,
             align: "left".into(),
             valign: "top".into(),
             fit: false,
@@ -337,6 +355,9 @@ impl ParagraphStyle {
     }
     pub(super) fn indent(&self) -> f32 {
         self.indent as f32
+    }
+    pub(super) fn hang(&self) -> f32 {
+        self.hang as f32
     }
     pub(super) fn align(&self) -> Align {
         Align::from_name(&self.align).expect("checked when set")
@@ -395,13 +416,14 @@ impl ParagraphStyle {
 impl Settings for ParagraphStyle {
     const NAME: &'static str = "paragraph_style";
     const KEYS: &'static [&'static str] = &[
-        "line_height", "paragraph_gap", "indent", "align", "valign", "fit", "layout", "angle", "split_words", "split_padding", "break_words", "clearance", "line_gap_jitter", "line_start_jitter", "overhang",
+        "line_height", "paragraph_gap", "indent", "hang", "align", "valign", "fit", "layout", "angle", "split_words", "split_padding", "break_words", "clearance", "line_gap_jitter", "line_start_jitter", "overhang",
     ];
     fn get(&self, key: &str) -> Dynamic {
         match key {
             "line_height" => (self.line_height() as f64).into(),
             "paragraph_gap" => self.paragraph_gap.into(),
             "indent" => self.indent.into(),
+            "hang" => self.hang.into(),
             "align" => self.align.clone().into(),
             "valign" => self.valign.clone().into(),
             "fit" => self.fit.into(),
@@ -422,6 +444,7 @@ impl Settings for ParagraphStyle {
             "line_height" => self.line_height = Some(above_zero(caller, key, value)?),
             "paragraph_gap" => self.paragraph_gap = at_least_zero(caller, key, value)?,
             "indent" => self.indent = at_least_zero(caller, key, value)?,
+            "hang" => self.hang = at_least_zero(caller, key, value)?,
             "align" => self.align = one_of(caller, key, value, &Align::NAMES)?,
             "valign" => self.valign = one_of(caller, key, value, &["top", "center", "bottom"])?,
             "fit" => self.fit = value.as_bool().map_err(|t| format!("{}: 'fit' should be true or false, got {}", caller, t))?,

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "description": "the eldritch cursive cipher, joined up: a round pen, heavy, as a felt pen writes.",
+  "color": "#1c1714",
+  "brush": "Ink Pen",
+  "brush_size": 0.024,
+  "min_pressure": 0.9,
+  "max_pressure": 0.9,
+  "pressure_profile": "constant",
+  "glyphset": "eldritch_cursive",
+  "size": 32,
+  "line_height": 1.5,
+  "example": "the black book of the drowned"
+}

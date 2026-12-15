@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "description": "Lombardic versals: their thick strokes laid flat, their hairlines in a fine pen, in red.",
+  "color": "#9b2318",
+  "brush": "Ink Pen",
+  "brush_size": 0.022,
+  "min_pressure": 0.8,
+  "max_pressure": 0.8,
+  "pressure_profile": "constant",
+  "glyphset": "lombardic",
+  "size": 60,
+  "example": "ABC"
+}

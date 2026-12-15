@@ -21,9 +21,10 @@ use super::edits::CommitMark;
 use std::sync::Arc;
 use crate::journal::canvas::Frame;
 use crate::journal::clip::{clip, Keep};
+use crate::journal::fill::Fill;
 use crate::journal::hatch::FillRule;
 use crate::journal::paths::StrokePath;
-use crate::journal::symbol::Symbol;
+use crate::journal::symbol::{is_fill_part, Symbol};
 
 #[derive(Debug, Clone)]
 pub struct CanvasData {
@@ -62,16 +63,21 @@ impl Bare {
     pub(super) fn new(shape: StrokePath, rule: FillRule, reach: Option<f32>) -> Self {
         Bare { shape, rule, reach, grown: Default::default() }
     }
-    /// `stroke` cut back out of the shape.
+    /// `stroke` cut back out of the shape: a fill's shape less it, as far
+    /// out as `reach` if given (a fill's colour has no pen's reach).
     fn clear(&self, stroke: &mut Stroke) {
-        let reach = self.reach.unwrap_or_else(|| stroke.style.reach()).max(0.0);
+        let reach = self.reach.unwrap_or_else(|| if stroke.fill.is_some() { 0.0 } else { stroke.style.reach() }).max(0.0);
         let mut grown = self.grown.borrow_mut();
         let shape = grown.entry(reach.to_bits()).or_insert_with(|| {
             crate::journal::path_ops::offset(&self.shape, reach, self.rule, crate::journal::path_ops::Join::Round, crate::journal::path_ops::Cap::Round)
         });
-        if !stroke.path.commands().is_empty() {
-            stroke.path = clip(&stroke.path, shape, FillRule::NonZero, Keep::Outside);
+        if stroke.path.commands().is_empty() {
+            return;
         }
+        stroke.path = match stroke.fill {
+            Some(_) => crate::journal::path_ops::boolean(&stroke.path, shape, crate::journal::path_ops::BoolOp::Subtract, FillRule::NonZero),
+            None => clip(&stroke.path, shape, FillRule::NonZero, Keep::Outside),
+        };
     }
 }
 
@@ -121,7 +127,16 @@ impl CanvasData {
         // Only a jittered colour draws its seed, so other strokes leave the
         // generator as it was.
         let color_seed = if style.color_jitter() > 0.0 { rng.next_u64() } else { 0 };
-        self.strokes.push(Stroke { path, style: style.clone(), seed: None, color_seed, text, hidden: false, commits: None });
+        self.strokes.push(Stroke { path, style: style.clone(), seed: None, color_seed, text, hidden: false, commits: None, fill: None });
+        self.keep_clear(self.strokes.len() - 1);
+    }
+    /// Add a fill: `shape` (closed rings, inside by the nonzero rule, as
+    /// `path_ops::region` gives them) laid in `style`'s colour as `fill`
+    /// says, as it is (no hand goes over it). Its colour's jitter is drawn
+    /// from `rng`.
+    pub fn add_fill(&mut self, shape: StrokePath, style: &Style, fill: Fill, rng: &mut StdRng) {
+        let color_seed = if style.color_jitter() > 0.0 { rng.next_u64() } else { 0 };
+        self.strokes.push(Stroke { path: shape, style: style.clone(), seed: None, color_seed, text: TextRun::default(), hidden: false, commits: None, fill: Some(fill) });
         self.keep_clear(self.strokes.len() - 1);
     }
     /// The strokes from `first` on kept out of the bare shapes.
@@ -327,7 +342,8 @@ fn keep_bare(c: &mut Canvas, shape: &Path, options: &Map) -> RhaiResult<Canvas> 
 fn ink_runs(strokes: &[Stroke]) -> Vec<Option<InkRun>> {
     let mut used: HashMap<String, f32> = HashMap::new();
     strokes.iter().map(|stroke| {
-        let pen = stroke.style.pen()?;
+        // A fill isn't a pen's.
+        let pen = stroke.style.pen().filter(|_| stroke.fill.is_none())?;
         stroke.style.ink_run(used.entry(pen).or_default(), stroke.text.glyphs, stroke.text.mid_word, &stroke.path)
     }).collect()
 }
@@ -336,8 +352,8 @@ impl From<CanvasData> for JournalCanvas {
     fn from(val: CanvasData) -> Self {
         let mut canvas = JournalCanvas::new();
         let inks = ink_runs(&val.strokes);
-        for (Stroke { path, style, seed, color_seed, commits, .. }, ink) in val.strokes.into_iter().zip(inks) {
-            canvas.add_colored_stroke(ColoredStroke { path, style: style.stroke_style(color_seed), seed, ink, commits });
+        for (Stroke { path, style, seed, color_seed, commits, fill, .. }, ink) in val.strokes.into_iter().zip(inks) {
+            canvas.add_colored_stroke(ColoredStroke { path, style: style.stroke_style(color_seed), seed, ink, commits, fill });
         }
         canvas.set_frame(val.frame);
         canvas
@@ -347,8 +363,8 @@ impl From<CanvasData> for JournalCanvas {
 impl From<&CanvasData> for JournalCanvas {
     fn from(val: &CanvasData) -> Self {
         let mut canvas = JournalCanvas::new();
-        for (Stroke { path, style, seed, color_seed, commits, .. }, ink) in val.strokes.iter().zip(ink_runs(&val.strokes)) {
-            canvas.add_colored_stroke(ColoredStroke { path: path.clone(), style: style.stroke_style(*color_seed), seed: *seed, ink, commits: commits.clone() });
+        for (Stroke { path, style, seed, color_seed, commits, fill, .. }, ink) in val.strokes.iter().zip(ink_runs(&val.strokes)) {
+            canvas.add_colored_stroke(ColoredStroke { path: path.clone(), style: style.stroke_style(*color_seed), seed: *seed, ink, commits: commits.clone(), fill: *fill });
         }
         canvas.set_frame(val.frame);
         canvas
@@ -380,6 +396,8 @@ pub struct Stroke {
     /// The canvases committed to the visual editor it was drawn on (see
     /// `ColoredStroke::commits`).
     pub(super) commits: Option<Arc<str>>,
+    /// If it's a fill, how it's laid (see `ColoredStroke::fill`).
+    pub(super) fill: Option<Fill>,
 }
 
 /// What a stroke writes: how many glyphs (none, for a path that isn't
@@ -419,9 +437,20 @@ pub(super) fn add_parts(canvas: &mut Canvas, parts: Map, styles: Map) -> RhaiRes
         let path = part.clone().try_cast::<Path>()
             .ok_or_else(|| format!("{}: part '{}' is a {}, not a path", CALLER, name, type_name))?.get();
         check_finite(CALLER, &path)?;
-        added.push((path, style));
+        added.push((is_fill_part(name), path, style));
     }
-    Ok(canvas.update(|data| data.drawing(|data, rng| for (path, style) in added { data.add_path(path, &style, rng) })))
+    // A part named "fill" or "fill_..." is laid flat in its style's colour.
+    Ok(canvas.update(|data| data.drawing(|data, rng| for (fill, path, style) in added {
+        match fill {
+            true => {
+                let shape = crate::journal::path_ops::region(&path, FillRule::Holes);
+                if !shape.commands().is_empty() {
+                    data.add_fill(shape, &style, Fill::default(), rng);
+                }
+            }
+            false => data.add_path(path, &style, rng),
+        }
+    })))
 }
 
 /// `canvas.copy()`: an independent copy, drawing on a stream split off
@@ -539,7 +568,7 @@ impl CanvasData {
 pub(super) fn stroke_bounds(strokes: &[Stroke]) -> Option<(Aabb, Aabb)> {
     let (mut lines, mut covered) = (Aabb::new_invalid(), Aabb::new_invalid());
     for stroke in strokes {
-        let width = PVec::splat(stroke.style.stroke_width());
+        let width = PVec::splat(stroke.fill.map_or(stroke.style.stroke_width(), |fill| fill.reach()));
         stroke.path.for_each_point(|point| {
             lines.take_point(point);
             covered.take_point(point - width);
