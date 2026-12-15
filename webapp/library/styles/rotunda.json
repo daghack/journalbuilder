@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "description": "round blackletter in the rotunda glyphset, for headings: a broad flat nib at 37 degrees.",
+  "color": "#2b1d12",
+  "brush": "Fraktur",
+  "brush_size": 0.038,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "inputs": {
+    "nib.rotation": 0.65
+  },
+  "glyphset": "rotunda",
+  "size": 40,
+  "line_height": 1.15,
+  "example": "The Seventh Light"
+}

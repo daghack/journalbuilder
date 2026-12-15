@@ -13,6 +13,7 @@ use crate::journal::compose::{self, Placed};
 use crate::journal::canvas::color_jitter::{shifted, Shift};
 use crate::journal::gradient::{colorize, Along, GradientKind};
 use crate::journal::gpu_pixels::{Colorize, Down, Layers, Readback};
+use crate::journal::fill::{self, Grid};
 use std::collections::HashSet;
 use std::sync::Arc;
 use crate::journal::brushes::BrushGraph;
@@ -399,7 +400,9 @@ fn downsample(src: &ImageBuffer<Rgba<u8>, Vec<u8>>, src_origin: (i64, i64), k: (
 /// Darkly draws a stroke in one colour, so strokes with a gradient are drawn
 /// in white on a layer of their own (with any strokes next to them sharing
 /// the gradient), then coloured pixel by pixel and laid over what's below.
-/// Brushes that move ink (Smudge, Blur) don't reach across those layers.
+/// Fills aren't Darkly's: their pixels are worked out on the CPU (see
+/// `fill::raster`) and laid over what's below in turn. Brushes that move ink
+/// (Smudge, Blur) don't reach across those layers.
 ///
 /// The render is filtered down by `down` if given (see `downsample`). The
 /// passes are put together and filtered on the GPU (`gpu_pixels`), and on
@@ -419,7 +422,25 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, page_origin: 
     let mut rendered: Option<Placed> = None;
     let mut passes = 0;
     let mut done = 0;
-    for pass in strokes.chunk_by(|a, b| a.0.style.color.gradient() == b.0.style.color.gradient()) {
+    let size = (engine_canvas_width, engine_canvas_height);
+    for pass in strokes.chunk_by(|a, b| a.0.fill.is_some() == b.0.fill.is_some()
+        && (a.0.fill.is_some() || a.0.style.color.gradient() == b.0.style.color.gradient())) {
+        if pass[0].0.fill.is_some() {
+            for &(stroke, seed) in pass {
+                if let Some(placed) = fill_pixels(stroke, seed, origin, ratio, size) {
+                    match layers.as_mut() {
+                        Some(layers) => layers.place(pen.engine, &placed),
+                        None => {
+                            let below = rendered.get_or_insert_with(|| Placed { image: image::RgbaImage::new(size.0, size.1), at: (0, 0) });
+                            compose::draw(below, &placed, compose::over);
+                        }
+                    }
+                }
+                done += 1;
+                progress(STROKES_SHARE * done as f32 / strokes.len() as f32);
+            }
+            continue;
+        }
         let gradient = pass[0].0.style.color.gradient();
         let layer = pen.engine.add_raster_layer(None);
         let mut along = Vec::new();
@@ -478,6 +499,15 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, page_origin: 
         Some(d) => downsample(&rendered, d.src_origin, d.k, d.out_origin, d.out_size),
         None => rendered,
     }))
+}
+
+/// A fill's pixels in a render of `size` pixels whose top-left corner is
+/// at `origin` on the canvas, `ratio` pixels per unit across and down.
+fn fill_pixels(stroke: &ColoredStroke, seed: u32, origin: Vec2, ratio: Vec2, size: (u32, u32)) -> Option<Placed> {
+    let fill = stroke.fill.as_ref()?;
+    let rings: Vec<Vec<Vec2>> = stroke.path.flattened(0.1 / ratio.x.max(ratio.y)).into_iter().map(|(points, _)| points).collect();
+    let (top, bottom) = rings.iter().flatten().fold((f32::MAX, f32::MIN), |(top, bottom), p| (top.min(p.y), bottom.max(p.y)));
+    fill::raster(&rings, fill, seed, size, Grid { origin, ratio }, |p| stroke.style.fill_colour_at(p, top, bottom))
 }
 
 /// Draws strokes into the engine, keeping track of the brush it has

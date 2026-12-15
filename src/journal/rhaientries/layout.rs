@@ -54,6 +54,12 @@
 //! - `initial(name, style)`: a drop cap, the next letter of the flow,
 //!   filling its box. Give it `position: "absolute"` in a column with the
 //!   flow's slot, and the text wraps around it.
+//! - `notes(name, style)`: the notes of the flow `name` (markdown's
+//!   `[^label]`), each a paragraph starting with its marker, as far as the
+//!   flow has been set: a note only once its marker has. Set after the
+//!   flows, so a notes slot under a column has the notes of the markers
+//!   above it, and beside it, side notes. What doesn't fit goes on in the
+//!   next notes slot of that flow. Its role is "notes" unless it says.
 //! - `figure(name, style)`: art from `art`, fitted into the box.
 //! - `band(name, style)`: art repeated along the box, an ornamental strip.
 //! - `rule(style)`: a line along the box. `spacer(style)`: nothing.
@@ -73,6 +79,10 @@
 //! "end", "center", "stretch"), `wrap`. Any box can have a `border`: a
 //! style that outlines it, or a role's name (layout files can't see the
 //! journal's styles).
+//!
+//! An initial can also have `filigree`, pen-work round it and a bar down
+//! the margin beside it, and `boxed`, a frame round it with a crown of
+//! bars; a rule a `kind` (penwork.rs draws them all).
 //!
 //! **Roles** are how a slot's text and strokes look, by name: a slot uses
 //! the role named after it (a flow's or art's name) unless it says `role`.
@@ -101,8 +111,10 @@
 //! drawn as it is, for art made to measure.
 //!
 //! `page(n, info)` gets `info.flows`, how many characters each flow has
-//! left, so a layout can change as the text runs out, and `info.art`, the
-//! art's names. Typesetting stops when every flow has run out; a page that
+//! left, so a layout can change as the text runs out, `info.notes`, how
+//! many characters of each flow's notes are left (flows with notes only),
+//! and `info.art`, the art's names. Typesetting stops when every flow and
+//! its notes have run out; a page that
 //! places none of what's left is an error, as is running past `max_pages`
 //! (default 200). Pages render exactly `width` x `height`, so they line
 //! up, and split like any other.
@@ -126,6 +138,7 @@ use super::{check_finite, CanvasData, Page, Path, Stroke, Style};
 use crate::journal::avoid::AvoidanceTree;
 use crate::journal::canvas::Frame;
 use crate::journal::paths::StrokePath;
+use crate::journal::penwork::{self, RuleKind};
 use crate::journal::symbol::Symbol;
 use crate::journal::fonts::FontBook;
 use crate::journal::typeset::{fitting_size, set_text, TextStyle};
@@ -137,6 +150,7 @@ enum Kind {
     Row,
     Column,
     Flow(String),
+    Notes(String),
     Label(String),
     Initial(String),
     Figure(String),
@@ -153,6 +167,7 @@ impl Kind {
     fn default_role(&self) -> &str {
         match self {
             Kind::Flow(name) | Kind::Figure(name) | Kind::Band(name) => name,
+            Kind::Notes(_) => "notes",
             Kind::Label(_) => "label",
             Kind::Initial(_) => "initial",
             Kind::Rule => "rule",
@@ -164,6 +179,7 @@ impl Kind {
             Kind::Row => "row".into(),
             Kind::Column => "column".into(),
             Kind::Flow(name) => format!("flow(\"{}\")", name),
+            Kind::Notes(name) => format!("notes(\"{}\")", name),
             Kind::Label(text) => format!("label(\"{}\")", text),
             Kind::Initial(name) => format!("initial(\"{}\")", name),
             Kind::Figure(name) => format!("figure(\"{}\")", name),
@@ -191,8 +207,112 @@ pub struct Node {
     auto_size: (bool, bool),
     /// For bands: how far to turn the art, or `None` to follow the band.
     turn: Option<f32>,
+    /// What an initial or rule draws besides its letter or line.
+    extras: Extras,
     children: Vec<Node>,
 }
+
+/// What an initial or rule draws besides its letter or line, and what
+/// fills a flow's slot when the flow runs out, as its options say: a style
+/// here is over the initial's ink.
+#[derive(Clone, Default)]
+struct Extras {
+    /// Flows: art filling what's left of a slot when the flow ends in it,
+    /// or of a slot it never reaches.
+    filler: Option<Filler>,
+    /// Initials: pen-work, its margin bar running this far down from its
+    /// top (or three times its height), in this style.
+    filigree: Option<(Option<f32>, Option<Dynamic>)>,
+    /// Initials: a frame, with a crown of this many bars, in this style.
+    boxed: Option<(usize, Option<Dynamic>)>,
+    /// Rules: what they draw.
+    rule: RuleKind,
+}
+
+impl Extras {
+    fn read(caller: &str, kind: &Kind, options: &Map) -> RhaiResult<Extras> {
+        let mut extras = Extras::default();
+        // true, false, or a map of these keys
+        let given = |key: &str, keys: &[&str]| -> RhaiResult<Option<Map>> {
+            let Some(value) = options.get(key) else { return Ok(None) };
+            if let Ok(on) = value.as_bool() {
+                return Ok(on.then(Map::new));
+            }
+            let map = value.clone().try_cast::<Map>().ok_or_else(|| format!("{}: '{}' should be true, false or a map of {}, got {}", caller, key, keys.join(", "), value.type_name()))?;
+            check_keys(&format!("{} '{}'", caller, key), &map, keys)?;
+            Ok(Some(map))
+        };
+        let style = |key: &str, map: &Map| -> RhaiResult<Option<Dynamic>> {
+            let Some(style) = map.get("style") else { return Ok(None) };
+            // checked now, over the defaults; applied over the ink later
+            Style::given(&format!("{} '{}' 'style'", caller, key), style, &Style::default_style())?;
+            Ok(Some(style.clone()))
+        };
+        if let Kind::Initial(_) = kind {
+            if let Some(map) = given("filigree", &["length", "style"])? {
+                let length = number(&format!("{} 'filigree'", caller), &map, "length")?;
+                if let Some(l) = length && l <= 0.0 {
+                    return Err(format!("{}: 'filigree' 'length' should be above 0, got {}", caller, l).into());
+                }
+                extras.filigree = Some((length, style("filigree", &map)?));
+            }
+            if let Some(map) = given("boxed", &["crown", "style"])? {
+                let crown = match map.get("crown") {
+                    None => 0,
+                    Some(c) => c.as_int().ok().filter(|c| (0..=40).contains(c))
+                        .ok_or_else(|| format!("{}: 'boxed' 'crown' should be a whole number from 0 to 40, got {}", caller, c))? as usize,
+                };
+                extras.boxed = Some((crown, style("boxed", &map)?));
+            }
+        }
+        if let (Kind::Flow(_), Some(value)) = (kind, options.get("filler")) {
+            let keys = ["art", "gap", "min", "tile"];
+            let filler = if let Ok(name) = value.clone().into_immutable_string() {
+                Filler { art: name.to_string(), gap: None, min: None, tile: 0 }
+            } else {
+                let map = value.clone().try_cast::<Map>().ok_or_else(|| format!("{}: 'filler' should be the name of art or a map of {}, got {}", caller, keys.join(", "), value.type_name()))?;
+                let within = format!("{} 'filler'", caller);
+                check_keys(&within, &map, &keys)?;
+                let art = map.get("art").ok_or_else(|| format!("{}: 'filler' needs 'art', the name of the art it fills with", caller))?;
+                let art = string(&within, "art", art)?;
+                let gap = number(&within, &map, "gap")?;
+                let min = number(&within, &map, "min")?;
+                for (key, value) in [("gap", gap), ("min", min)] {
+                    if let Some(v) = value && v < 0.0 {
+                        return Err(format!("{}: 'filler' '{}' should be 0 or more, got {}", caller, key, v).into());
+                    }
+                }
+                let tile = match map.get("tile") {
+                    None => 0,
+                    Some(t) => t.as_int().ok().filter(|t| (0..=MAX_FILLER_TILES).contains(t))
+                        .ok_or_else(|| format!("{}: 'filler' 'tile' should be a whole number from 0 to {}, got {}", caller, MAX_FILLER_TILES, t))? as usize,
+                };
+                Filler { art, gap, min, tile }
+            };
+            extras.filler = Some(filler);
+        }
+        if let (Kind::Rule, Some(value)) = (kind, options.get("kind")) {
+            let name = string(caller, "kind", value)?;
+            extras.rule = RuleKind::parse(&name)
+                .ok_or_else(|| format!("{}: unknown kind '{}'; expected one of {}", caller, name, RuleKind::NAMES.join(", ")))?;
+        }
+        Ok(extras)
+    }
+}
+
+/// Art filling what a flow leaves of its slots: fitted into the space, or
+/// `tile` copies across, in whole rows up from the slot's foot; at least
+/// `min` tall, `gap` below the text.
+#[derive(Clone)]
+struct Filler {
+    art: String,
+    gap: Option<f32>,
+    min: Option<f32>,
+    tile: usize,
+}
+
+/// The most copies across a filler tiles.
+const MAX_FILLER_TILES: i64 = 100;
 
 /// What text wrapping around a box keeps clear of.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,8 +545,15 @@ fn choice<T: Copy>(caller: &str, key: &str, value: &Dynamic, choices: &[(&str, T
 impl Node {
     fn new(caller: &str, kind: Kind, options: Map, children: Array) -> RhaiResult<Node> {
         let container = kind.is_container();
-        let known: &[&str] = if container { &["flex"] } else { &["flex", "role", "style", "type", "paragraph", "spans"] };
+        let known: &[&str] = match &kind {
+            _ if container => &["flex"],
+            Kind::Initial(_) => &["flex", "role", "style", "type", "paragraph", "spans", "filigree", "boxed"],
+            Kind::Rule => &["flex", "role", "style", "type", "paragraph", "spans", "kind"],
+            Kind::Flow(_) => &["flex", "role", "style", "type", "paragraph", "spans", "filler"],
+            _ => &["flex", "role", "style", "type", "paragraph", "spans"],
+        };
         check_keys(caller, &options, known)?;
+        let extras = Extras::read(caller, &kind, &options)?;
         let flex = match options.get("flex") {
             None => FlexStyle::default(),
             Some(flex) => FlexStyle::given(&format!("{} 'flex'", caller), flex, &FlexStyle::default())?,
@@ -474,7 +601,7 @@ impl Node {
         Ok(Node {
             auto_size: (!sized("width"), !sized("height")),
             wrap: parts.wrap.unwrap_or(if absolute { Wrap::Box } else { Wrap::None }),
-            kind, style, gap: parts.gap, role, overrides, border: parts.border, turn: parts.turn, children,
+            kind, style, gap: parts.gap, role, overrides, border: parts.border, turn: parts.turn, extras, children,
         })
     }
 
@@ -613,8 +740,30 @@ struct FlowState {
 }
 
 impl FlowState {
+    fn new(text: FlowText) -> FlowState {
+        FlowState { chars: text.text().chars().collect(), text, cursor: 0, paragraph_start: true, styled: HashMap::new() }
+    }
     fn remaining(&self) -> usize {
         self.chars.len() - self.cursor
+    }
+}
+
+/// A flow's notes, as far as they've been set.
+struct FlowNotes {
+    /// Their text, a paragraph each.
+    state: FlowState,
+    /// Where each note's marker is in the flow's text, and where the note
+    /// ends in theirs, by index into the characters.
+    markers: Vec<usize>,
+    ends: Vec<usize>,
+}
+
+impl FlowNotes {
+    /// How far into their text they can be set once the flow has been set
+    /// up to `cursor`: to the end of the last note marked before it.
+    fn limit(&self, cursor: usize) -> usize {
+        let marked = self.markers.iter().filter(|&&at| at < cursor).count();
+        if marked == 0 { 0 } else { self.ends[marked - 1] }
     }
 }
 
@@ -624,6 +773,8 @@ struct Content {
     height: f32,
     name: String,
     flows: Vec<(String, FlowState)>,
+    /// The notes of the flows that have them, by flow.
+    notes: Vec<(String, FlowNotes)>,
     roles: HashMap<String, RoleSettings>,
     art: Map,
     max_pages: usize,
@@ -661,6 +812,7 @@ impl Content {
                 let mut text = TextStyle::new(size);
                 text.line_height = paragraph.line_height();
                 text.indent = paragraph.indent();
+                text.hang = paragraph.hang();
                 text.paragraph_gap = paragraph.paragraph_gap();
                 text.spacing = settings.type_.tracking();
                 text.clearance = paragraph.clearance();
@@ -678,7 +830,7 @@ impl Content {
 }
 
 fn needs_role(kind: &Kind) -> bool {
-    matches!(kind, Kind::Flow(_) | Kind::Label(_) | Kind::Initial(_) | Kind::Rule)
+    matches!(kind, Kind::Flow(_) | Kind::Notes(_) | Kind::Label(_) | Kind::Initial(_) | Kind::Rule)
 }
 
 fn parse_content(caller: &str, content: &Map, layout: &Layout, ctx: &NativeCallContext) -> RhaiResult<Content> {
@@ -698,7 +850,7 @@ fn parse_content(caller: &str, content: &Map, layout: &Layout, ctx: &NativeCallC
             Some(v) => v.clone().try_cast::<Map>().ok_or_else(|| format!("{}: '{}' should be a map", caller, key).into()),
         }
     };
-    let mut flows = Vec::new();
+    let (mut flows, mut notes) = (Vec::new(), Vec::new());
     let mut names: Vec<(String, Dynamic)> = map("flows")?.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
     names.sort_by(|a, b| a.0.cmp(&b.0));
     for (name, text) in names {
@@ -706,7 +858,11 @@ fn parse_content(caller: &str, content: &Map, layout: &Layout, ctx: &NativeCallC
         if matches!(text, FlowText::Symbols(_)) {
             return Err(format!("{}: flow '{}' is symbols of a symbol set, which a layout can't set yet: write them with write_block or write_at", caller, name).into());
         }
-        flows.push((name, FlowState { chars: text.text().chars().collect(), text, cursor: 0, paragraph_start: true, styled: HashMap::new() }));
+        if let FlowText::Marked(markdown) = &text
+            && let Some((written, ends)) = markdown.notes_text()? {
+            notes.push((name.clone(), FlowNotes { state: FlowState::new(FlowText::Marked(written)), markers: markdown.note_markers(), ends }));
+        }
+        flows.push((name, FlowState::new(text)));
     }
     let mut roles = HashMap::new();
     for (name, role) in map("roles")? {
@@ -721,7 +877,7 @@ fn parse_content(caller: &str, content: &Map, layout: &Layout, ctx: &NativeCallC
         None => layout.name.clone(),
         Some(name) => super::check_name(caller, name.clone())?,
     };
-    Ok(Content { width: dimension("width")?, height: dimension("height")?, name, flows, roles, art: map("art")?, max_pages })
+    Ok(Content { width: dimension("width")?, height: dimension("height")?, name, flows, notes, roles, art: map("art")?, max_pages })
 }
 
 /// A slot's place on the page: its box, and inside its padding.
@@ -827,7 +983,7 @@ struct SlotText<'a> {
 
 impl SlotText<'_> {
     fn glyphs(&self) -> &[Symbol] {
-        &self.styled.glyphs[self.start..]
+        &self.styled.glyphs[self.start..self.start + self.chars.len()]
     }
 }
 
@@ -843,12 +999,88 @@ fn slot_text<'a>(content: &'a mut Content, node: &Node, role: &Role, labels: &'a
             let start = flow.cursor;
             Ok(Some(SlotText { styled: &flow.styled[&node.role], start, chars: &flow.chars[start..], paragraph_start: flow.paragraph_start }))
         }
+        Kind::Notes(name) => {
+            let caller = format!("typeset: {} in role '{}'", node.kind.describe(), node.role);
+            let cursor = content.flow(name)?.cursor;
+            let Some((_, notes)) = content.notes.iter_mut().find(|(n, _)| n == name) else {
+                return Ok(None);
+            };
+            let limit = notes.limit(cursor);
+            let flow = &mut notes.state;
+            if !flow.styled.contains_key(&node.role) {
+                let styled = Styled::new(&caller, &flow.text, &role.settings.type_, &role.settings.spans, symdict, &mut *rng.borrow_mut())?;
+                flow.styled.insert(node.role.clone(), styled);
+            }
+            let start = flow.cursor;
+            Ok(Some(SlotText { styled: &flow.styled[&node.role], start, chars: &flow.chars[start..limit.max(start)], paragraph_start: flow.paragraph_start }))
+        }
         Kind::Label(_) => {
             let (styled, chars) = &labels[&index];
             Ok(Some(SlotText { styled, start: 0, chars, paragraph_start: true }))
         }
         _ => Ok(None),
     }
+}
+
+/// How art goes into a box: fitted whole, repeated along it as a band
+/// (turned, or following the band), or tiled so many across.
+#[derive(Clone, Copy)]
+enum Fit {
+    Whole,
+    Band(Option<f32>),
+    Tiles(usize),
+}
+
+/// The art named `name` drawn into `rect` as `how` says, in `style`; art
+/// that's a function is made to measure, called with the box.
+#[allow(clippy::too_many_arguments)]
+fn art_into(ctx: &NativeCallContext, caller: &str, content: &Content, name: &str, style: &Style, rect: Aabb, how: Fit, rng: &Stream) -> RhaiResult<Vec<Stroke>> {
+    let art = content.art.get(name).cloned().ok_or_else(|| {
+        let mut names: Vec<&str> = content.art.keys().map(|k| k.as_str()).collect();
+        names.sort();
+        format!("{}: there's no art named '{}'; art: {}", caller, name, names.join(", "))
+    })?;
+    if let Some(f) = art.clone().try_cast::<FnPtr>() {
+        // Made to measure: drawn as it comes.
+        let made = f.call_within_context::<Dynamic>(ctx, (Dynamic::from_map(rect_map(rect)),))
+            .map_err(|e| format!("{}: {}", caller, e))?;
+        return art_strokes(caller, &made, style, rng);
+    }
+    let strokes = art_strokes(caller, &art, style, rng)?;
+    let from = bounds_of(&strokes);
+    Ok(if from.mins.x > from.maxs.x {
+        Vec::new()
+    } else {
+        match how {
+            Fit::Band(turn) => band(&strokes, from, rect, turn),
+            Fit::Tiles(across) if across > 0 => tiles(&strokes, from, rect, across),
+            _ => strokes.into_iter().map(|s| Stroke { path: fitted(&s.path, from, rect), ..s }).collect(),
+        }
+    })
+}
+
+/// Art tiled `across` copies across `rect`, each scaled to fit its column,
+/// in as many whole rows as fit, up from the foot of the box.
+fn tiles(strokes: &[Stroke], from: Aabb, rect: Aabb, across: usize) -> Vec<Stroke> {
+    let art = from.extents().max(PVec::splat(1e-3));
+    let width = rect.extents().x / across as f32;
+    let scale = (width / art.x).min(rect.extents().y.max(0.0) / art.y);
+    let height = art.y * scale;
+    if !(height > 0.0 && width > 0.0) {
+        return Vec::new();
+    }
+    let rows = ((rect.extents().y / height + 1e-3).floor() as usize).min(MAX_BAND_REPEATS / across);
+    let mut out = Vec::new();
+    for row in 0..rows {
+        for column in 0..across {
+            let at = PVec::new(rect.mins.x + width * (column as f32 + 0.5), rect.maxs.y - height * (row as f32 + 0.5));
+            for s in strokes {
+                let path = s.path.clone().translated_by(-from.center()).scaled_by(scale).translated_by(at);
+                out.push(Stroke { path, ..s.clone() });
+            }
+        }
+    }
+    out
 }
 
 /// Fit `path` into `rect`, keeping its proportions, centred.
@@ -872,7 +1104,10 @@ fn art_strokes(caller: &str, art: &Dynamic, style: &Style, rng: &Stream) -> Rhai
     } else if let Some(path) = art.clone().try_cast::<Path>() {
         styled(path.get())
     } else if let Some(glyph) = art.clone().try_cast::<Glyph>() {
-        styled(glyph.borrow().placed_strokepath())
+        let mut rng = rng.borrow_mut();
+        let mut canvas = CanvasData::new(split(&mut rng));
+        super::glyphs::add_glyph(&mut canvas, &glyph, style, &mut rng)?;
+        Ok(canvas.strokes)
     } else {
         Err(format!("{}: art should be a canvas, path, glyph or function, got {}", caller, art.type_name()).into())
     }
@@ -976,38 +1211,14 @@ fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Co
         match &node.kind {
             Kind::Rule => {
                 let style = role.expect("rules have roles").style();
-                let (c, e) = (inner.center(), inner.extents());
-                let line = if e.x >= e.y {
-                    StrokePath::line(PVec::new(inner.mins.x, c.y), PVec::new(inner.maxs.x, c.y))
-                } else {
-                    StrokePath::line(PVec::new(c.x, inner.mins.y), PVec::new(c.x, inner.maxs.y))
-                };
+                let line = penwork::rule(&inner, node.extras.rule);
                 keep_clear(&mut avoid, node, outer, &line.points_within());
                 draw(&mut canvas, line, style)?;
             }
             Kind::Figure(name) | Kind::Band(name) => {
-                let art = content.art.get(name.as_str()).cloned().ok_or_else(|| {
-                    let mut names: Vec<&str> = content.art.keys().map(|k| k.as_str()).collect();
-                    names.sort();
-                    format!("{}: there's no art named '{}'; art: {}", caller, name, names.join(", "))
-                })?;
                 let style = role.expect("art has a role").style();
-                let strokes = if let Some(f) = art.clone().try_cast::<FnPtr>() {
-                    // Made to measure: drawn as it comes.
-                    let made = f.call_within_context::<Dynamic>(ctx, (Dynamic::from_map(rect_map(inner)),))
-                        .map_err(|e| format!("{}: {}", caller, e))?;
-                    art_strokes(&caller, &made, style, rng)?
-                } else {
-                    let strokes = art_strokes(&caller, &art, style, rng)?;
-                    let from = bounds_of(&strokes);
-                    if from.mins.x > from.maxs.x {
-                        Vec::new()
-                    } else if let Kind::Band(_) = node.kind {
-                        band(&strokes, from, inner, node.turn)
-                    } else {
-                        strokes.into_iter().map(|s| Stroke { path: fitted(&s.path, from, inner), ..s }).collect()
-                    }
-                };
+                let how = if let Kind::Band(_) = node.kind { Fit::Band(node.turn) } else { Fit::Whole };
+                let strokes = art_into(ctx, &caller, content, name, style, inner, how, rng)?;
                 let points: Vec<PVec> = strokes.iter().flat_map(|s| s.path.points_within()).collect();
                 keep_clear(&mut avoid, node, outer, &points);
                 // Gone over already, as they were drawn.
@@ -1021,6 +1232,8 @@ fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Co
                 let style = role.style().clone();
                 let text_style = role.text.clone();
                 let Some(text) = slot_text(content, node, role, &labels, i, symdict, rng)? else { continue };
+                // What an initial's frame and crown take up, for text to wrap round.
+                let mut framed = Vec::new();
                 let (set, consumed) = if let Kind::Initial(_) = node.kind {
                     // The next letter, filling the box, in its ink.
                     let glyphs = text.glyphs();
@@ -1031,7 +1244,21 @@ fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Co
                     let scale = (inner.extents().x * 2.0 / hull.extents().x).min(inner.extents().y * 2.0 / hull.extents().y);
                     glyph.scale_by(scale);
                     glyph.set_position(inner.center() - hull.center() * glyph.scale() / 2.0);
-                    draw(&mut canvas, glyph.placed_strokepath(), &text.styled.look(text.start + k).ink.on(&caller, &style)?)?;
+                    let ink = text.styled.look(text.start + k).ink.on(&caller, &style)?;
+                    super::glyphs::add_fills(&mut canvas, std::slice::from_ref(&glyph), &ink, &mut rng.borrow_mut())?;
+                    draw(&mut canvas, glyph.placed_strokepath(), &ink)?;
+                    let over_ink = |look: &Option<Dynamic>| -> RhaiResult<Style> {
+                        look.as_ref().map_or(Ok(ink.clone()), |l| Style::given(&caller, l, &ink))
+                    };
+                    if let Some((crown, look)) = &node.extras.boxed {
+                        let frame = penwork::crowned_box(&outer, *crown);
+                        framed = frame.points_within();
+                        draw(&mut canvas, frame, &over_ink(look)?)?;
+                    }
+                    if let Some((length, look)) = &node.extras.filigree {
+                        let length = length.unwrap_or(3.0 * outer.extents().y);
+                        draw(&mut canvas, penwork::filigree(&outer, length), &over_ink(look)?)?;
+                    }
                     (vec![glyph], k + 1)
                 } else {
                     let text_style = text_style.ok_or_else(|| format!("{}: its role '{}' needs a type with a 'glyph_scale'", caller, node.role))?;
@@ -1041,7 +1268,7 @@ fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Co
                     text.styled.draw(&mut canvas, &setting, text.start, &style, &avoid, text_style.clearance, &mut *rng.borrow_mut())?;
                     (setting.placed, setting.consumed)
                 };
-                let points: Vec<PVec> = set.iter().flat_map(|g| g.footprint()).collect();
+                let points: Vec<PVec> = set.iter().flat_map(|g| g.footprint()).chain(framed).collect();
                 keep_clear(&mut avoid, node, outer, &points);
                 if let Kind::Initial(name) = &node.kind {
                     let flow = content.flow(name)?;
@@ -1053,27 +1280,65 @@ fn typeset_page(ctx: &NativeCallContext, root: &Node, n: usize, content: &mut Co
             _ => {}
         }
     }
-    // Then the flows, in order.
-    for (i, node) in nodes.iter().enumerate() {
-        let Kind::Flow(name) = &node.kind else { continue };
+    // Then the flows, in order, and then their notes, as far as the flows
+    // have gone.
+    let flows_then_notes = nodes.iter().enumerate().filter(|(_, n)| matches!(n.kind, Kind::Flow(_)))
+        .chain(nodes.iter().enumerate().filter(|(_, n)| matches!(n.kind, Kind::Notes(_))));
+    for (i, node) in flows_then_notes {
+        let (Kind::Flow(name) | Kind::Notes(name)) = &node.kind else { continue };
         let caller = format!("typeset: page {}'s {}", n, node.kind.describe());
         let role = roles[i].as_ref().expect("text slots have roles");
         let style = role.style().clone();
         let text_style = role.text.clone().ok_or_else(|| format!("{}: its role '{}' needs a type with a 'glyph_scale'", caller, node.role))?;
         let Some(text) = slot_text(content, node, role, &labels, i, symdict, rng)? else { continue };
+        let inner = placed[i].inner;
         if text.glyphs().is_empty() {
+            // A slot the flow never reaches: all of it filled.
+            if let Some(filler) = &node.extras.filler {
+                fill_rest(ctx, &caller, &mut canvas, content, filler, inner, text_style.size, rng)?;
+            }
             continue;
         }
         let avoid = avoiding_paint(&avoid, role.style());
-        let mut setting = set_slot(placed[i].inner, &text_style, role, text.glyphs(), text.chars, text.paragraph_start, &avoid, rng);
+        let mut setting = set_slot(inner, &text_style, role, text.glyphs(), text.chars, text.paragraph_start, &avoid, rng);
         role.jitter().apply(&mut setting.placed, &mut *rng.borrow_mut());
         text.styled.draw(&mut canvas, &setting, text.start, &style, &avoid, text_style.clearance, &mut *rng.borrow_mut())?;
-        let flow = content.flow(name)?;
+        let flow = match node.kind {
+            Kind::Notes(_) => &mut content.notes.iter_mut().find(|(n, _)| n == name).expect("set notes are a flow's").1.state,
+            _ => content.flow(name)?,
+        };
         flow.cursor += setting.consumed;
         flow.paragraph_start = setting.paragraph_start;
         moved |= setting.consumed > 0;
+        // The flow ends here: what's left under its text filled.
+        if let Some(filler) = &node.extras.filler && flow.remaining() == 0 {
+            let slack = (inner.extents().y - setting.height).max(0.0) * role.settings.paragraph.valign();
+            let gap = filler.gap.unwrap_or(text_style.size);
+            let top = inner.mins.y + slack + setting.height + gap;
+            if top < inner.maxs.y {
+                let rest = Aabb::new(PVec::new(inner.mins.x, top), inner.maxs);
+                fill_rest(ctx, &caller, &mut canvas, content, filler, rest, text_style.size, rng)?;
+            }
+        }
     }
     Ok((canvas, moved))
+}
+
+/// A filler's art in what's left of a slot, `rest`, if it's at least the
+/// filler's `min` tall (or two of the flow's glyph scales): in the role of
+/// the art's name, as a figure's would be.
+#[allow(clippy::too_many_arguments)]
+fn fill_rest(ctx: &NativeCallContext, caller: &str, canvas: &mut CanvasData, content: &Content, filler: &Filler, rest: Aabb, size: f32, rng: &Stream) -> RhaiResult<()> {
+    if rest.extents().y < filler.min.unwrap_or(2.0 * size) || rest.extents().x <= 0.0 {
+        return Ok(());
+    }
+    let style = content.roles.get(&filler.art).cloned().unwrap_or_default().style;
+    let caller = format!("{}'s filler", caller);
+    for stroke in art_into(ctx, &caller, content, &filler.art, &style, rest, Fit::Tiles(filler.tile), rng)? {
+        check_finite("typeset", &stroke.path)?;
+        canvas.strokes.push(stroke);
+    }
+    Ok(())
 }
 
 /// Set text in a slot: fitted if its role says, and placed down the box as
@@ -1150,23 +1415,29 @@ fn typeset(ctx: NativeCallContext, layout: &mut Layout, content: Map, symdict: &
     let stream = Stream::new(rng.borrow_mut().stream());
     let rng = &stream;
     let mut pages = Array::new();
+    // What's left of each flow and of each flow's notes, named.
+    let left = |content: &Content, count: bool| -> Vec<String> {
+        let flows = content.flows.iter().map(|(name, f)| (format!("'{}'", name), f.remaining()));
+        let notes = content.notes.iter().map(|(name, n)| (format!("'{}' notes", name), n.state.remaining()));
+        flows.chain(notes).filter(|(_, r)| *r > 0).map(|(name, r)| if count { format!("{} ({} characters)", name, r) } else { name }).collect()
+    };
     for n in 0.. {
-        if content.flows.iter().all(|(_, f)| f.remaining() == 0) && n > 0 {
+        if left(&content, false).is_empty() && n > 0 {
             break;
         }
         if n >= content.max_pages {
-            let left: Vec<String> = content.flows.iter().filter(|(_, f)| f.remaining() > 0).map(|(name, f)| format!("'{}' ({} characters)", name, f.remaining())).collect();
-            return Err(format!("{}: still text left after {} pages (max_pages): {}", caller, n, left.join(", ")).into());
+            return Err(format!("{}: still text left after {} pages (max_pages): {}", caller, n, left(&content, true).join(", ")).into());
         }
         let mut info = Map::new();
         info.insert("width".into(), Dynamic::from(content.width as f64));
         info.insert("height".into(), Dynamic::from(content.height as f64));
         info.insert("flows".into(), Dynamic::from_map(content.flows.iter().map(|(name, f)| (name.into(), Dynamic::from(f.remaining() as i64))).collect()));
+        info.insert("notes".into(), Dynamic::from_map(content.notes.iter().map(|(name, n)| (name.into(), Dynamic::from(n.state.remaining() as i64))).collect()));
         info.insert("art".into(), Dynamic::from_array(content.art.keys().map(|k| Dynamic::from(k.to_string())).collect()));
         info.insert("options".into(), Dynamic::from_map(layout.options.clone()));
         let root = layout.page(&ctx, n, info)?;
         let (mut canvas, moved) = typeset_page(&ctx, &root, n, &mut content, symdict, rng)?;
-        let left: Vec<String> = content.flows.iter().filter(|(_, f)| f.remaining() > 0).map(|(name, _)| format!("'{}'", name)).collect();
+        let left = left(&content, false);
         if !moved && !left.is_empty() {
             return Err(format!("{}: page {} sets none of what's left of flow(s) {}; give them slots, or more room", caller, n, left.join(", ")).into());
         }
@@ -1191,7 +1462,7 @@ pub fn register(engine: &mut Engine, symdict: Rc<FontBook>, rng: SharedRng, layo
     }
     type Leaf = fn(String) -> Kind;
     for (name, make) in [
-        ("flow", Kind::Flow as Leaf), ("label", Kind::Label as Leaf), ("initial", Kind::Initial as Leaf),
+        ("flow", Kind::Flow as Leaf), ("notes", Kind::Notes as Leaf), ("label", Kind::Label as Leaf), ("initial", Kind::Initial as Leaf),
         ("figure", Kind::Figure as Leaf), ("band", Kind::Band as Leaf),
     ] {
         engine.register_fn(name, move |text: &str| Node::new(name, make(text.to_string()), Map::new(), Array::new()));

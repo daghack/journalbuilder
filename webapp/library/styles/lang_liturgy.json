@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "description": "the liturgy glyphs of a book of rites, in blue: a broad nib held at 40 degrees, cut wide.",
+  "color": "#3b4c9e",
+  "brush": "Fraktur",
+  "brush_size": 0.058,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "inputs": {
+    "nib.rotation": 0.7
+  },
+  "glyphset": "lang_liturgy",
+  "size": 48,
+  "line_height": 1.25,
+  "example": "rse mhn"
+}

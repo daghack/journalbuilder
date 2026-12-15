@@ -101,6 +101,12 @@ impl SpanStyle {
     fn struck() -> SpanStyle {
         SpanStyle { style: None, type_: Some(Map::from_iter([("strike".into(), true.into())]).into()) }
     }
+    /// A note's marker, unless a span says otherwise: its number small and
+    /// raised.
+    fn note() -> SpanStyle {
+        let type_ = Map::from_iter([("glyph_scale_factor".into(), Dynamic::from(0.6)), ("raise".into(), Dynamic::from(0.45))]);
+        SpanStyle { style: None, type_: Some(type_.into()) }
+    }
 }
 
 /// Named spans, by name.
@@ -187,9 +193,18 @@ pub struct Markdown {
 impl Markdown {
     fn new(source: &str, options: &Map) -> RhaiResult<Markdown> {
         const CALLER: &str = "markdown";
-        check_keys(CALLER, options, &["spans"])?;
+        check_keys(CALLER, options, &["spans", "note_number"])?;
         let spans = options.get("spans").map_or(Ok(Spans::default()), |s| Spans::from_dynamic(CALLER, s))?;
-        let markup = Markup::parse(source).map_err(|e| format!("{}: {}", CALLER, e))?;
+        let number = match options.get("note_number") {
+            None => "#".to_string(),
+            Some(n) => n.clone().into_string().ok().filter(|n| n.contains('#'))
+                .ok_or_else(|| format!("{}: 'note_number' should be a string with a # for the number, as \"(#)\"", CALLER))?,
+        };
+        let markup = Markup::parse_numbered(source, &number).map_err(|e| format!("{}: {}", CALLER, e))?;
+        Self::of_markup(markup, spans)
+    }
+    fn of_markup(markup: Markup, spans: Spans) -> RhaiResult<Markdown> {
+        const CALLER: &str = "markdown";
         let chars: Vec<char> = markup.text.chars().collect();
         let inline = markup.spans.iter().map(|span| {
             let caller = || format!("{}: [{}]", CALLER, chars[span.range.clone()].iter().collect::<String>());
@@ -203,6 +218,21 @@ impl Markdown {
     /// The text, markup taken out.
     pub(super) fn text(&self) -> &str {
         &self.markup.text
+    }
+    /// Where each of its notes' markers is in its text, by index into its
+    /// characters.
+    pub(super) fn note_markers(&self) -> Vec<usize> {
+        self.markup.notes.iter().map(|note| note.at).collect()
+    }
+    /// Its notes as one text, a paragraph each starting with its marker,
+    /// with the text's own spans; and where each ends in it, by index into
+    /// its characters. None if it has no notes.
+    pub(super) fn notes_text(&self) -> RhaiResult<Option<(Markdown, Vec<usize>)>> {
+        if self.markup.notes.is_empty() {
+            return Ok(None);
+        }
+        let (markup, ends) = self.markup.notes_text();
+        Ok(Some((Self::of_markup(markup, self.spans.clone())?, ends)))
     }
 }
 
@@ -421,7 +451,7 @@ impl Styled {
             }
         };
         let spans = spans.then(&markdown.spans);
-        let (em, strong, struck) = (SpanStyle::emphasis(), SpanStyle::strong(), SpanStyle::struck());
+        let (em, strong, struck, note) = (SpanStyle::emphasis(), SpanStyle::strong(), SpanStyle::struck(), SpanStyle::note());
         let markup = &markdown.markup;
         let chars: Vec<char> = markup.text.chars().collect();
         let mut rules = Vec::new();
@@ -440,6 +470,7 @@ impl Styled {
                 (SpanKind::Emphasis, _) => around.then(&caller, spans.get("em").unwrap_or(&em), &mut rules)?,
                 (SpanKind::Strong, _) => around.then(&caller, spans.get("strong").unwrap_or(&strong), &mut rules)?,
                 (SpanKind::Strike, _) => around.then(&caller, spans.get("struck").unwrap_or(&struck), &mut rules)?,
+                (SpanKind::Note(_), _) => around.then(&caller, spans.get("note").unwrap_or(&note), &mut rules)?,
                 (SpanKind::Settings(_), Some(inline)) => {
                     let mut state = around.clone();
                     for name in &inline.names {
@@ -462,7 +493,9 @@ impl Styled {
             let run: String = chars[k..end].iter().collect();
             let scale = scale_of(&state.type_)?;
             for mut glyph in state.type_.glyphset(caller)?.build(&run, symdict, rng) {
-                glyph.set_scale(scale);
+                // over a small capital's own scale
+                glyph.scale_by(scale);
+                glyph.set_raise(state.type_.raise());
                 if let (Some(padding), false) = (state.padding, glyph.is_blank()) {
                     glyph = glyph.with_padding(padding);
                 }
@@ -541,7 +574,10 @@ impl Styled {
             for (glyphs, path) in joined_paths(row, |k| look_at(k) != look_at(k - 1)) {
                 check_finite(caller, &path)?;
                 let ink = self.look(first + glyphs.start).ink.on(caller, style)?;
-                canvas.add_text_path(path, TextRun::of(row, glyphs), &ink, rng);
+                super::glyphs::add_fills(canvas, &row[glyphs.clone()], &ink, rng)?;
+                if !path.commands().is_empty() {
+                    canvas.add_text_path(path, TextRun::of(row, glyphs), &ink, rng);
+                }
             }
         }
         if !self.has_rules() {
@@ -559,16 +595,21 @@ impl Styled {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(&self, canvas: &mut CanvasData, setting: &Setting, start: usize, style: &Style, avoid: &AvoidanceTree, clearance: f32, rng: &mut rand::rngs::StdRng) -> RhaiResult<()> {
         const CALLER: &str = "typeset";
-        // Joined up, but not where the look changes.
+        // Joined up, but not where the look changes, nor across what isn't
+        // placed (the spaces between words).
         let look_at = |k: usize| self.look_of[start + setting.places[k].index];
+        let apart = |k: usize| setting.places[k].index != setting.places[k - 1].index + 1;
         let placed = &setting.placed[..setting.places.len().min(setting.placed.len())];
         if self.scripted.is_some() {
             self.pending.borrow_mut().extend(placed.iter().filter(|g| !g.is_blank()).cloned());
         } else {
-            for (glyphs, path) in joined_paths(placed, |k| look_at(k) != look_at(k - 1)) {
+            for (glyphs, path) in joined_paths(placed, |k| apart(k) || look_at(k) != look_at(k - 1)) {
                 check_finite(CALLER, &path)?;
                 let ink = self.look(start + setting.places[glyphs.start].index).ink.on(CALLER, style)?;
-                canvas.add_text_path(path, TextRun::of(placed, glyphs), &ink, rng);
+                super::glyphs::add_fills(canvas, &placed[glyphs.clone()], &ink, rng)?;
+                if !path.commands().is_empty() {
+                    canvas.add_text_path(path, TextRun::of(placed, glyphs), &ink, rng);
+                }
             }
         }
         self.draw_rules(CALLER, canvas, setting, start, style, Some(avoid), clearance, rng)

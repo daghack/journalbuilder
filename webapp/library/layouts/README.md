@@ -59,6 +59,10 @@ flex style, and for slots (every box but rows and columns) `role` and a
   its slots in the order they come in the tree, then on to the next page:
   what doesn't fit one slot goes on in the next. Typesetting stops when
   every flow has run out.
+  `filler: name` (or `#{ art, gap, min, tile }`) ends the slot in art
+  where its flow runs out short of its foot: under the last line, or the
+  whole slot if none of the flow reaches it; fitted whole, or `tile`
+  copies across in whole rows up from the foot.
 - `label(text, options)`: fixed text, such as a page number.
 - `initial(name, options)`: a drop cap, the next letter of a flow, filling
   its box. With `position: "absolute"` in a column alongside the flow's

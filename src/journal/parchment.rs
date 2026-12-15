@@ -1,6 +1,9 @@
-//! Parchment to render pages on (`--parchment`): a procedural texture in
-//! the manner of an old scroll, mottled and fibrous, browning toward
-//! ragged edges, drawn under a page's strokes.
+//! Paper to render pages on (`--parchment`), drawn under a page's strokes:
+//! parchment, a procedural texture in the manner of an old scroll, mottled
+//! and fibrous, browning toward ragged edges; cream paper, greyer, its
+//! edges barely darkened; or white paper as a photocopier gives it back,
+//! veined with the creases it was copied with, clouded grey, and specked
+//! with toner (`Paper`).
 //!
 //! Textures are worked out in canvas units, so they look the same at any
 //! `--scale`. Each page is a sheet of its own, seeded from its name: the
@@ -14,13 +17,50 @@ use noise::{NoiseFn, Perlin};
 use rayon::prelude::*;
 
 /// A sheet of paper on a grid of pixels from the canvas units' origin at
-/// `scale` pixels per unit: its corner and size.
+/// `scale` pixels per unit: its corner and size, and what paper it is.
 #[derive(Clone, Copy, Debug)]
 pub struct Sheet {
     pub corner: (i64, i64),
     pub size: (u32, u32),
     pub scale: f32,
     pub seed: u64,
+    pub paper: Paper,
+}
+
+/// What a page is drawn on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Paper {
+    /// An old scroll's: mottled cream and tan, browning toward ragged
+    /// edges.
+    #[default]
+    Parchment,
+    /// Cream paper, greyer and quieter, its edges barely darkened.
+    Cream,
+    /// White paper as a photocopier gives it back: veined with creases,
+    /// clouded grey, specked with toner.
+    Photocopy,
+}
+
+impl Paper {
+    /// Every paper's name, as scripts and journal.json give it.
+    pub const NAMES: [&'static str; 3] = ["parchment", "cream", "photocopy"];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Paper::Parchment => "parchment",
+            Paper::Cream => "cream",
+            Paper::Photocopy => "photocopy",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Paper> {
+        match name {
+            "parchment" => Some(Paper::Parchment),
+            "cream" => Some(Paper::Cream),
+            "photocopy" => Some(Paper::Photocopy),
+            _ => None,
+        }
+    }
 }
 
 /// The sheet, opaque.
@@ -35,7 +75,11 @@ pub fn paint(sheet: &Sheet) -> RgbaImage {
             let x = (x0 + column as i64) as f64 + 0.5;
             let y = (y0 + row as i64) as f64 + 0.5;
             let p = [x / texture.scale, y / texture.scale];
-            let [r, g, b] = texture.parchment(p);
+            let [r, g, b] = match sheet.paper {
+                Paper::Parchment => texture.parchment(p),
+                Paper::Cream => texture.cream(p),
+                Paper::Photocopy => texture.photocopy(p),
+            };
             let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
             [byte(r), byte(g), byte(b), 255]
         })
@@ -255,6 +299,36 @@ impl Texture {
         darkest
     }
 
+    /// How dark creases are at `p`: `per_cell` straight ones to a cell
+    /// `cell` units across, each up to as long, `width` units wide, faint
+    /// or dark at random.
+    fn creases(&self, p: [f64; 2], cell: f64, per_cell: i64, salt: u64, width: f64) -> f64 {
+        // At least a pixel wide, fainter for it.
+        let wide = width.max(1.1 / self.scale);
+        let faint = width / wide;
+        let (cx, cy) = ((p[0] / cell).floor() as i64, (p[1] / cell).floor() as i64);
+        let mut darkest: f64 = 0.0;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for k in 0..per_cell {
+                    let h = hash(self.seed ^ salt, (cx + dx) * 8 + k, cy + dy);
+                    let u = |n: i64| unit(hash(h, n, 3));
+                    let centre = [(cx + dx) as f64 * cell + u(1) * cell, (cy + dy) as f64 * cell + u(2) * cell];
+                    let angle = u(3) * std::f64::consts::PI;
+                    let half = 0.5 * cell * (0.35 + 0.65 * u(4));
+                    let (dir_x, dir_y) = (angle.cos(), angle.sin());
+                    let (rx, ry) = (p[0] - centre[0], p[1] - centre[1]);
+                    let along = (rx * dir_x + ry * dir_y).clamp(-half, half);
+                    let d = ((rx - along * dir_x).powi(2) + (ry - along * dir_y).powi(2)).sqrt();
+                    // Fading out toward its ends.
+                    let ends = smoothstep(half, half * 0.6, along.abs());
+                    darkest = darkest.max((0.25 + 0.75 * u(5) * u(5)) * ends * smoothstep(wide, 0.0, d) * faint);
+                }
+            }
+        }
+        darkest
+    }
+
     /// How far into the sheet `p` is from its nearest edge, roughened, and
     /// how wide the darkened border is.
     fn edge(&self, p: [f64; 2]) -> (f64, f64) {
@@ -282,6 +356,48 @@ impl Texture {
         c = mix(c, rgb(0x9C6C3C), 0.45 * smoothstep(width * 0.3, -width * 0.1, into));
         mix(c, rgb(0x5A3A1E), self.specks(p, SPECK_DENSITY))
     }
+
+    fn cream(&self, p: [f64; 2]) -> Rgb {
+        let cream = rgb(0xE2D8BF);
+        let grey = rgb(0xC9BC9E);
+        let light = rgb(0xEDE6D3);
+        let mottle = self.fbm(MOTTLE, p, 380.0, 5);
+        let cloud = self.fbm(CLOUD, p, 90.0, 5);
+        let mut c = mix(cream, grey, 0.45 * smoothstep(-0.1, 0.9, mottle) + 0.25 * smoothstep(0.3, 1.0, cloud));
+        c = mix(c, light, 0.4 * smoothstep(0.0, -0.8, mottle));
+        c = shade(c, self.tooth(p));
+        // Its edges only a little darker, and unevenly.
+        let (into, width) = self.edge(p);
+        c = mix(c, rgb(0xB9AA88), 0.35 * smoothstep(width * 0.6, -width * 0.1, into));
+        mix(c, rgb(0x4A3E30), self.specks(p, SPECK_DENSITY * 0.6))
+    }
+
+    fn photocopy(&self, p: [f64; 2]) -> Rgb {
+        let white = rgb(0xF3F2EF);
+        let grey = rgb(0xAFADAA);
+        // Clouds of grey, where the copy came out dark.
+        let cloud = self.fbm(MOTTLE, p, 330.0, 5);
+        let mut c = mix(white, grey, 0.6 * smoothstep(0.1, 1.0, cloud) + 0.14 * smoothstep(-0.4, 0.6, self.fbm(CLOUD, p, 70.0, 4)));
+        // The creases of the sheet it was copied from: long ones, and short
+        // ones among them, each bent a little.
+        let bent = [p[0] + 9.0 * self.fbm(FIBRE, p, 90.0, 2), p[1] + 9.0 * self.fbm(FIBRE, [p[0] + 211.0, p[1] - 73.0], 90.0, 2)];
+        let creases = self.creases(bent, 300.0, 5, 0x0c4e, 1.1).max(0.7 * self.creases(bent, 110.0, 3, 0x5c4e, 0.8));
+        c = mix(c, rgb(0x7C7A78), 0.7 * creases);
+        c = shade(c, 1.0 + 0.6 * (self.tooth(p) - 1.0));
+        // A grey shadow along its edges, where the lid didn't close.
+        let (_, width) = self.edge(p);
+        let into = (p[0] - self.min[0]).min(p[1] - self.min[1]).min(self.max[0] - p[0]).min(self.max[1] - p[1]);
+        c = mix(c, rgb(0xA19F9C), 0.35 * smoothstep(width * 0.3, 0.0, into) * (0.6 + 0.4 * self.fbm(EDGE, p, 120.0, 3)));
+        // Toner grit, in patches and toward its edges, and specks.
+        let gritty = (smoothstep(0.2, 1.0, self.fbm(INK, [p[0] + 733.0, p[1] - 211.0], 240.0, 3))
+            + 0.7 * smoothstep(width * 1.8, 0.0, into)).min(1.0);
+        let period = self.fine(1.5);
+        let n = 1.4 * self.layers[GRAIN].get([p[0] / period + 91.0, p[1] / period - 37.0]);
+        let threshold = 1.15 - 0.45 * gritty;
+        let fade = (1.5 * self.scale).min(1.0);
+        c = mix(c, rgb(0x2A2928), fade * (0.2 + 0.5 * gritty) * smoothstep(threshold, threshold + 0.1, n));
+        mix(c, rgb(0x1C1B1A), self.specks(p, SPECK_DENSITY * 2.5))
+    }
 }
 
 #[cfg(test)]
@@ -290,7 +406,7 @@ mod tests {
 
     #[test]
     fn paper_is_opaque_and_follows_its_seed() {
-        let sheet = Sheet { corner: (-10, 5), size: (60, 40), scale: 0.2, seed: 3 };
+        let sheet = Sheet { corner: (-10, 5), size: (60, 40), scale: 0.2, seed: 3, paper: Paper::Parchment };
         let a = paint(&sheet);
         assert_eq!(a.dimensions(), (60, 40));
         assert!(a.pixels().all(|p| p.0[3] == 255));
@@ -300,7 +416,7 @@ mod tests {
 
     #[test]
     fn ink_soaks_in_unevenly_and_only_thins() {
-        let sheet = Sheet { corner: (0, 0), size: (400, 300), scale: 1.0, seed: 9 };
+        let sheet = Sheet { corner: (0, 0), size: (400, 300), scale: 1.0, seed: 9, paper: Paper::Parchment };
         let mut image = RgbaImage::from_pixel(300, 200, image::Rgba([20, 30, 90, 255]));
         image.put_pixel(5, 5, image::Rgba([20, 30, 90, 0]));
         let mut ink = Placed { image, at: (50, 40) };

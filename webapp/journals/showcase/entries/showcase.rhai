@@ -143,7 +143,49 @@
 //             the left hand on the wall written along, and a slanted
 //             maze's way through; glyph parts, the figures glyphset's
 //             pictures styled part by part, drawn whole, and their
-//             parts toned
+//             parts toned; floods, path.flood(style, #{ holes, soft,
+//             ragged, grain, inset, offset }): colour laid flat, crisp,
+//             soft, ragged and grained, kept inside lines and out of
+//             register, and parts named fill laid flat; leaf and
+//             washes, flood's texture and wear; and papers, a page each,
+//             page.paper cream and photocopy, with new_stains,
+//             new_gutter, new_deckle and new_print_wear; book faces,
+//             glyphsets drawn for a broad flat nib, each with its text
+//             style (blackletter, rotunda, jagged_caps; missal_hand,
+//             missal_italic and lombardic versals); small capitals,
+//             notes and verse, typeset: type small_caps and raise, a
+//             run-in head, markdown's notes and note_number, notes(flow)
+//             at a column's foot and beside it, paragraph hang; and
+//             initials and rules: initial's filigree and boxed, in
+//             styles of their own, and rule's kinds; ornament: the
+//             ornaments glyphset, art::frame's corners and whole repeats
+//             (a heading's bar, turned corners) and path.band along
+//             circles, waves, lines and an arc; and interlace,
+//             art::interlace's formations, a gilded knot, rings, a plait
+//             of open bands, start and gap; geometry: geo::'s sacred
+//             figures (the Sri Yantra's parts, the flower of life,
+//             Metatron's cube, the vesica, nested polygons) and their
+//             options; faces and radial copies: path.faces washed and
+//             filled, path.radial and canvas.radial with flip, upright,
+//             alternate and phase, a rose window; sigils: lib/veve's
+//             sigils, strokes and terminals, and the veve_marks set;
+//             marks round shapes, and staffs: lib/marks' corners,
+//             on_edges and staff; and glyph blocks, and spirals:
+//             glyphset.block's rows and frames, a ring of cartouches,
+//             and lib/spirals' panel and spiral; music, written as text:
+//             music::staff's staves, keys, clefs, rests and beams;
+//             lineage trees, graph::tree and the lineage_tree
+//             illustration, and path.dashed; timelines, the timeline
+//             illustration down and across; maps, lib/map's coasts,
+//             rivers, borders, mountains, woods, towns, pointers and
+//             compass, and the map_marks glyphs; callouts and
+//             swatches, lib/callouts' aligned, around, across and
+//             swatches; the script glyphsets, lang_liturgy, missal_runes
+//             and missal_materials named by their symbol sets, and
+//             eldritch_display and eldritch_cursive written; and the
+//             layouts after the mikey_books, typeset: ritual_spread's two
+//             pages, missal_chapter, glyph_wall, seal_page and
+//             missal_title's title and contents, with flow's filler
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -5460,6 +5502,1004 @@ parted.add(pig_parts.outline.tone(0.3, fine, #{ gap: 6 }));
 parted.add(pig_parts.ear.tone(0.6, red_fine, #{ gap: 5 }));
 parted.add(toned, #{ outline: LINE, legs: LINE, far_legs: fine, hooves: fine, snout: fine, nostrils: bold, ear: red_fine, eye: bold, mouth: fine, tail: red_fine });
 book.bind("appendix", parted);
+
+// Floods: colour laid flat inside a closed shape, crisp or soft, ragged
+// or grained, shifted out of register and kept inside lines; and parts
+// named fill laid flat.
+let floods = sheet("art tools");
+floods.add(subhead("floods", TOP));
+floods.add(caption("path.flood(style) lays the style's colour flat inside a closed path, as a canvas: a ring of two circles", TOP + 50));
+floods.add(caption("has a hole (fill_rule, as for hatch), holes leaves a shape bare, and a figure's outline makes a silhouette", TOP + 84));
+let solid = #{ color: INK };
+let flood_ring = |at| new_circle(at, 95).append(new_circle(at, 50));
+let flood_star = |at| new_star(at, 105, 44, 7);
+floods.add(flood_ring.call(vec2(LEFT + 105, 440)).flood(solid));
+floods.add(new_circle(vec2(LEFT + 360, 440), 100).flood(solid, #{ holes: flood_star.call(vec2(LEFT + 360, 440)) }));
+floods.add(flood_star.call(vec2(LEFT + 615, 440)).flood(#{ color: RED }));
+let flood_pig = figures.glyph("pig", #{ scale: 250.0, position: vec2(LEFT + 870, 470) });
+floods.add(flood_pig.parts().outline.flood(solid));
+floods.add(flood_pig, #{ legs: bold, far_legs: bold, tail: bold });
+floods.add(caption("soft: 8 fades its edge, ragged: 3 makes it wander, and grain lets the paper through: 0.15, then 0.45", 610));
+floods.add(flood_ring.call(vec2(LEFT + 105, 760)).flood(solid, #{ soft: 8 }));
+floods.add(flood_star.call(vec2(LEFT + 360, 760)).flood(solid, #{ ragged: 3 }));
+floods.add(flood_star.call(vec2(LEFT + 615, 760)).flood(solid, #{ ragged: 1, grain: 0.15 }));
+floods.add(new_rectangle(vec2(LEFT + 870, 760), 200, 190).flood(#{ color: RED }, #{ grain: 0.45 }));
+floods.add(caption("inset: 4 keeps colour inside the line drawn over it; offset: vec2(7, 5) prints it out of register; soft colour,", 930));
+floods.add(caption("washing a figure part by part; and a gradient runs down the shape (vertical) or across the page (from, to)", 964));
+let wash = |colour| #{ color: colour };
+floods.add(flood_star.call(vec2(LEFT + 105, 1110)).flood(wash.call("rgba(31, 78, 122, 0.75)"), #{ inset: 4 }));
+floods.add(flood_star.call(vec2(LEFT + 105, 1110)), LINE);
+floods.add(flood_ring.call(vec2(LEFT + 360, 1110)).flood(wash.call("rgba(155, 35, 24, 0.8)"), #{ offset: vec2(7, 5), soft: 3 }));
+floods.add(flood_ring.call(vec2(LEFT + 360, 1110)), LINE);
+let flood_gull = figures.glyph("gull", #{ scale: 270.0, position: vec2(LEFT + 600, 1150) });
+let gull_parts = flood_gull.parts();
+floods.add(gull_parts.outline.flood(wash.call("rgba(138, 98, 18, 0.35)"), #{ soft: 2, offset: vec2(3, 2) }));
+floods.add(gull_parts.mantle.flood(wash.call("rgba(43, 29, 18, 0.45)"), #{ soft: 2, offset: vec2(3, 2) }));
+floods.add(flood_gull, #{ outline: LINE, lines: fine, legs: fine, mantle: fine, tips: bold, eye: bold, spot: red_bold });
+floods.add(new_rectangle(vec2(LEFT + 870, 1110), 200, 190).flood(#{ color: new_gradient([RED, GOLD, INK], #{ vertical: true }) }, #{ soft: 4 }));
+floods.add(caption("canvas.add(parts, styles) lays a part named fill, or fill_ and more, flat in its style's colour; a glyphset's", 1290));
+floods.add(caption("glyph in parts does too, under its strokes in the text's colour, wherever it's drawn", 1324));
+let versal = |at| new_rectangle(at, 70, 110).append(new_rectangle(at, 22, 62));
+for (colour, k) in [RED, GREEN, BLUE, GOLD] {
+	let at = vec2(LEFT + 60 + k * 120, 1410);
+	floods.add(#{ outline: versal.call(at), fill_body: versal.call(at) }, #{ outline: LINE, fill_body: pen(colour) });
+}
+book.bind("appendix", floods);
+
+// Leaf and washes: floods laid as metal leaf, crumpled and catching the
+// light, and as watercolour, pooled at its edges and mottled.
+let gilded = sheet("art tools");
+gilded.add(subhead("leaf and washes", TOP));
+gilded.add(caption("path.flood(style, #{ texture: \"leaf\", wear }) lays metal leaf in the style's colour, crumpled into facets", TOP + 50));
+gilded.add(caption("under a sheen: gold, gold worn (wear: 0.5) cracked and flaking, silver and copper (wear: 0.15)", TOP + 84));
+for (leaf, k) in [["#d4a640", 0.0], ["#d4a640", 0.5], ["#b9bcc0", 0.15], ["#c06a3a", 0.15]] {
+	let at = vec2(LEFT + 105 + k * 255, 420);
+	let roundel = new_circle(at, 100);
+	gilded.add(roundel.flood(#{ color: leaf[0] }, #{ texture: "leaf", wear: leaf[1] }));
+	gilded.add(roundel, LINE);
+	gilded.add(new_circle(at, 112), fine);
+}
+gilded.add(caption("texture: \"wash\" lays watercolour, pooled darker at its edge, mottled and blooming, settled in the paper;", 600));
+gilded.add(caption("its colour's alpha is how strong it is: rgba(..., 0.5), with ragged: 0.8", 634));
+for (colour, k) in ["rgba(155, 35, 24, 0.5)", "rgba(138, 98, 18, 0.5)", "rgba(31, 78, 122, 0.5)", "rgba(61, 107, 42, 0.5)"] {
+	gilded.add(new_polygon(vec2(LEFT + 105 + k * 255, 800), 105, 6).flood(#{ color: colour }, #{ texture: "wash", ragged: 0.8 }));
+}
+gilded.add(caption("washes laid over each other darken where they overlap; a ring of gold leaf round them, under its lines", 970));
+let gilt_at = vec2(W / 2, 1225);
+let gilt_ring = new_circle(gilt_at, 240).append(new_circle(gilt_at, 216));
+gilded.add(gilt_ring.flood(#{ color: "#d4a640" }, #{ texture: "leaf" }));
+gilded.add(new_circle(gilt_at, 240), LINE).add(new_circle(gilt_at, 216), LINE);
+for k in 0..6 {
+	let a = k * PI() / 3.0;
+	let shard = new_polyline([gilt_at, gilt_at + vec2(205 * cos(a), 205 * sin(a)), gilt_at + vec2(155 * cos(a + 0.9), 155 * sin(a + 0.9))], #{ closed: true });
+	gilded.add(shard.flood(#{ color: "rgba(110, 80, 190, 0.35)" }, #{ texture: "wash" }));
+	gilded.add(shard, fine);
+}
+book.bind("appendix", gilded);
+
+// Papers, a page each, with what else befalls a printed book's pages:
+// stains, its binding's shadow, a deckled edge, worn print.
+let papered = |title, paper, calls, labels, figure, effects| {
+	let art = sheet("appendix");
+	art.add(subhead(title, TOP));
+	for (line, k) in calls { art.add(caption(line, TOP + 50 + k * 34)); }
+	let hand = #{ style: TEXT, type: new_type_style(PLAIN, 26), paragraph: #{ line_height: 1.5 } };
+	art.add(write_block(LOREM + LOREM, vec2(LEFT, TOP + 225), RIGHT - LEFT, hand).canvas);
+	art.add(write_block(LOREM.sub_string(0, 230), vec2(LEFT, 1080), 520, hand).canvas);
+	art.add(figure);
+	for label in labels { art.add(write(label[0], label[1], label[2], 20)); }
+	art.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
+	let page = new_page(#{ size: vec2(W, H), paper: paper }).add(art);
+	for effect in effects { page.add(effect); }
+	book.add("appendix", page);
+};
+
+let papered_disc = |at| {
+	let art = new_canvas();
+	let disc = new_circle(at, 150);
+	art.add(disc, LINE).add(disc.hatch(9.0, #{ angle: 0.6 }), pen(INK)).add(new_star(at, 90, 36, 7), pen(RED));
+	art
+};
+papered.call("cream paper", "cream", [
+	"page.paper = \"cream\" (or new_page's paper, or journal.json's): greyer, its edges barely darker; with",
+	"new_stains(#{ seed, count, size, color, strength, rim, soft, region }), new_gutter(#{ side, width, depth })",
+	"and new_deckle(#{ seed, sides, width, feather }), page.add(effect)",
+], [
+	["stains: count: 4, size: 420, color: #8f86a0", LEFT, 1030],
+	["a gutter on the left; a deckle on the other three sides", LEFT, 1400],
+], papered_disc.call(vec2(860, 1130)), [
+	new_stains(#{ seed: 3, count: 4, size: 420, color: "#8f86a0", strength: 0.35, rim: 0.5 }),
+	new_gutter(#{ side: "left", width: 180 }),
+	new_deckle(#{ sides: ["top", "right", "bottom"], seed: 2 }),
+]);
+
+let copied = new_canvas();
+let copied_pig = glyphset("figures").glyph("pig", #{ scale: 300.0, position: vec2(860, 1150) });
+copied.add(copied_pig.parts().outline.flood(#{ color: INK }));
+copied.add(copied_pig, #{ legs: LINE, far_legs: LINE, tail: LINE });
+papered.call("photocopy", "photocopy", [
+	"page.paper = \"photocopy\": white paper as a copier gives it back, creased, clouded and gritty; with",
+	"new_print_wear(#{ seed, wear, contrast, scatter }): the ink roughened, specked and pushed solid, toner",
+	"scattered near it; and smoke: new_stains with rim: 0 and soft: 90",
+], [
+	["new_print_wear(#{ scatter: 0.6 })", LEFT, 1030],
+	["new_stains(#{ color: #5d5b59, rim: 0, soft: 90, size: 520 })", LEFT, 1400],
+], copied, [
+	new_stains(#{ seed: 8, count: 5, size: 520, color: "#5d5b59", strength: 0.4, rim: 0.0, soft: 90 }),
+	new_print_wear(#{ seed: 1, scatter: 0.6 }),
+]);
+
+// Book faces: glyphsets drawn as a scribe's pen strokes, for a broad
+// flat nib, each with a text style of its name: its alphabet, then a line
+// (or a few) in its style.
+let book_faces = |title, faces| {
+	let art = sheet("appendix");
+	art.add(subhead(title, TOP));
+	art.add(caption("glyphset(name) and text_style(name): faces drawn as a scribe's strokes, each style a Fraktur nib held", TOP + 50));
+	art.add(caption("at the angle its face was drawn for, inputs: #{ \"nib.rotation\" }, pressing evenly (pressure_profile: constant)", TOP + 84));
+	let y = TOP + 170;
+	for face in faces {
+		let face_style = face.style;
+		art.add(caption(face.label, y));
+		let alphabet = face_style;
+		alphabet.type = face_style.type.changed(#{ glyph_scale: face.scale });
+		for (row, k) in face.rows { art.add(write_line(row, vec2(LEFT + 20, y + 60 + k * face.scale * 1.7), alphabet)); }
+		let below = y + 60 + face.rows.len() * face.scale * 1.7;
+		if face.block {
+			art.add(write_block(face.sample, vec2(LEFT + 20, below), RIGHT - LEFT - 40, face_style).canvas);
+		} else {
+			art.add(write_line(face.sample, vec2(LEFT + 20, below + 20), face_style));
+		}
+		y += face.height;
+	}
+	book.bind("appendix", art);
+};
+let face_rows = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,;:!?'\"()-"];
+book_faces.call("book faces", [
+	#{ style: text_style("blackletter"), label: "blackletter: textura, broken minims on diamond feet, its capitals, old-style figures and stops", scale: 30.0, rows: face_rows, sample: "Lorem ipsum dolor sit amet", block: false, height: 330 },
+	#{ style: text_style("rotunda"), label: "rotunda: round gothic, textura's sides curved, its capitals doubled with a hairline", scale: 30.0, rows: face_rows, sample: "Consectetur adipiscing elit", block: false, height: 330 },
+	#{ style: text_style("jagged_caps"), label: "jagged_caps: spurred capitals for a nib held flat, uncial A, D, E and T; lower case is set in them", scale: 34.0, rows: ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ"], sample: "LOREM IPSUM DOLOR", block: false, height: 300 },
+]);
+book_faces.call("book faces: text and versals", [
+	#{ style: text_style("missal_hand"), label: "missal_hand: a round book hand on straight stems, with an uncial d", scale: 26.0, rows: [face_rows[0], face_rows[1], face_rows[2] + " —&"], sample: LOREM.sub_string(0, 200), block: true, height: 340 },
+	#{ style: text_style("missal_italic"), label: "missal_italic: its italic, narrower and leant, a single-storey a and a looped k", scale: 26.0, rows: face_rows, sample: LOREM.sub_string(0, 200), block: true, height: 340 },
+	#{ style: text_style("lombardic"), label: "lombardic: versals, crescents and waisted stems laid flat as fill parts, hairline serifs drawn over", scale: 44.0, rows: ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ"], sample: "LOREM", block: false, height: 300 },
+]);
+
+// Typeset pages of the appendix, each with its running head and folio set
+// by its own layout (as sheet and bind draw them), so the page is one
+// canvas: running_head() gives their boxes, the folio a flow of its own.
+let bind_typeset = |pages| {
+	for page in pages {
+		book.add("appendix", page);
+	}
+};
+fn running_head() {
+	[
+		label("appendix", #{ role: "running", flex: #{ position: "absolute", text_wrap: "none", top: 75, left: 100, width: 600, height: 60 }, paragraph: #{ valign: "center" } }),
+		rule(#{ role: "running_rule", flex: #{ position: "absolute", text_wrap: "none", top: 146, left: 100, width: 1000, height: 8 } }),
+		flow("folio", #{ flex: #{ position: "absolute", text_wrap: "none", top: global::H - 100, left: global::W / 2 - 60, width: 120, height: 40 }, paragraph: #{ align: "center", valign: "center" } }),
+	]
+}
+let m3_roles = #{
+	subhead: #{ style: HEADING, type: new_type_style(LOCHE, 36) },
+	caption: #{ style: CAPTION, type: new_type_style(PLAIN, 20), paragraph: #{ line_height: 1.35 } },
+	body: #{ style: TEXT, type: new_type_style(PLAIN, 24), paragraph: #{ line_height: 1.45 } },
+	rule: #{ style: LINE },
+	running: #{ style: HEADING, type: new_type_style(LOCHE, 48) },
+	running_rule: #{ style: CAPTION },
+	folio: #{ style: CAPTION, type: new_type_style(PLAIN, 24) },
+};
+
+// Small capitals, notes and verse: a run-in head in small capitals, notes
+// at the foot of a column and beside one, and verse whose run-over lines
+// hang.
+fn notes_page(n, info) {
+	column(running_head() + [
+		flow("head", #{ role: "subhead", flex: #{ height: 50 } }),
+		flow("caps_label", #{ role: "caption" }),
+		column([
+			flow("body", #{ flex: #{ grow: 1 } }),
+			rule(#{ flex: #{ height: 8, margin: #{ right: 640 } } }),
+			notes("body", #{ flex: #{ height: 150 } }),
+		], #{ flex: #{ height: 380, gap: 8 } }),
+		flow("side_label", #{ role: "caption" }),
+		row([
+			flow("glossed", #{ flex: #{ grow: 1 } }),
+			notes("glossed", #{ role: "side", flex: #{ width: 340 } }),
+		], #{ flex: #{ height: 210, gap: 40 } }),
+		flow("verse_label", #{ role: "caption" }),
+		flow("verse", #{ flex: #{ grow: 1, margin: #{ right: 430 } } }),
+	], #{ flex: #{ padding: [195, 100, 130, 100], gap: 14 } })
+}
+bind_typeset.call(new_layout("notes", Fn("notes_page")).typeset(#{
+	width: W, height: H,
+	flows: #{
+		head: "small caps, notes and verse",
+		folio: `${book.next}`,
+		caps_label: "type: #{ small_caps: true } sets small letters as small capitals, and a span of it is a run-in head: [Lorem ipsum dolor.]{head}. A caret and a label in brackets marks a note, and starting a line, with a colon after it, writes the note; notes(\"body\") under the column sets those marked so far, numbered as their markers are, in the span note: small and raised (type raise: 0.45)",
+		body: markdown("[Lorem ipsum dolor.]{head} Sit amet, consectetur adipiscing elit,[^a] sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris[^b] nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.[^c]\n\n[^a]: Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n\n[^b]: Sed do eiusmod tempor incididunt ut *labore* et dolore.\n\n[^c]: Ut enim ad minim veniam, quis nostrud exercitation."),
+		side_label: "markdown(text, #{ note_number: \"(#)\" }) writes their numbers (1), (2), ...; a notes slot beside the text sets them as side notes, here with the span note unraised",
+		glossed: markdown("Lorem ipsum dolor sit amet,[^x] consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam,[^y] quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.\n\n[^x]: Duis aute irure dolor in reprehenderit.\n\n[^y]: In voluptate velit esse cillum dolore eu fugiat nulla pariatur.", #{ note_number: "(#)" }),
+		verse_label: "paragraph: #{ hang: 2.5 }: a line of verse that runs over goes on further in; each line a line of the text, a stanza a paragraph",
+		verse: "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod\nTempor incididunt ut labore\nEt dolore magna aliqua\n\nUt enim ad minim veniam, quis nostrud exercitation ullamco laboris\nNisi ut aliquip",
+	},
+	roles: m3_roles + #{
+		body: m3_roles.body + #{ spans: #{ head: #{ type: #{ small_caps: true }, style: #{ color: RED } } } },
+		notes: #{ style: TEXT, type: new_type_style(PLAIN, 19), paragraph: #{ line_height: 1.3, paragraph_gap: 0.3 } },
+		glossed: m3_roles.body + #{ spans: #{ note: #{ type: #{ raise: 0.0, glyph_scale_factor: 0.85 }, style: #{ color: RED } } } },
+		side: #{ style: pen(RED), type: new_type_style(PLAIN, 19, #{ italic: true }), paragraph: #{ line_height: 1.3, paragraph_gap: 0.5 }, spans: #{ note: #{ type: #{ raise: 0.0, glyph_scale_factor: 1.0, italic: false } } } },
+		verse: m3_roles.body + #{ paragraph: #{ line_height: 1.4, hang: 2.5, paragraph_gap: 0.9 } },
+	},
+}));
+
+// Initials and rules: a versal's filigree down the margin, a framed and
+// crowned initial, both in styles of their own, and each kind of rule.
+fn initials_page(n, info) {
+	let kind_row = |kind| row([
+		label(`kind: "${kind}"`, #{ role: "caption", flex: #{ width: 220 } }),
+		rule(#{ kind: kind, flex: #{ grow: 1 } }),
+	], #{ flex: #{ height: 34, gap: 20 } });
+	column(running_head() + [
+		flow("head", #{ role: "subhead", flex: #{ height: 50 } }),
+		flow("initials_label", #{ role: "caption" }),
+		row([
+			column([
+				initial("first", #{ role: "versal", flex: #{ position: "absolute", top: 6, left: 64, width: 110, height: 110 }, filigree: true }),
+				flow("first", #{ role: "body", flex: #{ grow: 1, margin: #{ left: 64 } } }),
+			], #{ flex: #{ grow: 1 } }),
+			column([
+				initial("second", #{ role: "boxed", flex: #{ position: "absolute", top: 40, left: 0, width: 100, height: 100, padding: 12 }, boxed: #{ crown: 5 } }),
+				flow("second", #{ role: "body", flex: #{ grow: 1, margin: #{ top: 40 } } }),
+			], #{ flex: #{ grow: 1 } }),
+		], #{ flex: #{ height: 400, gap: 60 } }),
+		flow("styled_label", #{ role: "caption" }),
+		column([
+			initial("third", #{ role: "versal", flex: #{ position: "absolute", top: 46, left: 64, width: 96, height: 96, padding: 10 }, filigree: #{ length: 230, style: #{ color: global::INK } }, boxed: #{ crown: 9, style: #{ color: global::INK } } }),
+			flow("third", #{ role: "body", flex: #{ grow: 1, margin: #{ left: 64, top: 46 } } }),
+		], #{ flex: #{ height: 290 } }),
+		flow("rules_label", #{ role: "caption" }),
+		kind_row.call("line"),
+		kind_row.call("double"),
+		kind_row.call("wave"),
+		kind_row.call("ornament"),
+	], #{ flex: #{ padding: [195, 100, 130, 100], gap: 14 } })
+}
+bind_typeset.call(new_layout("initials", Fn("initials_page")).typeset(#{
+	width: W, height: H,
+	flows: #{
+		head: "initials and rules",
+		folio: `${book.next}`,
+		initials_label: "initial(flow, #{ filigree: true }): a versal's pen-work, a beaded bar down the margin with a rosette at each end and sprigs to the letter; #{ boxed: #{ crown: 5 } }: a frame round it, crowned with knobbed bars, which text wraps round",
+		first: LOREM.sub_string(0, 330),
+		second: "Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.",
+		styled_label: "filigree: #{ length, style } and boxed: #{ crown, style }: drawn in styles of their own over the letter's, here near-black about a red versal",
+		third: "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.",
+		rules_label: "rule(#{ kind }): a line, two, a wave or a line broken by a lozenge between dots, scaled to the box's breadth",
+	},
+	roles: m3_roles + #{
+		versal: #{ style: text_style("lombardic").style, type: #{ glyphset: glyphset("lombardic") } },
+		boxed: #{ style: LINE, type: #{ glyphset: glyphset("jagged_caps") } },
+		rule: #{ style: new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.7, pressure_profile: "constant" }), new_handwriting_style()) },
+	},
+}));
+
+// Ornament: the ornaments glyphset's pieces, set round frames by
+// art::frame and repeated along paths by path.band.
+let ornaments = glyphset("ornaments");
+let orn_line = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let orn_ink = pen(INK);
+let orn_red = pen(RED);
+let art = sheet("appendix");
+art.add(subhead("ornament: frames and bands", TOP));
+art.add(caption("glyphset(\"ornaments\"): printer's ornament, each glyph a part fill (a woodcut's black, holes in it, black", TOP + 50));
+art.add(caption("in those) that canvas.add lays flat, and its lines over it", TOP + 84));
+let orn_names = ["rosette_tile", "cross_tile", "scroll_band", "scroll_corner", "corner_curl", "leaf_band", "leaf_spray", "fleuron", "rosette", "bead"];
+for (name, k) in orn_names {
+	let at = vec2(LEFT + 100 + (k % 5) * 200, TOP + 175 + (k / 5) * 140);
+	art.add(ornaments.glyph(name, #{ scale: 58.0, position: at }), #{ fill: if k % 2 == 0 { orn_ink } else { orn_red }, lines: orn_line });
+	art.add(write_in(name, at.x - 55, at.y + 72, 17, CAPTION, PLAIN));
+}
+let y = TOP + 420;
+art.add(caption("art::frame(center, width, height, #{ breadth, corner, edge, rules: true }): the corner mirrored into the others,", y));
+art.add(caption("the sides filled with whole repeats, their tops outward", y + 34));
+art.add(art::frame(vec2(LEFT + 190, y + 250), 380, 340, #{ breadth: 44, corner: ornaments.glyph("rosette_tile"), edge: ornaments.glyph("scroll_band"), rules: true }), #{ fill: orn_ink, lines: orn_line, rules: orn_line });
+art.add(write_in("sides: [\"top\"]: a heading's bar", LEFT + 420, y + 90, 18, CAPTION, PLAIN));
+art.add(art::frame(vec2(LEFT + 710, y + 135), 580, 40, #{ breadth: 40, sides: ["top"], corner: ornaments.glyph("scroll_corner"), edge: ornaments.glyph("scroll_band") }), #{ fill: orn_red, lines: orn_line });
+art.add(write_in("mirror: false turns the corner; gap: 8 between repeats", LEFT + 420, y + 195, 18, CAPTION, PLAIN));
+art.add(art::frame(vec2(LEFT + 710, y + 315), 580, 190, #{ breadth: 30, corner: ornaments.glyph("corner_curl"), edge: ornaments.glyph("leaf_band"), mirror: false, gap: 8 }), #{ fill: orn_red, lines: orn_line });
+let y = TOP + 870;
+art.add(caption("path.band(art, #{ breadth, gap, flip }): art repeated along a path and bent to it, its top on the path's left", y));
+let seal = vec2(LEFT + 160, y + 200);
+art.add(new_circle(seal, 150).band(ornaments.glyph("bead"), #{ breadth: 14, gap: 3 }), #{ fill: orn_ink, lines: orn_line });
+art.add(new_circle(seal, 118).band(ornaments.glyph("rosette"), #{ breadth: 26 }), #{ fill: orn_red, lines: orn_line });
+art.add(new_circle(seal, 101), orn_line);
+art.add(new_circle(seal, 135), orn_line);
+art.add(wave(LEFT + 360, RIGHT, y + 90, 90).band(ornaments.glyph("leaf_band"), #{ breadth: 40 }), #{ fill: orn_red, lines: orn_line });
+art.add(new_line(vec2(LEFT + 360, y + 180), vec2(RIGHT, y + 180)).band(ornaments.glyph("cross_tile"), #{ breadth: 48 }), #{ fill: orn_red, lines: orn_line });
+art.add(new_line(vec2(LEFT + 360, y + 255), vec2(RIGHT, y + 255)).band(ornaments.glyph("leaf_spray"), #{ breadth: 46, gap: 26 }), #{ fill: orn_ink, lines: orn_line });
+let arc = new_curve([vec2(LEFT + 360, y + 360), vec2(LEFT + 540, y + 312), vec2(LEFT + 720, y + 360)]);
+art.add(arc.band(ornaments.glyph("scroll_band"), #{ breadth: 30, flip: true }), #{ fill: orn_ink, lines: orn_line });
+art.add(write_in("flip: true", LEFT + 495, y + 385, 17, CAPTION, PLAIN));
+art.add(new_line(vec2(LEFT + 770, y + 345), vec2(RIGHT, y + 345)).band(new_circle(vec2(0, 0), 1), #{ breadth: 16, gap: 9 }), CAPTION);
+art.add(write_in("a path's band is a path", LEFT + 770, y + 385, 17, CAPTION, PLAIN));
+book.bind("appendix", art);
+
+// Interlace: bands woven over and under in turn, edged, filled, gilded.
+let gilt_edge = new_style(new_brush_style("#b07d22", "Ink Pen", #{ brush_size: 1.5, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let art = sheet("appendix");
+art.add(subhead("ornament: interlace", TOP));
+art.add(caption("art::interlace(paths, width, #{ gap, start }): each subpath a band's middle, over and under in turn wherever", TOP + 50));
+art.add(caption("bands cross: #{ fill, edges, middle }, a band going under stopping a gap short of the edges over it", TOP + 84));
+let at = |k| vec2(LEFT + 120 + k * 255, TOP + 250);
+let star_points = [];
+for k in 0..5 { star_points.push(at.call(3) + vec2(0, 8) + vec2(0, -105).rotated(k.to_float() * 4.0 * PI() / 5.0)); }
+let formations = [
+	[new_polygon(at.call(0), 100, 4), new_polygon(at.call(0), 100, 4, #{ angle: PI() / 4.0 })],
+	[new_circle(at.call(1) - vec2(42, 0), 74), new_circle(at.call(1) + vec2(42, 0), 74)],
+	[new_polygon(at.call(2) + vec2(0, -8), 108, 3, #{ angle: -PI() / 2.0 }), new_polygon(at.call(2) + vec2(0, 18), 78, 4, #{ angle: PI() / 4.0 })],
+	[new_polyline(star_points, #{ closed: true })],
+];
+for strands in formations {
+	art.add(art::interlace(strands, 12, #{ gap: 3 }), #{ edges: gilt_edge });
+}
+for (name, k) in ["two squares", "two rings", "a triangle, a square", "one strand, crossing itself"] {
+	art.add(write_in(name, at.call(k).x - 100, TOP + 390, 17, CAPTION, PLAIN));
+}
+let y = TOP + 440;
+art.add(caption("fill gilded with path.flood(style, #{ texture: \"leaf\" }), or laid flat by canvas.add with the edges and middles", y));
+let trefoil = [];
+for i in 0..72 {
+	let t = i.to_float() / 72.0 * 2.0 * PI();
+	trefoil.push(vec2(LEFT + 140, y + 225) + vec2(sin(t) + 2.0 * sin(2.0 * t), cos(t) - 2.0 * cos(2.0 * t)) * 42.0);
+}
+let knot = art::interlace(new_curve(trefoil, #{ closed: true }), 24);
+art.add(knot.fill.flood(#{ color: "#d4a640" }, #{ texture: "leaf", wear: 0.15 }));
+art.add(knot, #{ edges: orn_line });
+let merciful = art::interlace([new_circle(vec2(LEFT + 450, y + 200), 95), new_circle(vec2(LEFT + 570, y + 200), 95)], 24, #{ gap: 4 });
+art.add(merciful, #{ fill: orn_red, edges: gilt_edge });
+let rings = [];
+for k in 0..3 {
+	let a = k.to_float() * 2.0 * PI() / 3.0 - PI() / 2.0;
+	rings.push(new_circle(vec2(LEFT + 860, y + 210) + vec2(cos(a), sin(a)) * 55.0, 76));
+}
+art.add(art::interlace(rings, 18), #{ fill: orn_ink, edges: orn_line, middle: pen(RED) });
+let y = TOP + 820;
+art.add(caption("open bands are cut square at their ends: a plait of three waves", y));
+let plait = [];
+for k in 0..3 {
+	let points = [];
+	for i in 0..=60 {
+		let x = i.to_float() / 60.0;
+		points.push(vec2(LEFT + 20 + x * 960, y + 110 + 55.0 * sin(x * 6.0 * PI() + k.to_float() * 2.0 * PI() / 3.0)));
+	}
+	plait.push(new_curve(points));
+}
+art.add(art::interlace(plait, 22, #{ gap: 4 }), #{ fill: orn_red, edges: orn_line });
+let y = TOP + 1030;
+art.add(caption("start: \"under\" swaps every crossing; gap: 0 butts a band against the one over it", y));
+for (options, k) in [#{}, #{ start: "under" }, #{ gap: 0 }, #{ gap: 10 }] {
+	let c = vec2(LEFT + 120 + k * 255, y + 110);
+	art.add(art::interlace([new_circle(c - vec2(32, 0), 58), new_circle(c + vec2(32, 0), 58)], 16, options), #{ fill: orn_red, edges: orn_line });
+	art.add(write_in(["#{ }", "start: \"under\"", "gap: 0", "gap: 10"][k], c.x - 60, y + 200, 17, CAPTION, PLAIN));
+}
+book.bind("appendix", art);
+
+// Sacred geometry: geo::'s figures, each a map of parts to style apart.
+let geo_ink = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let geo_red = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.3, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let art = sheet("appendix");
+art.add(subhead("geometry: sacred figures", TOP));
+art.add(caption("geo::sri_yantra(center, radius, #{ angle }): parts triangles, bindu, circles, lotus, girdles and gate,", TOP + 50));
+art.add(caption("each styled apart with canvas.add(parts, styles), or left out", TOP + 84));
+let yc = vec2(LEFT + 240, TOP + 380);
+let yantra = geo::sri_yantra(yc, 96);
+art.add(yantra.lotus.flood(#{ color: GOLD }, #{ texture: "wash", inset: 1.5 }));
+art.add(yantra.bindu.flood(#{ color: RED }));
+art.add(yantra, #{ triangles: geo_red, bindu: geo_red, circles: geo_ink, lotus: geo_ink, girdles: geo_ink, gate: geo_ink });
+let figure_at = |k| vec2(LEFT + 650 + (k % 2) * 245, TOP + 245 + (k / 2) * 290);
+art.add(geo::flower_of_life(figure_at.call(0), 108), #{ circles: geo_ink, border: geo_red });
+art.add(geo::metatron(figure_at.call(1), 108), #{ circles: geo_ink, lines: geo_red });
+let v = geo::vesica(figure_at.call(2) - vec2(42, 0), figure_at.call(2) + vec2(42, 0));
+art.add(v.lens.flood(#{ color: RED }, #{ texture: "wash" }));
+art.add(v, #{ circles: geo_ink, lens: geo_red });
+art.add(geo::nested_polygons(figure_at.call(3), 108, [3, 4, 5, 6]), #{ polygons: geo_red, circles: geo_ink });
+for (name, k) in ["geo::flower_of_life(center, radius)", "geo::metatron(center, radius)", "geo::vesica(a, b)", "geo::nested_polygons(c, r, [3, 4, 5, 6])"] {
+	art.add(write_in(name, figure_at.call(k).x - 118, figure_at.call(k).y + 130, 15, CAPTION, PLAIN));
+}
+let y = TOP + 700;
+art.add(caption("options: flower_of_life's rings (2) and angle; metatron's and nested_polygons' angle", y));
+let variant_at = |k| vec2(LEFT + 100 + k * 200, y + 150);
+art.add(geo::flower_of_life(variant_at.call(0), 85, #{ rings: 1 }), #{ circles: geo_ink, border: geo_red });
+art.add(geo::flower_of_life(variant_at.call(1), 85, #{ rings: 3, angle: PI() / 6.0 }), #{ circles: geo_ink, border: geo_red });
+art.add(geo::metatron(variant_at.call(2), 85, #{ angle: PI() / 6.0 }), #{ circles: geo_ink, lines: geo_red });
+art.add(geo::nested_polygons(variant_at.call(3), 85, [3, 4, 5, 6, 7, 8], #{ angle: PI() }), #{ polygons: geo_red, circles: geo_ink });
+art.add(geo::vesica(variant_at.call(4) - vec2(0, 34), variant_at.call(4) + vec2(0, 34)), #{ circles: geo_ink, lens: geo_red });
+for (name, k) in ["rings: 1", "rings: 3, angle", "angle: PI() / 6", "8 sides in, angle: PI()", "a above b"] {
+	art.add(write_in(name, variant_at.call(k).x - 80, y + 255, 15, CAPTION, PLAIN));
+}
+art.add(caption("turned by angle; and only some parts styled", y + 300));
+art.add(geo::sri_yantra(vec2(LEFT + 150, y + 445), 50, #{ angle: PI() }), #{ triangles: geo_red, circles: geo_ink, gate: geo_ink });
+art.add(geo::sri_yantra(vec2(LEFT + 480, y + 445), 50), #{ triangles: geo_ink, lotus: geo_red });
+art.add(geo::sri_yantra(vec2(LEFT + 810, y + 445), 50), #{ gate: geo_red, girdles: geo_ink, bindu: geo_red });
+book.bind("appendix", art);
+
+// Faces of a drawing's lines, and copies round a centre.
+let art = sheet("appendix");
+art.add(subhead("geometry: faces and radial copies", TOP));
+art.add(caption("path.faces(#{ min_area }): the regions a path's lines close all round, each a path, outward from", TOP + 50));
+art.add(caption("the middle, a ring of them clockwise from the top: to wash, gild or fill one by one", TOP + 84));
+let face_at = |k| vec2(LEFT + 160 + k * 340, TOP + 280);
+let star = new_polygon(face_at.call(0), 150, 8, #{ step: 3 });
+let tints = [RED, GOLD, INK];
+for (face, k) in star.faces() {
+	art.add(face.flood(#{ color: tints[k % 3] }, #{ texture: "wash", inset: 1.0 }));
+}
+art.add(star, geo_ink);
+let rc = face_at.call(1);
+let rose = new_circle(rc + vec2(0, -75), 75).radial(rc, 8);
+rose.append(new_circle(rc, 150)).append(new_circle(rc, 40));
+for (face, k) in rose.faces() {
+	art.add(face.flood(#{ color: if k % 2 == 0 { RED } else { GOLD } }, #{ inset: 1.5 }));
+}
+art.add(rose, geo_ink);
+let tc = face_at.call(2);
+let triangles = geo::sri_yantra(tc, 150).triangles;
+for face in triangles.faces() {
+	if ((face.bounds().center - tc).length() / 22.0).to_int() % 2 == 0 { art.add(face.flood(#{ color: RED }, #{ inset: 1.0 })); }
+}
+art.add(triangles, geo_ink);
+for (name, k) in ["a star's facets, washed in turn", "circles round: every other pane", "a yantra's triangles, in bands"] {
+	art.add(write_in(name, face_at.call(k).x - 140, TOP + 460, 15, CAPTION, PLAIN));
+}
+let y = TOP + 520;
+art.add(caption("path.radial(center, count, #{ phase, flip, upright, alternate }), canvas.radial: count copies round", y));
+art.add(caption("center, each a count-th further round, the art itself the first, as a new path or canvas", y + 34));
+let ring_at = |k| vec2(LEFT + 120 + k * 255, y + 210);
+let comma = |c| new_curve([c + vec2(0, -100), c + vec2(30, -72), c + vec2(14, -44), c + vec2(-12, -52)]);
+art.add(comma.call(ring_at.call(0)).radial(ring_at.call(0), 12), geo_ink);
+art.add(comma.call(ring_at.call(1)).radial(ring_at.call(1), 12, #{ flip: true }), geo_ink);
+let ec = ring_at.call(2);
+let one_eye = inked_eye(art::eye(ec + vec2(0, -78), 46), RED, LINE);
+let bead = new_canvas().add(new_circle(ec + vec2(0, -78), 8), geo_red);
+art.add(one_eye.radial(ec, 12, #{ alternate: bead }));
+art.add(new_circle(ec, 40), geo_ink);
+let bl = glyphset("blackletter");
+let letter = new_canvas().add(bl.glyph("A", #{ position: ring_at.call(3) + vec2(0, -88), scale: 36 }), pen(RED));
+art.add(letter.radial(ring_at.call(3), 9, #{ upright: true, phase: 0.2 }));
+for (name, k) in ["12 copies", "flip: true", "a canvas; alternate: another", "upright: true, phase: 0.2"] {
+	art.add(write_in(name, ring_at.call(k).x - 100, y + 330, 15, CAPTION, PLAIN));
+}
+let y = TOP + 900;
+art.add(caption("a rose window: rings of copies, the second turned half a step by phase, its faces filled in turn", y));
+let wc = vec2(LEFT + 210, y + 225);
+let lace = new_circle(wc + vec2(0, -88), 46).radial(wc, 12);
+lace.append(new_circle(wc + vec2(0, -147), 19).radial(wc, 12, #{ phase: PI() / 12.0 }));
+lace.append(new_circle(wc, 175)).append(new_circle(wc, 42)).append(new_polygon(wc, 42, 6, #{ step: 2 }));
+for (face, k) in lace.faces() {
+	if k % 3 != 2 { art.add(face.flood(#{ color: [RED, GOLD][k % 3] }, #{ texture: "wash", inset: 1.5 })); }
+}
+art.add(lace, geo_ink);
+let petal = new_curve([wc + vec2(470, -20), wc + vec2(484, -60), wc + vec2(470, -110), wc + vec2(456, -60)], #{ closed: true });
+art.add(petal.radial(wc + vec2(470, 0), 12), geo_red);
+art.add(petal.scaled(vec2(0.55, 0.55)).translated(wc + vec2(470, 0) - (wc + vec2(470, 0)) * 0.55).radial(wc + vec2(470, 0), 12, #{ phase: PI() / 12.0 }), geo_ink);
+art.add(new_circle(wc + vec2(470, 0), 16), geo_ink);
+art.add(write_in("a daisy: one petal, round twice", LEFT + 560, y + 360, 15, CAPTION, PLAIN));
+book.bind("appendix", art);
+
+// Vévés: lib/veve's strokes, terminals and sigils, and the veve_marks set.
+import "lib/veve" as veve;
+import "lib/marks" as marks;
+import "lib/spirals" as spirals;
+let veve_ink = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 2.4, min_pressure: 0.7, max_pressure: 0.7, pressure_profile: "constant" }), new_handwriting_style());
+let art = sheet("appendix");
+art.add(subhead("sigils: veves", TOP));
+art.add(caption("lib/veve's sigil(center, size, #{ seed }): #{ lines, fill }, the lines in a heavy pen, the dots laid flat", TOP + 50));
+for (seed, k) in [1, 4, 6] {
+	art.add(veve::sigil(vec2(LEFT + 170 + k * 330, TOP + 290), 160, #{ seed: seed }), #{ lines: veve_ink, fill: veve_ink });
+	art.add(write_in(`seed: ${seed}`, LEFT + 135 + k * 330, TOP + 490, 15, CAPTION, PLAIN));
+}
+let y = TOP + 540;
+art.add(caption("its strokes, each a path: fringe(path, #{ gap, length, side }), dots(path, #{ gap, size }), mirror(half, x)", y));
+let cup = new_arc(vec2(LEFT + 100, y + 70), 80, 0, PI());
+art.add(cup, veve_ink).add(veve::fringe(cup, #{ gap: 14, length: 18 }), veve_ink);
+let comb = wave(LEFT + 250, LEFT + 470, y + 120, 28);
+art.add(comb, veve_ink).add(veve::fringe(comb, #{ side: 0, gap: 18, length: 24 }), veve_ink);
+let dc = vec2(LEFT + 620, y + 120);
+art.add(veve::dots(new_circle(dc, 72), #{ gap: 15, size: 3.6 }).flood(#{ color: INK }));
+let inner = new_circle(dc, 44);
+art.add(inner, veve_ink).add(veve::fringe(inner, #{ side: -1, gap: 13, length: 13 }), veve_ink);
+let half = new_curve([vec2(LEFT + 860, y + 50), vec2(LEFT + 920, y + 70), vec2(LEFT + 940, y + 140), vec2(LEFT + 900, y + 180)]);
+art.add(veve::mirror(half.append(veve::fern(vec2(LEFT + 900, y + 180), vec2(LEFT + 860, y + 215), #{ count: 4 })), LEFT + 860), veve_ink);
+for (name, k) in [["fringe(cup)", 40], ["side: 0", 300], ["dots; side: -1 within", 540], ["mirror(half, x)", 800]] {
+	art.add(write_in(name[0], LEFT + name[1], y + 250, 15, CAPTION, PLAIN));
+}
+let y = TOP + 830;
+art.add(caption("what lines end in, size long: cross, trefoil, fork, fern, ring, or by name terminal(kind, at, size, angle);", y));
+art.add(caption("ray(from, to, kind, size) is a line ending in one", y + 34));
+for (kind, k) in ["cross", "trefoil", "fork", "fern", "ring"] {
+	let x = LEFT + 70 + k * 200;
+	art.add(veve::ray(vec2(x, y + 240), vec2(x, y + 130), kind, 46), veve_ink);
+	art.add(write_in(kind, x - 25, y + 270, 15, CAPTION, PLAIN));
+}
+let y = TOP + 1130;
+art.add(caption("symbol_set(\"veve_marks\"): eight marks of theirs, to set among words or round a sigil", y));
+let set = symbol_set("veve_marks");
+let all = [];
+for k in 0..set.base { all.push(k); }
+let marks_row = set.glyphs(all);
+for (g, k) in marks_row {
+	g.scale = 64.0;
+	g.position = vec2(LEFT + 50 + k * 125, y + 95);
+}
+art.add(marks_row, set);
+book.bind("appendix", art);
+
+// Marks round shapes, and staffs.
+let art = sheet("appendix");
+art.add(subhead("marks round shapes, and staffs", TOP));
+art.add(caption("lib/marks' corners(path) and on_edges(path, count), each place #{ at, out, angle }: out the way", TOP + 50));
+art.add(caption("away from the shape, to set a glyph, a terminal or a word there", TOP + 84));
+let oc = vec2(LEFT + 200, TOP + 330);
+let octagon = new_polygon(oc, 130, 8);
+let gilt_band = art::interlace(octagon, 12);
+art.add(gilt_band.fill.flood(#{ color: GOLD }, #{ texture: "leaf", wear: 0.15 }));
+art.add(gilt_band, #{ edges: orn_line });
+for (m, k) in marks::corners(octagon) {
+	art.add(bl.glyph(["A", "G", "L", "A", "N", "O", "M", "E"][k], #{ position: m.at + m.out * 42, scale: 48 }), pen(RED));
+}
+for m in marks::on_edges(octagon, 2) {
+	art.add(veve::cross(m.at + m.out * 20, 26, m.angle), geo_ink);
+}
+let hc = vec2(LEFT + 560, TOP + 330);
+let heptagram = new_polygon(hc, 140, 7, #{ step: 2 });
+art.add(heptagram, geo_red);
+let lang = glyphset("lang");
+for (m, k) in marks::corners(heptagram) {
+	art.add(lang.glyph("abcdefg"[k], #{ position: m.at + m.out * 36, scale: 52, rotation: m.angle + PI() / 2.0 }), geo_ink);
+}
+let open = wave(LEFT + 760, RIGHT - 20, TOP + 330, 120);
+art.add(open, geo_ink);
+for m in marks::corners(open) {
+	art.add(veve::terminal("trefoil", m.at, 30, m.angle), geo_ink);
+}
+for m in marks::on_edges(open, 5) {
+	art.add(new_line(m.at, m.at + m.out * 14), geo_red);
+}
+for (name, k) in [["glyphs at its corners, crosses on its edges, facing out", 0], ["a star's points", 470], ["an open path: its ends", 700]] {
+	art.add(write_in(name[0], LEFT + name[1], TOP + 540, 15, CAPTION, PLAIN));
+}
+let y = TOP + 600;
+art.add(caption("marks::staff(from, to, glyphs, style, #{ size, gap, ends, end_size, glyph_style }): glyphs strung on a", y));
+art.add(caption("stem, turned to run along it, the stem broken round each: a canvas", y + 34));
+let staff_glyphs = lang.glyphs("odbqpo");
+for (end, k) in ["ring", "bar", "dot", "none"] {
+	let x = LEFT + 40 + k * 110;
+	art.add(marks::staff(vec2(x, y + 530), vec2(x, y + 130), staff_glyphs, geo_red, #{ ends: end, glyph_style: geo_ink }));
+	art.add(write_in(`ends: "${end}"`, x - 40, y + 600, 15, CAPTION, PLAIN));
+}
+// Two rings woven, a medallion each side, staffs from them.
+let mc = vec2(LEFT + 720, y + 350);
+let woven = art::interlace([new_circle(mc + vec2(0, -70), 120), new_circle(mc + vec2(0, 70), 120)], 18, #{ gap: 3 });
+art.add(woven.fill.flood(#{ color: GOLD }, #{ texture: "leaf", wear: 0.1 }));
+art.add(woven, #{ edges: geo_red });
+for side in [-1.0, 1.0] {
+	let medallion = mc + vec2(side * 190, 0);
+	art.add(new_circle(medallion, 42), geo_red);
+	art.add(bl.glyph(if side < 0.0 { "R" } else { "V" }, #{ position: medallion, scale: 48 }), pen(RED));
+	let from = medallion + vec2(0, -side * 46);
+	art.add(marks::staff(from, from + vec2(0, -side * 210), lang.glyphs("oqdbo"), geo_red, #{ ends: "ring", glyph_style: geo_red }));
+}
+art.add(write_in("staffs from medallions, round two rings woven", LEFT + 540, y + 600, 15, CAPTION, PLAIN));
+book.bind("appendix", art);
+
+// Glyph blocks, and spiral panels.
+let el = glyphset("eldritch");
+let art = sheet("appendix");
+art.add(subhead("glyph blocks, and spirals", TOP));
+art.add(caption("glyphset.block(text, #{ rows, frame, corner, inset, gap, squeeze, aspect }): a few glyphs composed", TOP + 50));
+art.add(caption("into one, each stretched to its cell, framed: a glyph to place, turn, set in rings; parts glyph and frame", TOP + 84));
+for (text, k) in ["ab", "cde", "fghi", "jklmn", "opqrst"] {
+	art.add(el.block(text, #{ position: vec2(LEFT + 70 + k * 135, TOP + 200), scale: 110 }), #{ glyph: geo_ink, frame: geo_red });
+}
+art.add(el.block("uv", #{ position: vec2(LEFT + 745, TOP + 200), scale: 110, frame: "square", rows: [1, 1] }), geo_ink);
+art.add(el.block("wxy", #{ position: vec2(LEFT + 860, TOP + 200), scale: 110, frame: "oval", aspect: 0.62, rows: [1, 1, 1] }), geo_ink);
+art.add(el.block("za", #{ position: vec2(LEFT + 965, TOP + 200), scale: 110, frame: "none", squeeze: false }), geo_red);
+for (name, k) in [["2 to 6 glyphs, rows by how many", 0], ["square, rows: [1, 1]", 640], ["oval, aspect", 815], ["none, squeeze: false", 905]] {
+	art.add(write_in(name[0], LEFT + name[1], TOP + 280, 15, CAPTION, PLAIN));
+}
+let rc = vec2(LEFT + 230, TOP + 545);
+let cartouche = new_canvas().add(el.block("nom", #{ position: rc + vec2(0, -190), scale: 64 }), #{ glyph: geo_ink, frame: geo_ink });
+art.add(cartouche.radial(rc, 14));
+art.add(new_circle(rc, 150), geo_ink).add(new_polygon(rc, 150, 3), geo_red);
+for (text, k) in ["ab", "cdq", "efgh", "ij", "klm"] {
+	art.add(el.block(text, #{ position: vec2(LEFT + 520, TOP + 380 + k * 82), scale: 74, frame: "square" }), geo_ink);
+}
+art.add(write_in("a ring of them, canvas.radial; a column", LEFT + 60, TOP + 800, 15, CAPTION, PLAIN));
+let y = TOP + 840;
+art.add(caption("lib/spirals' spiral(center, radius, #{ turns, angle, clockwise, inner }), pack(region, #{ sizes, gap, seed,", y));
+art.add(caption("count }) and panel(region, #{ spacing, rings, ... }): spirals in circles packed into a shape", y + 34));
+let box = new_rectangle(vec2(LEFT + 300, y + 250), 560, 300);
+art.add(box.band(ornaments.glyph("bead"), #{ breadth: 16, gap: 3 }), #{ fill: orn_ink, lines: orn_line });
+art.add(spirals::panel(new_rectangle(vec2(LEFT + 300, y + 250), 520, 260), #{ seed: 3, sizes: [10, 60] }), geo_ink);
+for (o, k) in [#{ turns: 4 }, #{ turns: 7, clockwise: false }, #{ turns: 3, inner: 26 }] {
+	art.add(spirals::spiral(vec2(LEFT + 720 + (k % 2) * 170, y + 150 + (k / 2) * 190), 62, o), geo_ink);
+}
+art.add(write_in("turns: 4", LEFT + 680, y + 235, 15, CAPTION, PLAIN));
+art.add(write_in("turns: 7, clockwise: false", LEFT + 790, y + 235, 15, CAPTION, PLAIN));
+art.add(write_in("turns: 3, inner: 26", LEFT + 660, y + 425, 15, CAPTION, PLAIN));
+book.bind("appendix", art);
+
+// Music, engraved from text.
+let staff_line = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 0.9, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let note_pen = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let red_note = new_style(new_brush_style(RED, "Ink Pen", #{ brush_size: 1.4, min_pressure: 0.6, max_pressure: 0.6, pressure_profile: "constant" }), new_handwriting_style());
+let music_styles = #{ staff: staff_line, bars: staff_line, signs: note_pen, notes: note_pen, fill: note_pen, fill_signs: note_pen };
+let art = sheet("appendix");
+art.add(subhead("music, written as text", TOP));
+art.add(caption("music::staff(text, at, width, #{ space, spacing, justify, glyphs }): ABC notation engraved on staves,", TOP + 50));
+art.add(caption("each line a staff: parts staff, bars, signs, notes, fill and fill_signs, for canvas.add", TOP + 84));
+let dirge = "M:3/4\nL:1/8\nK:A\ne2 A2 B2 | c2 e2 {a}e2 | dc B2 cd | e2 fe d2 | (cB A2) cd |\n"
+	+ "e2 fe d2 | cB c2 A2 :: {a}e2 fe dc | B2 cd e2 | (3fed c2 B2 |\n"
+	+ "A2 cB AG | A4- A2 | d2 cB A2 | HA6 |]";
+art.add(music::staff(dirge, vec2(LEFT, TOP + 160), RIGHT - LEFT, #{ space: 10 }), music_styles);
+let y = TOP + 520;
+for (line, k) in ["M:3/4  L:1/8  K:A   (the time, the unit note, the key)", "e2 A2 B2   c2 e2 {a}e2   dc B2 cd   (notes, lengths, a grace note)", "(cB A2) slurs, :: repeats, (3fed a triplet, A4- a tie, H a fermata"] {
+	art.add(write_in(line, LEFT, y + k * 30, 18, TEXT, PLAIN));
+}
+let y = TOP + 640;
+art.add(caption("the bass clef and a flat key, accidentals, chords and rests; #{ justify: false } sets each bar", y));
+art.add(caption("at its own room; a red pen for the notes, the staff in ink", y + 34));
+let bass = "M:C\nL:1/8\nK:Bb bass\n[B,,D,F,]4 z2 F,,G,, | A,,B,,C,D, _E,2 =E,2 | F,4 z4 | ^F,2 G,A, B,2 z2 |\n"
+	+ "D,2 .F,2 !accent!B,,2 z2 | z8 | [D,F,]2 z2 z4 | B,,8 |]";
+art.add(music::staff(bass, vec2(LEFT, y + 130), RIGHT - LEFT, #{ space: 9, justify: false }), music_styles + #{ notes: red_note, fill: red_note });
+let y = TOP + 990;
+art.add(caption("rests, sixteenths, grace notes and dotted rhythms, in 6/8, at #{ space: 7 }", y));
+let jig = "M:6/8\nL:1/8\nK:D\n{g}f2e d2B | A>BA F2A | d/e/f/g/a/b/ a2f | z3 z2 c | (3ddd d2 z/ z/ z | d6 |]";
+art.add(music::staff(jig, vec2(LEFT, y + 90), RIGHT - LEFT, #{ space: 7 }), music_styles);
+book.bind("appendix", art);
+
+// Lineages: a tree layout, and the lineage_tree illustration.
+let art = sheet("appendix");
+art.add(subhead("lineage trees", TOP));
+art.add(caption("graph::tree(graph, sizes, #{ gap, level_gap, direction }): a Graph's ways from parent to child", TOP + 50));
+art.add(caption("as a tidy tree: points, size, depths, and each way's line; a second parent goes round (red)", TOP + 84));
+let kin = graph::parse("Ada -> Bel\nAda -> Cy\nBel -> Dee\nBel -> Eli\nCy -> Fen\nCy -> Gil\nHal -> Ivo\nHal -> Fen\nIvo -> Jo");
+let boxes = [];
+for n in kin.nodes { boxes.push([54, 26]); }
+for (direction, k) in ["down", "right"] {
+	let laid = graph::tree(kin, boxes, #{ gap: 14, level_gap: 30, direction: direction });
+	let origin = vec2(LEFT + k * 520, TOP + 150);
+	for (p, n) in laid.points {
+		let at = origin + vec2(p[0], p[1]);
+		art.add(new_rectangle(at, 54, 26), LINE);
+		let name = write_in(kin.nodes[n].name, 0, 0, 16, TEXT, PLAIN);
+		art.add(name.translate_by(at - name.bounds().center));
+	}
+	for e in laid.edges {
+		let points = [];
+		for p in e.points { points.push(origin + vec2(p[0], p[1])); }
+		art.add(new_polyline(points), if e.tree { LINE } else { pen(RED) });
+	}
+	art.add(write_in(`direction: "${direction}"`, origin.x, TOP + 440, 18, CAPTION, PLAIN));
+}
+let y = TOP + 500;
+art.add(caption("illustration(\"lineage_tree\", #{ ... }): a lineage, roots marked, A -- B a doubtful (dashed) descent", y));
+let traditions = graph::parse("The Solemn Strider -> Catherine of Dalbrook\nCatherine of Dalbrook -> Marcus the Bloody\nCatherine of Dalbrook -> Everard the Kind\n"
+	+ "Marcus the Bloody -> The Cateye\nMarcus the Bloody -> Lennart of the Fens\nEverard the Kind -> Ronan the Pale\nThe Cateye -> The Sixteen Thorns\n"
+	+ "The Crimson Pine Witches -> Veloria of Ewell\nVeloria of Ewell -> Mad Alys\nVeloria of Ewell -> Lupine of Tyor\nMad Alys -> Arlo the Cruel\nLupine of Tyor -> Ronan the Pale\nLupine of Tyor -- Dennira the Pyre\n"
+	+ "The Curse of Asis -> Zora the Maiden\nThe Curse of Asis -> Roux of the Crescent\nZora the Maiden -> Ezra, Prince of Thieves\nRoux of the Crescent -> Red Adeline\nRoux of the Crescent -> Synack the Rope");
+let names = #{ style: TEXT, type: new_type_style(PLAIN, 19.0), paragraph: new_paragraph_style(#{ align: "center" }) };
+let lineage = illustration("lineage_tree", #{ width: RIGHT - LEFT, height: 640.0, name_width: 116.0, gap: 14.0, level_gap: 46.0, mark_size: 26.0 }).run(#{ graph: traditions, name_style: names })[0];
+art.add(lineage.translate_by(vec2(LEFT, y + 70)));
+art.add(caption("path.dashed(dash, gap, #{ fit }): the path in dashes, as a new path", BOTTOM - 120));
+art.add(wave(LEFT, LEFT + 420, BOTTOM - 40, 40).dashed(12, 6), LINE);
+art.add(new_circle(vec2(LEFT + 560, BOTTOM - 40), 34).dashed(14, 8, #{ fit: true }), pen(RED));
+art.add(new_polyline([vec2(LEFT + 660, BOTTOM - 10), vec2(LEFT + 760, BOTTOM - 70), vec2(LEFT + 880, BOTTOM - 10)]).dashed(5, 5), LINE);
+art.add(write_in("12, 6", LEFT + 440, BOTTOM - 10, 16, CAPTION, PLAIN));
+art.add(write_in("fit", LEFT + 612, BOTTOM - 10, 16, CAPTION, PLAIN));
+book.bind("appendix", art);
+
+// Timelines.
+let art = sheet("appendix");
+art.add(subhead("timelines", TOP));
+art.add(caption("illustration(\"timeline\", #{ direction, from, to, step, suffix, length, lane, gap, bar, ruled }): lives", TOP + 50));
+art.add(caption("as bars against a scale of years, in as few lanes as fit; entries a line each, Name: from-to", TOP + 84));
+let house = "Catherine of Dalbrook: 577-711\nAmbrose of Danah: 604-695\nMarcus the Bloody: 615-735\nChymeric Raulen: 701-1408\n"
+	+ "Galvea: 673-786\nAmbrose the Strayed: 621-780\nLennart of the Fens: 703-860\nThe Sixteen Thorns: 791-951\nRed Adeline: 751-877\n"
+	+ "The Burning: 790\nMarguerite the Crustaceous: 777-964\nVeloria of Ewell: 951-1053\nThe Unnamed: 1120-1360\nSynack the Rope: 1157-1220\nMad Alys: 851-1061";
+let tl = illustration("timeline", #{ width: RIGHT - LEFT, height: 820.0, length: 700.0, step: 100, suffix: "V", lane: 92.0, name_size: 15.0, year_size: 14.0 });
+art.add(tl.run(#{ entries: house })[0].translate_by(vec2(LEFT, TOP + 140)));
+let y = TOP + 960;
+art.add(caption("#{ direction: \"across\" }, entries as #{ name, from, to }, a moment with no to; ruled: false", y));
+let ages = [#{ name: "The First Kings", from: 1, to: 340 }, #{ name: "The Long Winter", from: 300, to: 420 }, #{ name: "The Founding", from: 412 },
+	#{ name: "The Second Kings", from: 430, to: 760 }, #{ name: "The Schism", from: 690, to: 900 }, #{ name: "The Flood", from: 905 }];
+let across = illustration("timeline", #{ direction: "across", width: RIGHT - LEFT, height: 360.0, length: 940.0, step: 100, lane: 64.0, ruled: false, name_size: 16.0 });
+art.add(across.run(#{ entries: ages })[0].translate_by(vec2(LEFT, y + 60)));
+book.bind("appendix", art);
+
+// Maps.
+import "lib/map" as map;
+let map_pen = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.1, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style());
+let map_fine = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 0.6, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style());
+let river_pen = new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 1.5, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style());
+let map_text = #{ style: new_style(new_brush_style(INK, "Ink Pen", #{ brush_size: 0.9, min_pressure: 0.6, max_pressure: 0.9, pressure_profile: "constant" }), new_handwriting_style()), type: new_type_style(glyphset("missal_italic"), 16.0) };
+let map_caps = map_text + #{ type: new_type_style(PLAIN, 18.0) };
+let mo = #{ pen: map_pen, fine: map_fine, text: map_text };
+let art = sheet("appendix");
+art.add(subhead("maps", TOP));
+art.add(caption("lib/map: coast and shore, river, border, mountains, forest, town, pointer, compass, lettering and", TOP + 50));
+art.add(caption("strew, from the map_marks glyphset; marks drawn farthest first, the nearer covering them", TOP + 84));
+let land = map::coast([vec2(292, 430), vec2(437, 360), vec2(590, 400), vec2(726, 350), vec2(870, 430), vec2(896, 660), vec2(845, 900), vec2(913, 1060),
+	vec2(726, 1110), vec2(522, 1090), vec2(360, 1100), vec2(267, 960), vec2(335, 740), vec2(250, 570)], #{ seed: 4, rough: 0.26 });
+art.add(land, map_pen);
+art.add(map::shore(land, 6.0), map_fine);
+art.add(map::river([vec2(360, 620), vec2(462, 680), vec2(539, 740), vec2(590, 800)], #{ seed: 2 }), river_pen);
+art.add(map::river([vec2(886, 700), vec2(786, 780), vec2(726, 860), vec2(675, 960), vec2(624, 1090)], #{ seed: 5 }), river_pen);
+art.add(map::river([vec2(277, 920), vec2(360, 890), vec2(437, 920), vec2(480, 970)], #{ seed: 7, step: 9.0 }), river_pen);
+art.add(map::border([vec2(624, 860), vec2(675, 960), vec2(726, 1110)], #{}), map_pen);
+art.add(map::border([vec2(360, 1100), vec2(437, 980), vec2(522, 960)], #{}), map_pen);
+art.add(map::border([vec2(480, 400), vec2(522, 520)], #{}), map_pen);
+art.add(map::mountains([vec2(437, 550), vec2(556, 530), vec2(675, 560), vec2(760, 640), vec2(777, 760), vec2(743, 860)], mo + #{ seed: 3, size: [26.0, 40.0], spacing: 0.45, band: 30.0 }));
+art.add(map::mountains([vec2(335, 1000), vec2(437, 1020), vec2(556, 1060)], mo + #{ seed: 8, size: [20.0, 30.0], spacing: 0.5, band: 16.0 }));
+art.add(map::forest(new_circle(vec2(360, 470), 34), mo + #{ seed: 1, size: 10.0 }));
+art.add(map::forest(new_polyline([vec2(480, 700), vec2(539, 690), vec2(556, 740), vec2(496, 750)], #{ closed: true }), mo + #{ seed: 2, size: 10.0 }));
+art.add(map::forest(new_circle(vec2(828, 800), 38), mo + #{ seed: 3, size: 11.0, names: ["pine"] }));
+art.add(map::forest(new_circle(vec2(394, 1000), 26), mo + #{ seed: 4, size: 10.0 }));
+art.add(map::town(vec2(335, 740), "Dis", mo));
+art.add(map::town(vec2(573, 640), "Cathay", mo + #{ kind: "castle", side: "below" }));
+art.add(map::town(vec2(794, 460), "Urgos", mo + #{ kind: "city" }));
+art.add(map::pointer(vec2(110, 640), "SALAIREA", PI(), mo + #{ text: map_caps }));
+art.add(map::pointer(vec2(1080, 420), "EVASHA", 0.0, mo + #{ text: map_caps }));
+art.add(map::compass(vec2(1030, 1170), mo + #{ size: 100.0 }));
+art.add(map::lettering("Kingdom of CATHAY", vec2(556, 800), mo));
+art.add(map::lettering("Kingdom of BRAYAN", vec2(335, 860), mo));
+art.add(map::lettering("The Rill-Sea", vec2(160, 450), mo));
+art.add(map::lettering("the eastern reach", vec2(80, 100), mo + #{ along: new_curve([vec2(888, 480), vec2(917, 570), vec2(917, 660)]), offset: 16.0 }));
+art.add(map::strew(new_rectangle(vec2(208, 900), 140, 360), "wave", mo + #{ seed: 1, count: 8, avoid: land.copy().offset(14.0) }));
+art.add(map::strew(new_circle(vec2(658, 1000), 40), "marsh", mo + #{ seed: 2, count: 5, size: 14.0 }));
+let y = BOTTOM - 150;
+art.add(caption("the map_marks glyphs, one of each, drawn with map::marks", y));
+let row = [];
+for (name, k) in ["mountain", "peak", "hill", "tree", "pine", "town", "city", "castle", "marsh", "wave", "compass", "pointer"] {
+	let size = if name == "compass" { 30.0 } else if name == "pointer" { 36.0 } else if name in ["town", "city"] { 30.0 } else if name == "castle" { 26.0 } else { 34.0 };
+	let at = vec2(LEFT + 40 + k * 84, if name in ["mountain", "peak", "hill", "tree", "pine", "marsh", "wave"] { y + 110 } else { y + 90 });
+	row.push(#{ name: name, at: at, size: size });
+	art.add(write_in(name, LEFT + 10 + k * 84, y + 140, 14, CAPTION, PLAIN));
+}
+art.add(map::marks(row, mo));
+book.bind("appendix", art);
+
+// Callouts and swatches.
+import "lib/callouts" as callouts;
+let co = #{ pen: LINE, text: #{ style: TEXT, type: new_type_style(PLAIN, 18.0) } };
+let art = sheet("appendix");
+art.add(subhead("callouts and swatches", TOP));
+art.add(caption("lib/callouts' aligned(points, labels, x, #{ gap, align, leaders, clear }): labels in a column, each", TOP + 50));
+art.add(caption("as high as its point as the others let it be; around(points, labels, tree, o): clear of a tree", TOP + 84));
+let figure = glyphset("figures").glyph("scarecrow", #{ scale: 520.0, position: vec2(LEFT + 330, TOP + 420) });
+let figure_parts = figure.parts();
+let figure_styles = #{};
+for k in figure_parts.keys() { figure_styles[k] = LINE; }
+art.add(figure_parts, figure_styles);
+let spots = [vec2(LEFT + 330, TOP + 190), vec2(LEFT + 330, TOP + 240), vec2(LEFT + 330, TOP + 330), vec2(LEFT + 330, TOP + 346), vec2(LEFT + 330, TOP + 430), vec2(LEFT + 330, TOP + 520)];
+for s in spots { art.add(new_circle(s, 9), pen(RED)); }
+art.add(callouts::aligned(spots, ["Spirit", "Wisdom", "Truth", "Love", "Resolve", "Pleasure"], LEFT + 170, co));
+art.add(callouts::aligned(spots, ["crown", "brow", "throat", "heart", "navel", "root"], LEFT + 500, co + #{ align: "left", leaders: true }));
+art.add(write_in("leaders: false; align: \"left\", leaders: true", LEFT, TOP + 720, 16, CAPTION, PLAIN));
+// Around: a ring of points round a star.
+let hub = vec2(LEFT + 800, TOP + 400);
+let star = new_polygon(hub, 150, 7, #{ step: 3 });
+art.add(star, LINE);
+let tree = new_avoidance_tree().add(star, #{ margin: 6 });
+let tips = [];
+for k in 0..7 { tips.push(hub + vec2(0, -150).rotated(k * 2.0 * PI() / 7.0)); }
+for t in tips { art.add(new_circle(t, 5), pen(RED)); }
+art.add(callouts::around(tips, ["Salt", "Sulphur", "Mercury", "Ash", "Brine", "Gall", "Vitriol"], tree, co + #{ distance: 18.0 }));
+art.add(write_in("around: the star's points, leaders, each label clear of the rest", LEFT + 580, TOP + 720, 16, CAPTION, PLAIN));
+let y = TOP + 790;
+art.add(caption("across(y, x0, x1, #{ avoid, clear, left, right, over }): rules broken round a figure, labelled", y));
+let body = new_circle(vec2(LEFT + 500, y + 200), 90);
+let halo = new_circle(vec2(LEFT + 500, y + 90), 40);
+art.add(body, pen(RED)).add(halo, pen(RED));
+let shape = body.copy().union(halo);
+art.add(callouts::across(y + 90, LEFT, RIGHT, co + #{ avoid: shape, left: "Words of Power", right: "Chanting Voice", over: "verbal components" }));
+art.add(callouts::across(y + 180, LEFT, RIGHT, co + #{ avoid: shape, left: "Red Letters", right: "Staves of Mad Alys", over: "written components" }));
+art.add(callouts::across(y + 260, LEFT, RIGHT, co + #{ avoid: shape, left: "Implements", right: "Cutting", over: "ritual items" }));
+let y = BOTTOM - 110;
+art.add(caption("swatches(colors, at, #{ size, gap, names, across }): colour laid flat in squares, named", y));
+art.add(callouts::swatches([BLUE, "#5c3f8f", GREEN, "#3f9a4c", INK, "#f2efe6", GOLD, RED], vec2(LEFT, y + 30), co + #{ names: ["azurite", "violet", "verdigris", "malachite", "lamp black", "lead white", "ochre", "madder"], size: 30.0 }));
+book.bind("appendix", art);
+
+// The script glyphsets, each named by the symbol set of its name.
+let scripts = sheet("appendix");
+scripts.add(subhead("script glyphsets, named", TOP));
+scripts.add(caption("glyphsets lang_liturgy, missal_runes and missal_materials, each glyph named by the symbol set of its", TOP + 50));
+scripts.add(caption("name (symbol_set(name).names), drawn in its style's pen: text_style(name, #{ color })", TOP + 84));
+let y = TOP + 150;
+for row in [
+	["lang_liturgy", "rsemhnuovxgl", text_style("lang_liturgy", #{ color: RED }).style, 6, 34.0, 150.0],
+	["missal_runes", "abcdefghijklmnopqrstuvwxy", text_style("missal_runes", #{ color: RED }).style, 9, 28.0, 118.0],
+	["missal_materials", "abcdefghijklm", text_style("missal_materials", #{ color: INK }).style, 7, 30.0, 124.0],
+] {
+	let gs = glyphset(row[0]);
+	let names = symbol_set(row[0]).names;
+	let ink = row[2];
+	scripts.add(write_in(`glyphset("${row[0]}"), symbol_set("${row[0]}")`, LEFT, y, 20, CAPTION, PLAIN));
+	let cell = (RIGHT - LEFT) / row[3];
+	for k in 0..row[1].len() {
+		let at = vec2(LEFT + cell * ((k % row[3]).to_float() + 0.5), y + 30 + row[4] + row[5] * (k / row[3]).to_float());
+		scripts.add(gs.glyph(row[1].sub_string(k, 1), #{ position: at, scale: row[4] }), ink);
+		let name = names[k];
+		scripts.add(write_in(name, at.x - name.len() * 4.6, at.y + row[4] + 24, 16, CAPTION, PLAIN));
+	}
+	y += 40 + row[5] * ((row[1].len() + row[3] - 1) / row[3]).to_float();
+}
+book.bind("appendix", scripts);
+
+// The eldritch display glyphs and cursive, written.
+let written = sheet("appendix");
+written.add(subhead("script glyphsets, written", TOP));
+let display = text_style("eldritch_display", #{ color: INK });
+let cursive = text_style("eldritch_cursive", #{ color: INK });
+written.add(caption("glyphset(\"eldritch_display\"): display glyphs, a to z, tall, boxed and hooked, in its style's fine pen", TOP + 50));
+written.add(write_line("abcdefghijklm", vec2(LEFT, TOP + 150), #{ style: display.style, type: new_type_style(glyphset("eldritch_display"), 56.0) }));
+written.add(write_line("nopqrstuvwxyz", vec2(LEFT, TOP + 260), #{ style: display.style, type: new_type_style(glyphset("eldritch_display"), 56.0) }));
+written.add(write_line("lorem ipsum dolor sit amet", vec2(LEFT, TOP + 360), #{ style: display.style, type: new_type_style(glyphset("eldritch_display"), 40.0) }));
+let y = TOP + 450;
+written.add(caption("glyphset(\"eldritch_cursive\"): a cipher cursive, a to z, each word written in one stroke (joins),", y));
+written.add(caption("set apart at the spaces between words, in text_style(\"eldritch_cursive\")", y + 34));
+written.add(write_line("abcdefghijklm nopqrstuvwxyz", vec2(LEFT, y + 130), #{ style: cursive.style, type: new_type_style(glyphset("eldritch_cursive"), 56.0) }));
+// The music glyphset's signs by name, as music::staff draws them.
+written.add(caption("glyphset(\"music\"): what music::staff engraves with, each sign by its name", y + 680));
+for (name, k) in ["treble", "bass", "sharp", "flat", "natural", "rest_quarter", "rest_eighth", "head", "head_open", "fermata", "coda"] {
+	written.add(glyphset("music").glyph(name, #{ position: vec2(LEFT + 40 + k * 90, y + 770), scale: 110 }), pen(INK));
+}
+for (line, k) in ["lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do", "eiusmod tempor incididunt ut labore et dolore magna aliqua.", "Ut enim ad minim veniam, quis nostrud exercitation ullamco", "laboris nisi ut aliquip ex ea commodo consequat. Duis aute", "irure dolor in reprehenderit in voluptate velit esse cillum", "dolore eu fugiat nulla pariatur."] {
+	written.add(write_line(line, vec2(LEFT, y + 240 + k * 72), #{ style: cursive.style, type: new_type_style(glyphset("eldritch_cursive"), 40.0) }));
+}
+book.bind("appendix", written);
+
+// The layouts after the mikey_books, each typeset at the showcase's page
+// size on the pages after this one, which names the calls that set them.
+let laid = sheet("appendix");
+laid.add(subhead("layouts after the books", TOP));
+laid.add(caption("five library layouts, typeset on the pages that follow, in the book faces:", TOP + 50));
+let y = TOP + 120;
+for said in [
+	"layout(\"ritual_spread\"): a rite over two facing pages; its rite runs short and ends in its filler",
+	"layout(\"missal_chapter\"): a chapter, its notes at the columns' feet, a short column's filler tiled",
+	"layout(\"glyph_wall\"): a wall of glyph text round the hole's art, four dots making a diamond",
+	"layout(\"seal_page\"): a seal, a line of display glyphs, the text and a row of cartouches",
+	"layout(\"missal_title\"): a title page, then the contents, in a frame of bands",
+]{
+	laid.add(write_in(said, LEFT, y, 18, CAPTION, PLAIN));
+	y += 44;
+}
+y += 30;
+laid.add(caption("flow(name, #{ filler }): art ending a slot its flow runs out short in, fitted whole or tiled", y));
+laid.add(caption("across (#{ art, gap, min, tile }); a slot none of the flow reaches is filled whole", y + 34));
+book.bind("appendix", laid);
+
+fn layout_pages(pages) {
+	for p in pages {
+		this.add("appendix", p);
+	}
+}
+
+// ritual_spread: a rite over two facing pages.
+let liturgy_pen = text_style("lang_liturgy", #{ color: RED }).style;
+let rite_body = text_style("plain_hand", #{ size: 24.0, color: INK });
+let rite_roundel = new_canvas().add(new_circle(vec2(0, 0), 100), pen(RED)).add(new_circle(vec2(0, 0), 92), LINE)
+	.add(glyphset("lang_liturgy").glyph("m", #{ position: vec2(0, 0), scale: 52 }), liturgy_pen);
+let rite_diagram = new_canvas().add(new_circle(vec2(0, 0), 300), LINE).add(new_circle(vec2(0, 0), 250), LINE)
+	.add(new_polygon(vec2(0, 0), 250, 7, #{ step: 3, angle: -PI() / 2.0 }), pen(RED));
+for (key, k) in ["r", "s", "e", "h", "n", "u", "v"] {
+	rite_diagram.add(glyphset("lang_liturgy").glyph(key, #{ position: vec2(0, -275).rotated(k * 2.0 * PI() / 7.0), scale: 18 }), liturgy_pen);
+}
+let rite_frame = new_canvas().add(art::frame(vec2(0, 0), 1040, 1440, #{ breadth: 36, corner: ornaments.glyph("scroll_corner"), edge: ornaments.glyph("scroll_band") }), #{ fill: pen(INK), lines: LINE });
+let rite_filler = new_canvas();
+for k in 0..3 { rite_filler.add(ornaments.glyph("fleuron", #{ position: vec2(0, k * 120), scale: 50 }), pen(RED)); }
+book.layout_pages(layout("ritual_spread", #{ width: W, height: H }).typeset(#{
+	name: "ritual_spread",
+	flows: #{
+		title: "Lorem Ipsum",
+		components: "dolor sit amet\nconsectetur\nadipiscing elit",
+		notes: LOREM,
+		rite: LOREM,
+		liturgy: "rse\nmhn\nuov\nxgl",
+		diagram_title: "Tempor Incididunt",
+	},
+	roles: #{
+		title: text_style("blackletter", #{ size: 64.0, color: INK }),
+		heading: text_style("blackletter", #{ size: 30.0, color: RED }),
+		components: rite_body, notes: rite_body, rite: rite_body,
+		liturgy: text_style("lang_liturgy", #{ size: 54.0, color: RED }),
+		diagram_title: text_style("blackletter", #{ size: 54.0, color: INK }),
+		folio: #{ style: CAPTION, type: new_type_style(PLAIN, 22) },
+		bar: #{ style: pen(INK) }, frame: #{ style: LINE }, roundel: #{ style: LINE }, diagram: #{ style: LINE }, filler: #{ style: pen(RED) },
+	},
+	art: #{ bar: ornaments.glyph("scroll_band"), roundel: rite_roundel, diagram: rite_diagram, frame: rite_frame, filler: rite_filler },
+}));
+
+// missal_chapter: a chapter, its short column ending in tiles.
+let missal_arch = new_path().move_to(vec2(-100, 160)).line_to(vec2(-100, 0))
+	.cubic_to(vec2(-100, -55), vec2(-55, -100), vec2(0, -100)).cubic_to(vec2(55, -100), vec2(100, -55), vec2(100, 0))
+	.line_to(vec2(100, 160)).close();
+let missal_cut = new_canvas().add(new_circle(vec2(0, -10), 60), LINE).add(new_circle(vec2(0, -46), 14).radial(vec2(0, -10), 8), pen(RED))
+	.add(new_line(vec2(-100, 70), vec2(100, 70)), LINE).add(new_line(vec2(0, 70), vec2(0, 160)), LINE);
+book.layout_pages(layout("missal_chapter", #{ width: W, height: H, woodcut: 0.5 }).typeset(#{
+	name: "missal_chapter",
+	flows: #{
+		title: "LOREM IPSUM",
+		subtitle: "Dolor sit amet",
+		body: markdown(LOREM + "[^1]\n\n" + LOREM + "\n\n" + LOREM + "\n\n[^1]: Consectetur adipiscing elit."),
+		caption: "Sed do eiusmod tempor",
+	},
+	roles: #{
+		title: text_style("jagged_caps", #{ size: 76.0, color: RED }),
+		subtitle: text_style("blackletter", #{ size: 34.0, color: INK }),
+		body: text_style("missal_hand", #{ size: 26.0, color: INK }) + #{ paragraph: #{ align: "justify" } },
+		notes: text_style("missal_italic", #{ size: 20.0, color: RED }),
+		caption: text_style("missal_hand", #{ size: 24.0, color: RED }),
+		folio: #{ style: CAPTION, type: new_type_style(PLAIN, 22) },
+		initial: #{ style: pen(RED), type: #{ glyphset: glyphset("lombardic") } },
+		rule: #{ style: pen(RED) }, woodcut: #{ style: LINE }, arch: #{ style: pen(RED) }, filler: #{ style: pen(RED) },
+	},
+	art: #{ woodcut: missal_cut, arch: missal_arch, filler: ornaments.glyph("rosette_tile") },
+}));
+
+// glyph_wall: glyph text round a diamond.
+let wall_hole = new_canvas();
+for k in 0..4 { wall_hole.add(new_circle(vec2(0, -200).rotated(k * PI() / 2.0), 6).flood(#{ color: INK })); }
+wall_hole.add(new_circle(vec2(0, 0), 110), pen(RED)).add(new_polygon(vec2(0, 0), 105, 7, #{ step: 2, angle: -PI() / 2.0 }), LINE);
+let wall_side = new_canvas();
+for (w, k) in ["ab", "cde", "fg", "hij", "kl", "mno", "pq", "rst", "uv"] {
+	wall_side.add(el.block(w, #{ position: vec2(0, k * 150), scale: 60 }), #{ glyph: LINE, frame: pen(RED) });
+}
+book.layout_pages(layout("glyph_wall", #{ width: W, height: H }).typeset(#{
+	name: "glyph_wall",
+	flows: #{ wall: (LOREM + LOREM + LOREM + LOREM + LOREM + LOREM).sub_string(0, 2350) },
+	roles: #{ wall: text_style("fine_glyphs", #{ size: 26.0, color: INK }), hole: #{ style: LINE }, sidebar: #{ style: LINE } },
+	art: #{ hole: wall_hole, sidebar: wall_side },
+}));
+
+// seal_page: a vévé over its words.
+let seal_art = new_canvas().add(veve::sigil(vec2(0, 0), 300, #{ seed: 4 }), #{ lines: veve_ink, fill: veve_ink });
+let seal_foot = new_canvas();
+for (w, k) in ["uv", "wxy", "za", "bcd", "ef", "ghi"] {
+	seal_foot.add(el.block(w, #{ position: vec2(k * 150, 0), scale: 60 }), #{ glyph: LINE, frame: pen(RED) });
+}
+book.layout_pages(layout("seal_page", #{ width: W, height: H }).typeset(#{
+	name: "seal_page",
+	flows: #{ caption: "lorem ipsum dolor sit amet", text: LOREM + "\n\n" + LOREM },
+	roles: #{
+		caption: text_style("eldritch_display", #{ size: 40.0, color: RED }),
+		text: text_style("eldritch_cursive", #{ size: 32.0, color: INK }),
+		seal: #{ style: veve_ink }, foot: #{ style: LINE },
+	},
+	art: #{ seal: seal_art, foot: seal_foot },
+}));
+
+// missal_title: the front matter, a title page and the contents.
+book.layout_pages(layout("missal_title", #{ width: W, height: H }).typeset(#{
+	name: "missal_title",
+	flows: #{
+		title: "LOREM IPSUM",
+		subtitle: "Dolor sit amet, consectetur adipiscing",
+		imprint: "Sed do eiusmod tempor",
+		contents: "I. Lorem ipsum\nII. Dolor sit amet\nIII. Consectetur\nIV. Adipiscing elit",
+	},
+	roles: #{
+		title: text_style("jagged_caps", #{ size: 96.0, color: RED }),
+		subtitle: text_style("blackletter", #{ size: 40.0, color: INK }),
+		imprint: text_style("missal_italic", #{ size: 28.0, color: RED }),
+		heading: text_style("jagged_caps", #{ size: 56.0, color: RED }),
+		contents: text_style("missal_hand", #{ size: 32.0, color: INK }),
+		strip: #{ style: pen(RED) }, side: #{ style: pen(INK) }, ornament: #{ style: pen(RED) },
+	},
+	art: #{ strip: ornaments.glyph("rosette"), side: ornaments.glyph("leaf_band"), ornament: new_polygon(vec2(0, 0), 60, 8, #{ step: 3 }) },
+}));
 
 // ---- the title page and the contents, which go first ----
 

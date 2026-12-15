@@ -18,6 +18,13 @@
 //!   `true` or `false`, a map of settings in braces, or text: quoted, or up
 //!   to the next comma or closing brace, with brackets kept together, so
 //!   `hsla(0, 80%, 40%, 0.9)` is one value.
+//! - `[^label]` marks a note: it's written as the note's number (or as a
+//!   format gives it, `(#)` writing `(3)`), the notes numbered from 1 in the
+//!   order their markers come, as a span of its own. The note is a paragraph
+//!   of its own, anywhere in the text, starting `[^label]:` at the start of
+//!   a line and running to the next blank line, marked up as the text is
+//!   (but with no notes of its own); it's taken out of the text. A marker of
+//!   no note, or a note with no marker, is an error.
 //! - A backslash before any of `` \ * _ ~ [ ] { } `` writes it as it is.
 //!
 //! Spans nest, each inside the one around it. What their settings mean is
@@ -33,6 +40,18 @@ pub struct Markup {
     pub text: String,
     /// Every span, each after the span around it.
     pub spans: Vec<Span>,
+    /// Its notes, by number.
+    pub notes: Vec<Note>,
+}
+
+/// A note: where its marker is (its first, if it's marked more than once),
+/// by index into the text's characters, the marker as written, and the
+/// note's text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub at: usize,
+    pub marker: String,
+    pub text: Markup,
 }
 
 /// A stretch of the text that the markup styles.
@@ -55,6 +74,8 @@ pub enum SpanKind {
     Strike,
     /// `[text]{settings}`, the settings in the order given.
     Settings(Vec<(String, Value)>),
+    /// `[^label]`: a note's marker, its number written; the note's number.
+    Note(usize),
 }
 
 /// A setting's value.
@@ -83,10 +104,60 @@ impl Markup {
     /// read (`[text]{color: }`); other markup that doesn't make sense is
     /// written as it is.
     pub fn parse(source: &str) -> Result<Markup, String> {
-        let mut parser = Parser { chars: source.chars().collect(), pos: 0, text: Vec::new(), spans: Vec::new() };
+        Self::parse_numbered(source, "#")
+    }
+
+    /// Parse marked-up text, its notes' numbers written as `number` writes
+    /// them, `#` standing for the number.
+    pub fn parse_numbered(source: &str, number: &str) -> Result<Markup, String> {
+        let (source, labels) = take_notes(source)?;
+        let mut parser = Parser { chars: source.chars().collect(), pos: 0, text: Vec::new(), spans: Vec::new(), labels, marked: Vec::new(), number: number.to_string(), in_note: false };
         let end = parser.chars.len();
         parser.inline(None, None, end)?;
-        Ok(Markup { text: parser.text.into_iter().collect(), spans: parser.spans })
+        if let Some((label, _)) = parser.labels.iter().find(|(label, _)| !parser.marked.iter().any(|(l, _)| l == label)) {
+            return Err(format!("the note [^{}] isn't marked anywhere in the text", label));
+        }
+        let mut notes = Vec::new();
+        for (k, (label, at)) in parser.marked.iter().enumerate() {
+            let source = parser.labels.iter().find(|(l, _)| l == label).map(|(_, text)| text.as_str()).unwrap_or_default();
+            let mut inner = Parser { chars: source.chars().collect(), pos: 0, text: Vec::new(), spans: Vec::new(), labels: Vec::new(), marked: Vec::new(), number: number.to_string(), in_note: true };
+            let end = inner.chars.len();
+            inner.inline(None, None, end).map_err(|e| format!("in the note [^{}]: {}", label, e))?;
+            let text = Markup { text: inner.text.into_iter().collect(), spans: inner.spans, notes: Vec::new() };
+            notes.push(Note { at: *at, marker: number.replace('#', &(k + 1).to_string()), text });
+        }
+        Ok(Markup { text: parser.text.into_iter().collect(), spans: parser.spans, notes })
+    }
+
+    /// Its notes as one text, a paragraph each, each starting with its
+    /// marker (a span of its own) and a space; and where each ends in it,
+    /// by index into its characters.
+    pub fn notes_text(&self) -> (Markup, Vec<usize>) {
+        let (mut text, mut spans, mut ends) = (String::new(), Vec::new(), Vec::new());
+        let mut length = 0;
+        for (k, note) in self.notes.iter().enumerate() {
+            if k > 0 {
+                text.push_str("\n\n");
+                length += 2;
+            }
+            let marker = note.marker.chars().count();
+            spans.push(Span { range: length..length + marker, parent: None, kind: SpanKind::Note(k + 1) });
+            text.push_str(&note.marker);
+            text.push(' ');
+            length += marker + 1;
+            let first = spans.len();
+            for span in &note.text.spans {
+                spans.push(Span {
+                    range: span.range.start + length..span.range.end + length,
+                    parent: span.parent.map(|p| p + first),
+                    kind: span.kind.clone(),
+                });
+            }
+            text.push_str(&note.text.text);
+            length += note.text.text.chars().count();
+            ends.push(length);
+        }
+        (Markup { text, spans, notes: Vec::new() }, ends)
     }
 
     /// For each character of the text, the innermost span it's in, if any.
@@ -100,6 +171,48 @@ impl Markup {
         }
         owner
     }
+}
+
+/// The text without its notes' paragraphs, and the notes, by label: a note
+/// starts `[^label]:` at the start of a line and runs to the next blank
+/// line, its lines joined by spaces.
+fn take_notes(source: &str) -> Result<(String, Vec<(String, String)>), String> {
+    let mut rest = String::new();
+    let mut notes: Vec<(String, String)> = Vec::new();
+    // Whether the lines being read are a note's.
+    let mut in_note = false;
+    // Blank lines after a note, kept back: dropped if another note or the
+    // end comes next, so notes set apart by blank lines leave none behind.
+    let mut held = String::new();
+    for line in source.split_inclusive('\n') {
+        let opens = line.strip_prefix("[^").and_then(|l| l.find("]:").map(|end| (l[..end].to_string(), l[end + 2..].trim().to_string())));
+        match opens {
+            Some((label, text)) if !label.is_empty() && !label.contains([']', '[']) => {
+                if notes.iter().any(|(l, _)| *l == label) {
+                    return Err(format!("the note [^{}] is written twice", label));
+                }
+                notes.push((label, text));
+                in_note = true;
+                held.clear();
+            }
+            _ if in_note && !line.trim().is_empty() => {
+                let text = &mut notes.last_mut().expect("in a note").1;
+                text.push(' ');
+                text.push_str(line.trim());
+            }
+            _ if !notes.is_empty() && (in_note || !held.is_empty()) && line.trim().is_empty() => {
+                in_note = false;
+                held.push_str(line);
+            }
+            _ => {
+                in_note = false;
+                rest.push_str(&held);
+                held.clear();
+                rest.push_str(line);
+            }
+        }
+    }
+    Ok((rest, notes))
 }
 
 /// A closing mark the parser is looking for.
@@ -121,6 +234,14 @@ struct Parser {
     /// The text so far, markup taken out.
     text: Vec<char>,
     spans: Vec<Span>,
+    /// The notes, by label, and the labels marked so far, in order, each
+    /// with where its first marker is.
+    labels: Vec<(String, String)>,
+    marked: Vec<(String, usize)>,
+    /// How a note's number is written, `#` standing for it.
+    number: String,
+    /// Whether it's reading a note, which can't have notes.
+    in_note: bool,
 }
 
 impl Parser {
@@ -194,6 +315,12 @@ impl Parser {
                         self.pos += 1;
                     }
                 }
+                '[' if self.at(i + 1) == Some('^') => {
+                    if !self.marker(parent, end)? {
+                        self.text.push('[');
+                        self.pos += 1;
+                    }
+                }
                 '[' => {
                     if !self.bracketed(parent, end)? {
                         self.text.push('[');
@@ -224,6 +351,35 @@ impl Parser {
         self.text.truncate(text);
         self.spans.truncate(spans);
         Ok(false)
+    }
+
+    /// Try a note's marker, `[^label]`, at `self.pos`: false if there isn't
+    /// one (no closing bracket); an error if there's no such note.
+    fn marker(&mut self, parent: Option<usize>, end: usize) -> Result<bool, String> {
+        let open = self.pos;
+        let Some(close) = (open + 2..end).find(|&i| self.chars[i] == ']') else { return Ok(false) };
+        let label: String = self.chars[open + 2..close].iter().collect();
+        if label.is_empty() || label.contains('[') {
+            return Ok(false);
+        }
+        if !self.labels.iter().any(|(l, _)| *l == label) {
+            return Err(match self.in_note {
+                true => format!("[^{}] marks a note in a note", label),
+                false => format!("[^{}] marks a note that isn't written: a paragraph starting [^{}]: would be", label, label),
+            });
+        }
+        let at = self.text.len();
+        let number = match self.marked.iter().position(|(l, _)| *l == label) {
+            Some(k) => k + 1,
+            None => {
+                self.marked.push((label, at));
+                self.marked.len()
+            }
+        };
+        self.text.extend(self.number.replace('#', &number.to_string()).chars());
+        self.spans.push(Span { range: at..self.text.len(), parent, kind: SpanKind::Note(number) });
+        self.pos = close + 1;
+        Ok(true)
     }
 
     /// Try a bracketed span, `[text]{settings}`, at `self.pos`: false if
@@ -519,6 +675,40 @@ mod tests {
                 Ok(m) => assert!(want == "no closing brace" && m.spans.is_empty(), "{} should fail", source),
             }
         }
+    }
+
+    #[test]
+    fn notes_are_numbered_as_their_markers_come_and_taken_out() {
+        let m = Markup::parse("Death[^d] and *fire[^f]*, death[^d] again.\n\n[^f]: Of the\nRill sea.\n[^d]: The *bride*.\n\nThe end.").unwrap();
+        assert_eq!(m.text, "Death1 and fire2, death1 again.\n\n\nThe end.");
+        assert_eq!((m.notes[0].at, m.notes[1].at), (5, 15));
+        assert_eq!((m.notes[0].text.text.as_str(), m.notes[1].text.text.as_str()), ("The bride.", "Of the Rill sea."));
+        assert_eq!(m.notes[0].text.spans[0].range, 4..9);
+        // as one text, a paragraph each, after their markers
+        let (notes, ends) = m.notes_text();
+        assert_eq!(notes.text, "1 The bride.\n\n2 Of the Rill sea.");
+        assert_eq!(ends, vec![12, 32]);
+        assert_eq!((notes.spans[0].range.clone(), notes.spans[1].range.clone(), notes.spans[2].range.clone()), (0..1, 6..11, 14..15));
+        // numbers written as a format gives them
+        let numbered = Markup::parse_numbered("a[^x] b[^y]\n\n[^x]: one\n\n[^y]: two", "(#)").unwrap();
+        assert_eq!((numbered.text.as_str(), numbered.notes_text().0.text.as_str()), ("a(1) b(2)\n\n", "(1) one\n\n(2) two"));
+        let markers: Vec<(&str, Option<usize>)> = m.spans.iter().filter_map(|s| match s.kind {
+            SpanKind::Note(n) => Some((&m.text[s.range.clone()], s.parent).0).map(|t| (t, Some(n))),
+            _ => None,
+        }).collect();
+        assert_eq!(markers, vec![("1", Some(1)), ("2", Some(2)), ("1", Some(1))]);
+        // inside emphasis, its span is inside that one
+        assert!(m.spans.iter().any(|s| s.kind == SpanKind::Note(2) && s.parent.is_some()));
+    }
+
+    #[test]
+    fn notes_must_be_marked_and_markers_written() {
+        assert!(Markup::parse("a[^x] b").unwrap_err().contains("[^x] marks a note that isn't written"));
+        assert!(Markup::parse("a b\n\n[^x]: note").unwrap_err().contains("[^x] isn't marked"));
+        assert!(Markup::parse("a[^x]\n\n[^x]: one\n\n[^x]: two").unwrap_err().contains("written twice"));
+        assert!(Markup::parse("a[^x]\n\n[^x]: one [x]{size: }").unwrap_err().contains("in the note [^x]"));
+        // not a marker: written as it is
+        assert_eq!(Markup::parse("a [^ b").unwrap().text, "a [^ b");
     }
 
     #[test]

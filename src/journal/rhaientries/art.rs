@@ -179,17 +179,18 @@ use super::random::SharedRng;
 use super::{Canvas, Path, Vec2};
 use crate::lockbuilder::symbols_to_string;
 use crate::journal::art;
+use crate::journal::ornament;
 
 use super::RhaiResult;
 
 /// An error at the script line of the call: rhai doesn't add it for
 /// functions called through a module, as it does for global ones.
-fn error(ctx: &NativeCallContext, message: String) -> Box<EvalAltResult> {
+pub(super) fn error(ctx: &NativeCallContext, message: String) -> Box<EvalAltResult> {
     EvalAltResult::ErrorRuntime(message.into(), ctx.call_position()).into()
 }
 
 /// A number argument (whole or decimal), failing at the call's line.
-fn number_arg(ctx: &NativeCallContext, caller: &str, what: &str, v: &Dynamic) -> RhaiResult<f32> {
+pub(super) fn number_arg(ctx: &NativeCallContext, caller: &str, what: &str, v: &Dynamic) -> RhaiResult<f32> {
     float(caller, what, v).map(|n| n as f32).map_err(|err| error(ctx, err.to_string()))
 }
 
@@ -477,6 +478,131 @@ fn constellations(ctx: &NativeCallContext, chart: &Map, count: i64, center: Vec2
     }).collect())
 }
 
+/// A true-or-false option, `default` unless given.
+pub(super) fn flag(caller: &str, options: &Map, key: &str, default: bool) -> Result<bool, String> {
+    match options.get(key) {
+        None => Ok(default),
+        Some(v) => v.as_bool().map_err(|type_name| format!("{}: '{}' should be true or false, got {}", caller, key, type_name)),
+    }
+}
+
+/// Art for `art::frame` and `path.band`: a path (its one part named
+/// "lines"), a glyph (its parts as placed, or "glyph" for one without
+/// parts) or a map of paths (parts by name); and whether it was a path.
+pub(super) fn art_of(caller: &str, what: &str, value: &Dynamic) -> Result<(ornament::Art, bool), String> {
+    let (parts, lone) = if let Some(path) = value.clone().try_cast::<Path>() {
+        (vec![("lines".to_string(), path.get())], true)
+    } else if let Some(glyph) = value.clone().try_cast::<super::glyphs::Glyph>() {
+        (glyph.borrow().placed_parts(), false)
+    } else if let Some(map) = value.clone().try_cast::<Map>() {
+        let mut parts = Vec::new();
+        for (name, part) in map {
+            let type_name = part.type_name();
+            let path = part.try_cast::<Path>()
+                .ok_or_else(|| format!("{}: {}'s part '{}' is a {}, not a path", caller, what, name, type_name))?;
+            parts.push((name.to_string(), path.get()));
+        }
+        (parts, false)
+    } else {
+        return Err(format!("{}: {} should be a path, a glyph or a map of paths, got {}", caller, what, value.type_name()));
+    };
+    for (name, path) in &parts {
+        super::check_finite(caller, path).map_err(|_| format!("{}: {}'s part '{}' has a point that isn't a number", caller, what, name))?;
+    }
+    ornament::Art::new(parts).map(|art| (art, lone)).map_err(|err| format!("{}: {}: {}", caller, what, err))
+}
+
+/// Named paths as a parts map.
+pub(super) fn parts_map(parts: Vec<(String, crate::journal::paths::StrokePath)>) -> Map {
+    parts.into_iter().map(|(name, path)| (name.into(), Dynamic::from(Path::new(path)))).collect()
+}
+
+const FRAME_KEYS: [&str; 7] = ["breadth", "corner", "edge", "mirror", "sides", "rules", "gap"];
+
+/// `art::frame(center, width, height[, #{ breadth, corner, edge, mirror, sides, rules, gap }])`:
+/// a frame's parts, as its art's are named, and "rules".
+fn frame(ctx: &NativeCallContext, center: Vec2, width: &Dynamic, height: &Dynamic, options: &Map) -> RhaiResult<Map> {
+    const CALLER: &str = "art::frame";
+    let fail = |message: String| error(ctx, message);
+    check_keys(CALLER, options, &FRAME_KEYS).map_err(|err| fail(err.to_string()))?;
+    let width = number_arg(ctx, CALLER, "width", width)?;
+    let height = number_arg(ctx, CALLER, "height", height)?;
+    if !(width > 0.0 && height > 0.0) {
+        return Err(fail(format!("{}: the width and height should be above 0, got {} and {}", CALLER, width, height)));
+    }
+    let breadth = number_option(ctx, CALLER, options, "breadth", width.min(height) / 10.0)?;
+    if !(breadth > 0.0 && breadth <= width.min(height)) {
+        return Err(fail(format!("{}: 'breadth' should be above 0 and no more than the width or height, got {}", CALLER, breadth)));
+    }
+    let art = |key: &str| -> RhaiResult<Option<ornament::Art>> {
+        options.get(key).map(|v| art_of(CALLER, &format!("'{}'", key), v).map(|(art, _)| art)).transpose().map_err(fail)
+    };
+    let sides = match options.get("sides") {
+        None => [true; 4],
+        Some(v) => {
+            let wrong = || fail(format!("{}: 'sides' should be an array of {}, got {}", CALLER, ornament::SIDES.join(", "), v));
+            let names = v.clone().try_cast::<rhai::Array>().ok_or_else(wrong)?;
+            let mut sides = [false; 4];
+            for name in names {
+                let name = name.into_immutable_string().map_err(|_| wrong())?;
+                let k = ornament::SIDES.iter().position(|s| *s == name.as_str()).ok_or_else(wrong)?;
+                sides[k] = true;
+            }
+            sides
+        }
+    };
+    let gap = number_option(ctx, CALLER, options, "gap", 0.0)?;
+    if gap < 0.0 {
+        return Err(fail(format!("{}: 'gap' should be at least 0, got {}", CALLER, gap)));
+    }
+    let settings = ornament::FrameSettings {
+        center: center.into(),
+        width,
+        height,
+        breadth,
+        corner: art("corner")?,
+        edge: art("edge")?,
+        mirror: flag(CALLER, options, "mirror", true).map_err(fail)?,
+        sides,
+        gap,
+        rules: flag(CALLER, options, "rules", false).map_err(fail)?,
+    };
+    Ok(parts_map(ornament::frame(&settings)))
+}
+
+const INTERLACE_KEYS: [&str; 2] = ["gap", "start"];
+
+/// `art::interlace(paths, width[, #{ gap, start }])`: #{ fill, edges, middle }.
+fn interlace(ctx: &NativeCallContext, paths: &Dynamic, width: &Dynamic, options: &Map) -> RhaiResult<Map> {
+    const CALLER: &str = "art::interlace";
+    let fail = |message: String| error(ctx, message);
+    check_keys(CALLER, options, &INTERLACE_KEYS).map_err(|err| fail(err.to_string()))?;
+    let wrong = || fail(format!("{}: the strands should be a path or an array of paths, got {}", CALLER, paths.type_name()));
+    let strands: Vec<crate::journal::paths::StrokePath> = if let Some(path) = paths.clone().try_cast::<Path>() {
+        vec![path.get()]
+    } else {
+        let array = paths.clone().try_cast::<rhai::Array>().ok_or_else(wrong)?;
+        array.into_iter().map(|p| p.try_cast::<Path>().map(|p| p.get()).ok_or_else(wrong)).collect::<RhaiResult<_>>()?
+    };
+    for strand in &strands {
+        super::check_finite(CALLER, strand).map_err(|err| fail(err.to_string()))?;
+    }
+    let width = number_arg(ctx, CALLER, "width", width)?;
+    if !(width > 0.0) {
+        return Err(fail(format!("{}: the width should be above 0, got {}", CALLER, width)));
+    }
+    let gap = number_option(ctx, CALLER, options, "gap", width / 5.0)?;
+    if gap < 0.0 {
+        return Err(fail(format!("{}: 'gap' should be at least 0, got {}", CALLER, gap)));
+    }
+    let start_over = match options.get("start") {
+        None => true,
+        Some(v) => super::options::one_of(CALLER, "start", v, &["over", "under"]).map_err(|err| fail(err.to_string()))? == "over",
+    };
+    let woven = ornament::interlace(&strands, width, gap, start_over);
+    Ok(parts_map(vec![("fill".into(), woven.fill), ("edges".into(), woven.edges), ("middle".into(), woven.middle)]))
+}
+
 /// A value kind's sketch as a parts map, for `canvas.add(parts, styles)`:
 /// each part a path, plus `labels`, an array of #{ at, text }, and
 /// `label_size`, how big to write them.
@@ -596,6 +722,18 @@ pub fn register(engine: &mut Engine, text: super::path::TextSource) {
     });
     module.set_native_fn("constellations", |ctx: NativeCallContext, chart: Map, count: i64, center: Vec2, width: Dynamic, height: Dynamic, options: Map| -> RhaiResult<rhai::Array> {
         constellations(&ctx, &chart, count, center, &width, &height, &options)
+    });
+    module.set_native_fn("frame", |ctx: NativeCallContext, center: Vec2, width: Dynamic, height: Dynamic| -> RhaiResult<Map> {
+        frame(&ctx, center, &width, &height, &Map::new())
+    });
+    module.set_native_fn("frame", |ctx: NativeCallContext, center: Vec2, width: Dynamic, height: Dynamic, options: Map| -> RhaiResult<Map> {
+        frame(&ctx, center, &width, &height, &options)
+    });
+    module.set_native_fn("interlace", |ctx: NativeCallContext, paths: Dynamic, width: Dynamic| -> RhaiResult<Map> {
+        interlace(&ctx, &paths, &width, &Map::new())
+    });
+    module.set_native_fn("interlace", |ctx: NativeCallContext, paths: Dynamic, width: Dynamic, options: Map| -> RhaiResult<Map> {
+        interlace(&ctx, &paths, &width, &options)
     });
     // art::sketch(value): a value kind's default drawing, as parts.
     module.set_native_fn("sketch", |ctx: NativeCallContext, value: Dynamic| -> RhaiResult<Map> {

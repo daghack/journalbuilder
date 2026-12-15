@@ -1,5 +1,7 @@
 //! What's happened to a page since it was written (`page.add(effect)`):
-//! water (`water`), fire, folds and crumpling, tears, and the sun. Each is
+//! water (`water`), fire, folds and crumpling, tears, the sun, stains, and
+//! how it was printed and bound: worn print, a gutter's shadow and deckled
+//! edges. Each is
 //! worked on the page's pixels once its ink is drawn, in the order they
 //! were added: on the ink, on the paper, on how the paper catches the
 //! light, and on how much of the paper is left.
@@ -29,6 +31,10 @@ pub enum Effect {
     Crumple(Crumple),
     Tear(Tear),
     Sun(Sun),
+    Wear(Wear),
+    Stains(Stains),
+    Gutter(Gutter),
+    Deckle(Deckle),
 }
 
 impl Effect {
@@ -43,8 +49,10 @@ impl Effect {
             }
             Effect::Tear(tear) => tear.edge * 3.0 + tear.peel + tear.gap + 80.0,
             Effect::Sun(sun) => sun.drift + 60.0,
+            Effect::Wear(_) => WEAR_SCATTER + 4.0,
+            Effect::Stains(stains) => stains.size * 1.2 + stains.soft + 40.0,
             // Worked out at each point alone.
-            Effect::Fold(_) | Effect::Crumple(_) => 0.0,
+            Effect::Fold(_) | Effect::Crumple(_) | Effect::Gutter(_) | Effect::Deckle(_) => 0.0,
         }
     }
 }
@@ -121,6 +129,116 @@ pub struct Sun {
     pub drift: f32,
     /// Dust gathered along the edges of what lay there.
     pub dust: f32,
+}
+
+/// The page's ink worn as old print, or a photocopy, gives it back.
+#[derive(Clone, Debug)]
+pub struct Wear {
+    pub seed: u32,
+    /// How much of the paper shows through the ink, in specks.
+    pub wear: f32,
+    /// How hard the ink is pushed to all or nothing: faint ink drops out,
+    /// the rest goes solid. 0 to 1.
+    pub contrast: f32,
+    /// Toner scattered near the ink, 0 for none.
+    pub scatter: f32,
+}
+
+/// How far from the ink its scattered toner lands, at most, in units.
+const WEAR_SCATTER: f32 = 7.0;
+
+/// Stains soaked into the page: tea, watercolour, smoke.
+#[derive(Clone, Debug)]
+pub struct Stains {
+    pub seed: u32,
+    /// How many, and about how wide the biggest is.
+    pub count: u32,
+    pub size: f32,
+    pub color: Rgb,
+    /// How dark they are, how much darker their rims, and how far their
+    /// edges fade over (0 for a dried edge).
+    pub strength: f32,
+    pub rim: f32,
+    pub soft: f32,
+    /// Where they fall; none for anywhere on the page.
+    pub region: Vec<Vec<Vec2>>,
+}
+
+/// Which edge of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    pub const NAMES: [&'static str; 4] = ["left", "right", "top", "bottom"];
+
+    pub fn parse(name: &str) -> Option<Side> {
+        match name {
+            "left" => Some(Side::Left),
+            "right" => Some(Side::Right),
+            "top" => Some(Side::Top),
+            "bottom" => Some(Side::Bottom),
+            _ => None,
+        }
+    }
+
+    /// How far in from this edge of `page` `p` is.
+    fn depth(self, page: &Aabb, p: Vec2) -> f32 {
+        match self {
+            Side::Left => p.x - page.mins.x,
+            Side::Right => page.maxs.x - p.x,
+            Side::Top => p.y - page.mins.y,
+            Side::Bottom => page.maxs.y - p.y,
+        }
+    }
+}
+
+/// The shadow of a book's binding, the page curving down into it.
+#[derive(Clone, Debug)]
+pub struct Gutter {
+    pub side: Side,
+    /// How far into the page it reaches, and how dark it is at the spine.
+    pub width: f32,
+    pub depth: f32,
+}
+
+/// The page's edges deckled: ragged and thinning to fibres, as handmade
+/// paper's are.
+#[derive(Clone, Debug)]
+pub struct Deckle {
+    pub seed: u32,
+    pub sides: Vec<Side>,
+    /// How far in its ragged edge wanders, and how far it thins over.
+    pub width: f32,
+    pub feather: f32,
+}
+
+impl Default for Wear {
+    fn default() -> Self {
+        Wear { seed: 0, wear: 0.25, contrast: 0.5, scatter: 0.4 }
+    }
+}
+
+impl Default for Stains {
+    fn default() -> Self {
+        Stains { seed: 0, count: 5, size: 260.0, color: [0.6, 0.53, 0.43], strength: 0.45, rim: 0.6, soft: 0.0, region: Vec::new() }
+    }
+}
+
+impl Default for Gutter {
+    fn default() -> Self {
+        Gutter { side: Side::Left, width: 160.0, depth: 0.45 }
+    }
+}
+
+impl Default for Deckle {
+    fn default() -> Self {
+        Deckle { seed: 0, sides: vec![Side::Left, Side::Right, Side::Top, Side::Bottom], width: 9.0, feather: 4.0 }
+    }
 }
 
 impl Fire {
@@ -377,6 +495,10 @@ impl Work {
                 Effect::Crumple(crumple) => self.crumple(crumple),
                 Effect::Tear(tear) => self.tear(tear),
                 Effect::Sun(sun) => self.sun(sun),
+                Effect::Wear(wear) => self.wear(wear),
+                Effect::Stains(stains) => self.stains(stains),
+                Effect::Gutter(gutter) => self.gutter(gutter),
+                Effect::Deckle(deckle) => self.deckle(deckle),
             }
         }
     }
@@ -821,6 +943,159 @@ impl Work {
     }
 }
 
+impl Work {
+    fn wear(&mut self, wear: &Wear) {
+        let noise = Noise::new(wear.seed);
+        let alpha: Vec<f32> = self.cells.iter().map(|cell| cell.ink[3]).collect();
+        // How much ink is near, for toner to scatter from.
+        let near: Vec<f32> = if wear.scatter > 0.0 {
+            self.map(|i, p| {
+                let mut most = alpha[i];
+                for k in 0..8 {
+                    let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                    for r in [WEAR_SCATTER * 0.4, WEAR_SCATTER] {
+                        most = most.max(self.nearest(&alpha, p + Vec2::new(a.cos(), a.sin()) * r) * (1.2 - r / WEAR_SCATTER));
+                    }
+                }
+                most.min(1.0)
+            })
+        } else {
+            Vec::new()
+        };
+        self.each(|i, p, cell| {
+            let a = cell.ink[3];
+            if a > 0.0 {
+                // Its edges roughened, faint ink dropping out and the rest
+                // going solid.
+                let rough = (a + 0.6 * wear.wear * noise.fbm(2, p, 1.1, 2) * 4.0 * a * (1.0 - a)).clamp(0.0, 1.0);
+                let pushed = mix(rough, smoothstep(0.3, 0.6, rough), wear.contrast.min(1.0));
+                // The paper showing through, in fine specks, more in places.
+                let speck = noise.fbm(0, p, 1.2, 2) + 0.25 * noise.fbm(1, p, 45.0, 3);
+                let threshold = 1.4 - 1.15 * wear.wear.min(1.0);
+                let bare = smoothstep(threshold - 0.08, threshold + 0.08, speck);
+                cell.ink = thinned(cell.ink, pushed * (1.0 - bare) / a);
+            }
+            if !near.is_empty() && near[i] > 0.0 {
+                // Toner landing near the ink, in dots.
+                const CELL: f32 = 3.2;
+                let (cx, cy) = ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
+                let mut dot: f32 = 0.0;
+                for y in cy - 1..=cy + 1 {
+                    for x in cx - 1..=cx + 1 {
+                        let chance = |n| cell_hash(x, y, wear.seed ^ 0x70e, n);
+                        if chance(0) > 0.3 * wear.scatter * near[i] { continue; }
+                        let site = Vec2::new(x as f32 + chance(1), y as f32 + chance(2)) * CELL;
+                        let r = 0.3 + 0.6 * chance(3) * chance(3);
+                        dot = dot.max(smoothstep(r + 0.35, r - 0.2, p.distance(site)));
+                    }
+                }
+                cell.ink = under(cell.ink, as_ink([0.1, 0.095, 0.09], dot * 0.9));
+            }
+        });
+    }
+
+    fn stains(&mut self, stains: &Stains) {
+        let noise = Noise::new(stains.seed);
+        // Where each lies, and how big it is.
+        let inside_region = |p: Vec2| stains.region.is_empty() || stains.region.iter().filter(|ring| winds(ring, p)).count() % 2 == 1;
+        let (lo, hi) = match stains.region.iter().flatten().fold(None, |b: Option<(Vec2, Vec2)>, p| Some(b.map_or((*p, *p), |(lo, hi)| (lo.min(*p), hi.max(*p))))) {
+            Some(bounds) => bounds,
+            None => (self.page.mins, self.page.maxs),
+        };
+        let blots: Vec<(Vec2, f32)> = (0..stains.count).filter_map(|k| {
+            let chance = |n| cell_hash(k as i32, 7, stains.seed, n);
+            (0..24).map(|t| Vec2::new(mix(lo.x, hi.x, chance(2 * t)), mix(lo.y, hi.y, chance(2 * t + 1))))
+                .find(|p| inside_region(*p))
+                .map(|at| (at, stains.size * 0.5 * (0.3 + 0.7 * chance(99).powf(0.7))))
+        }).collect();
+        let marks = self.marks_in_ink;
+        self.each(|_, p, cell| {
+            let mut clear = 1.0;
+            for (k, (at, r)) in blots.iter().enumerate() {
+                let (at, r) = (*at, *r);
+                if p.distance(at) > r * 1.7 + stains.soft {
+                    continue;
+                }
+                let layer = (k % 4) * 3;
+                // A lobed blot, its edge wandering.
+                let warp = Vec2::new(noise.fbm(layer, p, r * 0.8, 2), noise.fbm(layer + 1, p, r * 0.8, 2)) * (0.22 * r);
+                let sd = (p + warp).distance(at) - r * (1.0 + 0.2 * noise.fbm(layer + 2, p, r * 0.3, 3));
+                let edge = if stains.soft > 0.0 { smoothstep(stains.soft * 0.5, -stains.soft * 0.5, sd) } else { smoothstep(0.8, -0.8, sd) };
+                if edge <= 0.0 {
+                    continue;
+                }
+                // Mottled inside, darker where it dried at its rim.
+                let body = (0.6 + 0.4 * noise.fbm(12 + k % 4, p, r * 0.35, 4)).clamp(0.15, 1.0);
+                let rim = stains.rim * (-(-sd).max(0.0) / (2.0 + 0.012 * r)).exp();
+                let dark = (edge * (0.65 * body + rim) * stains.strength).clamp(0.0, 1.0);
+                clear *= 1.0 - dark;
+            }
+            let dark = 1.0 - clear;
+            if dark <= 0.0 {
+                return;
+            }
+            for k in 0..3 {
+                cell.paper[k] *= mix(1.0, stains.color[k], dark);
+                cell.ink[k] *= mix(1.0, stains.color[k], dark);
+            }
+            if marks {
+                cell.ink = under(cell.ink, as_ink(stains.color.map(|c| c * 0.85), dark * 0.6));
+            }
+        });
+    }
+
+    fn gutter(&mut self, gutter: &Gutter) {
+        let page = self.page;
+        let marks = self.marks_in_ink;
+        self.each(|_, p, cell| {
+            let d = gutter.side.depth(&page, p).max(0.0);
+            if d >= gutter.width {
+                return;
+            }
+            let t = 1.0 - d / gutter.width;
+            // Dark at the spine, falling away fast, then slowly.
+            let shadow = gutter.depth * (0.75 * t.powi(4) + 0.25 * t * t);
+            // Catching the light where the page turns down into it.
+            let lift = 0.05 * gutter.depth * (-((t - 0.45) / 0.18).powi(2)).exp();
+            cell.light *= (1.0 - shadow) * (1.0 + lift);
+            if marks {
+                cell.ink = under(cell.ink, as_ink([0.16, 0.14, 0.12], shadow * 0.8));
+            }
+        });
+    }
+
+    fn deckle(&mut self, deckle: &Deckle) {
+        let noise = Noise::new(deckle.seed);
+        let page = self.page;
+        self.each(|_, p, cell| {
+            let d = deckle.sides.iter().map(|side| side.depth(&page, p)).fold(f32::MAX, f32::min);
+            let reach = deckle.width + deckle.feather + 2.0;
+            if d > reach {
+                return;
+            }
+            // Its edge wandering in and out, and its fibres thinning.
+            let ragged = deckle.width * (0.5 + 0.5 * noise.fbm(0, p, deckle.width * 4.0 + 8.0, 4));
+            let fibres = noise.fbm(1, p, 1.6, 2);
+            let left = smoothstep(0.0, deckle.feather.max(0.5), d - ragged + 0.6 * deckle.feather * fibres);
+            cell.left *= left;
+            // Thinner toward its edge, so a little lighter.
+            let thin = 1.0 - smoothstep(0.0, deckle.feather * 2.0 + 1.0, d - ragged);
+            cell.paper = mix3(cell.paper, [1.0, 1.0, 1.0], 0.12 * thin);
+        });
+    }
+}
+
+/// Whether `ring` winds round `p` (crossing count).
+fn winds(ring: &[Vec2], p: Vec2) -> bool {
+    let mut inside = false;
+    for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 /// `p` against a line of points: how far to its side (signed), which way
 /// the line runs there, and how far past its ends.
 fn across(line: &[Vec2], p: Vec2) -> Option<(f32, Vec2, f32)> {
@@ -899,7 +1174,7 @@ mod tests {
     }
 
     fn sheet() -> Sheet {
-        Sheet { corner: (0, 0), size: PAGE, scale: 1.0, seed: 1 }
+        Sheet { corner: (0, 0), size: PAGE, scale: 1.0, seed: 1, paper: Default::default() }
     }
 
     /// The page's bare paper, once `effect` has happened to it.

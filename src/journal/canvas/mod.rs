@@ -4,6 +4,7 @@ use crate::journal::paths::{push_cut_number, push_number, trim_decimals};
 use std::borrow::Cow;
 use std::sync::Arc;
 use crate::journal::brushes::SvgLook;
+use crate::journal::fill::Fill;
 use crate::journal::gradient::{Gradient, GradientKind};
 use crate::journal::image_paint::ImagePaint;
 use parry2d::math::{Vec2};
@@ -371,6 +372,47 @@ fn down(y: f32, top: f32, bottom: f32) -> f32 {
     if bottom > top { (y - top) / (bottom - top) } else { 0.5 }
 }
 
+/// A fill as SVG draws it: its shape, shifted by its offset, filled in its
+/// colour with no outline. Its edge and grain are Darkly's alone. `id`
+/// names its gradient, if it has one; a gradient down it runs down its
+/// box, and one along it does too. A picture is its average colour.
+fn fill_marks(stroke: &ColoredStroke, id: &str) -> Vec<Mark> {
+    let fill = stroke.fill.expect("a fill");
+    let outlines: Vec<Vec<Vec2>> = stroke.path.flattened(0.1).into_iter()
+        .filter(|(points, _)| points.len() >= 3)
+        .map(|(points, _)| points.into_iter().map(|p| p + fill.offset).collect())
+        .collect();
+    if outlines.is_empty() {
+        return Vec::new();
+    }
+    let style = &stroke.style;
+    let (defs, paint) = match &style.color {
+        StrokeColor::Gradient(g) if g.per_stroke() => {
+            let stops: String = g.stops.iter().map(|(at, c)| {
+                format!("<stop offset=\"{}\" stop-color=\"{}\" />", at, css(style.jittered(*c, 0)))
+            }).collect();
+            (format!("<linearGradient id=\"{}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">{}</linearGradient>", id, stops), format!("url(#{})", id))
+        }
+        _ => style.svg_paint(0, id, 1.0),
+    };
+    vec![Mark { defs, outlines, paint, width: Some(0.0) }]
+}
+
+impl StrokeStyle {
+    /// A fill's colour at `p` (straight sRGB, 0-1), `top` and `bottom` its
+    /// shape's: a gradient's there (down the shape, for one laid over each
+    /// stroke), a picture's there, jittered as its first subpath is. A
+    /// colour that doesn't parse is black.
+    pub fn fill_colour_at(&self, p: Vec2, top: f32, bottom: f32) -> [f32; 4] {
+        let rgba = match &self.color {
+            StrokeColor::Solid(c) => parse_color(c).unwrap_or([0.0, 0.0, 0.0, 1.0]),
+            StrokeColor::Gradient(g) => g.at_point(p).unwrap_or_else(|| g.at(down(p.y, top, bottom))),
+            StrokeColor::Image(paint) => paint.at_point(p),
+        };
+        self.jittered(rgba, 0)
+    }
+}
+
 /// A stroke as a plain SVG path, `width` wide. `id` names its gradient,
 /// if it has one across the canvas; along a stroke, it's cut into pieces,
 /// each its own colour. In a picture, each subpath is its own colour.
@@ -473,6 +515,18 @@ pub struct ColoredStroke {
     /// drawn on, innermost first, space-separated, as its SVG group's
     /// `data-commit` gives them.
     pub commits: Option<Arc<str>>,
+    /// If it's a fill, how it's laid: its path is then its shape, closed
+    /// rings inside by the nonzero rule, laid flat in its colour rather
+    /// than drawn with its brush.
+    pub fill: Option<Fill>,
+}
+
+impl ColoredStroke {
+    /// How far its marks reach past its path: half its width and brush,
+    /// or how far a fill's colour reaches past its shape.
+    pub fn reach(&self) -> f32 {
+        self.fill.map_or(self.style.reach(), |fill| fill.reach())
+    }
 }
 
 /// How the SVG output draws strokes: roughened, sampled every
@@ -872,8 +926,11 @@ fn draw_marks<'a>(marks: impl Iterator<Item = &'a Mark>, view: [f32; 4], transfo
                 if path.bounds().width() != 0.0 && path.bounds().height() != 0.0 {
                     surface.fill_path(&path, &paint, tiny_skia::FillRule::Winding, placed, None);
                 }
+                // A fill's mark has no outline.
                 let width = mark.width.unwrap_or(1.0);
-                surface.stroke_path(&path, &paint, &tiny_skia::Stroke { width, ..Default::default() }, placed, None);
+                if width > 0.0 {
+                    surface.stroke_path(&path, &paint, &tiny_skia::Stroke { width, ..Default::default() }, placed, None);
+                }
             }
             _ => {
                 let tree = usvg::Tree::from_str(&svg_document(view, &marks_svg(std::slice::from_ref(mark), false)), &usvg::Options::default()).expect("Failed to parse SVG");
@@ -945,11 +1002,11 @@ impl Canvas {
     /// Add a stroke, with its texture's seed (see `ColoredStroke::seed`)
     /// and how dry its pen is over it.
     pub fn add_seeded_stroke(&mut self, path: StrokePath, style: StrokeStyle, seed: Option<u32>, ink: Option<InkRun>) {
-        self.add_colored_stroke(ColoredStroke { path, style, seed, ink, commits: None });
+        self.add_colored_stroke(ColoredStroke { path, style, seed, ink, commits: None, fill: None });
     }
     /// Add a stroke as it is.
     pub fn add_colored_stroke(&mut self, stroke: ColoredStroke) {
-        let width_vec = Vec2::splat(stroke.style.width);
+        let width_vec = Vec2::splat(stroke.fill.map_or(stroke.style.width, |fill| fill.reach()));
         stroke.path.for_each_point(|pos| {
             self.update_bounds(pos);
             self.update_bounds(pos + width_vec);
@@ -974,9 +1031,9 @@ impl Canvas {
             }
         }
     }
-    /// Change every stroke's colour with `f`.
+    /// Change every pen stroke's colour with `f`; fills keep theirs.
     pub fn recolor(&mut self, f: impl Fn(&StrokeColor) -> StrokeColor) {
-        for stroke in &mut self.strokes {
+        for stroke in self.strokes.iter_mut().filter(|stroke| stroke.fill.is_none()) {
             stroke.style.color = f(&stroke.style.color);
         }
     }
@@ -1003,7 +1060,10 @@ impl Canvas {
         if !any {
             return false;
         }
-        let reach = reach + stroke.style.reach() * 2.0;
+        let reach = reach + match stroke.fill {
+            Some(fill) => fill.reach(),
+            None => stroke.style.reach() * 2.0,
+        };
         !(lo.x - reach > max.x || lo.y - reach > max.y || hi.x + reach < min.x || hi.y + reach < min.y)
     }
     /// The strokes that might reach into the box from `min` to `max`, and
@@ -1027,6 +1087,7 @@ impl Canvas {
             // Ids for gradients, unique in the file.
             let id = format!("gradient_{}", stroke_seed);
             match style {
+                _ if stroke.fill.is_some() => marks_svg(&fill_marks(stroke, &id), cut),
                 Some(opts) => marks_svg(&Self::stylized_marks(stroke, opts, &mut stroke_rng(seed, stroke_seed), &id), cut),
                 None if cut => trim_decimals(&plain_path(stroke, &id), 2),
                 None => plain_path(stroke, &id),
@@ -1138,7 +1199,11 @@ impl Canvas {
                 let strokes = self.strokes_reaching(stylized, min, max);
                 let commits: Vec<Option<&str>> = strokes.iter().map(|(stroke, _)| stroke.commits.as_deref()).collect();
                 let marks: Vec<Vec<Mark>> = strokes.into_par_iter().map(|(stroke, stroke_seed)| {
-                    Self::stylized_marks(stroke, opts, &mut stroke_rng(seed, stroke_seed), &format!("gradient_{}", stroke_seed))
+                    let id = format!("gradient_{}", stroke_seed);
+                    match stroke.fill {
+                        Some(_) => fill_marks(stroke, &id),
+                        None => Self::stylized_marks(stroke, opts, &mut stroke_rng(seed, stroke_seed), &id),
+                    }
                 }).collect();
                 let paths: Vec<String> = marks.par_iter().map(|marks| marks_svg(marks, false)).collect();
                 draw_marks(marks.iter().flatten(), view, transform, &mut pixmap);

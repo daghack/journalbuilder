@@ -25,9 +25,12 @@ pub struct SymbolBase {
     outlines: RefCell<Vec<(OutlineKey, Rc<Outline>)>>,
     /// How it joins its neighbours, in a glyphset that joins up.
     joins: Option<Joins>,
-    /// Its named parts, which its path is all of, in name order; none for
-    /// a glyph of one part, "glyph".
+    /// Its named parts, in name order; none for a glyph of one part,
+    /// "glyph". Its path is all of them but those laid flat.
     parts: Vec<(String, StrokePath)>,
+    /// Its parts laid flat in its colour rather than drawn (see
+    /// `is_fill_part`), as one path: empty for most glyphs.
+    fills: StrokePath,
 }
 
 /// A glyph's convex hull.
@@ -63,16 +66,23 @@ pub struct Joins {
 
 impl SymbolBase {
     pub fn new(symbol_type: SymbolType) -> SymbolBase {
-        SymbolBase { symbol_type, hull: OnceCell::new(), outlines: RefCell::default(), joins: None, parts: Vec::new() }
+        SymbolBase { symbol_type, hull: OnceCell::new(), outlines: RefCell::default(), joins: None, parts: Vec::new(), fills: StrokePath::new() }
     }
-    /// The glyph with named parts, its path being all of them.
+    /// The glyph with named parts, its path being all of them but those
+    /// laid flat (see `with_fills`).
     pub fn with_parts(mut self, parts: Vec<(String, StrokePath)>) -> SymbolBase {
         self.parts = parts;
         self
     }
+    /// The glyph with parts laid flat in its colour (see `is_fill_part`),
+    /// as one path: under its strokes, and in its hull.
+    pub fn with_fills(mut self, fills: StrokePath) -> SymbolBase {
+        self.fills = fills;
+        self
+    }
     fn hull(&self) -> &Hull {
         self.hull.get_or_init(|| {
-            let hull = SymbolBase::generate_hull(&self.symbol_type);
+            let hull = SymbolBase::generate_hull(&self.symbol_type, &self.fills);
             Hull { aabb: hull.local_aabb(), points: hull.points().to_vec() }
         })
     }
@@ -91,7 +101,7 @@ impl SymbolBase {
         &self.symbol_type
     }
 
-    fn generate_hull(symbol_type: &SymbolType ) -> parry2d::shape::ConvexPolygon {
+    fn generate_hull(symbol_type: &SymbolType, fills: &StrokePath) -> parry2d::shape::ConvexPolygon {
         let points =
         match &symbol_type {
             SymbolType::Blank(w, h) => {
@@ -105,7 +115,11 @@ impl SymbolBase {
                 ]
             }
             SymbolType::Pathed(path) => {
-                path.get_hull_points()
+                let mut points = path.get_hull_points();
+                if !fills.commands().is_empty() {
+                    points.extend(fills.get_hull_points());
+                }
+                points
             }
         };
         if points.len() >= 3
@@ -130,6 +144,12 @@ impl SymbolBase {
     }
 }
 
+/// Whether a glyph's part (or a part of any map of parts) is laid flat in
+/// its colour rather than drawn: one named "fill", or starting "fill_".
+pub fn is_fill_part(name: &str) -> bool {
+    name == "fill" || name.starts_with("fill_")
+}
+
 #[derive(Debug, Clone)]
 pub struct Symbol {
     base: Rc<SymbolBase>,
@@ -147,6 +167,9 @@ pub struct Symbol {
     /// The symbol (a whole number of a symbol set) this glyph stands for,
     /// if it was made by one; every glyph a glyphset makes has none.
     stands_for: Option<u32>,
+    /// How far above the baseline it's set, in glyph scales of the text
+    /// it's in, as a note's marker is: page layouts' text lifts it.
+    raise: f32,
 }
 
 impl Symbol {
@@ -161,6 +184,7 @@ impl Symbol {
             rotation_rad,
             skew_rad: 0.0,
             padding: 0.0,
+            raise: 0.0,
             joined: false,
             stands_for: None,
         }
@@ -224,6 +248,11 @@ impl Symbol {
     fn shaped_hull(&self) -> impl Iterator<Item = Vec2> + '_ {
         let (shear, rotation) = (self.skew_rad.tan(), parry2d::math::Rot2::new(self.rotation_rad));
         self.base.hull().points.iter().map(move |p| rotation * Vec2::new(p.x - shear * p.y, p.y))
+    }
+    /// Its parts laid flat (see `is_fill_part`), placed, as one path, if
+    /// it has any.
+    pub fn placed_fills(&self) -> Option<StrokePath> {
+        (!self.base.fills.commands().is_empty()).then(|| self.placed_path(&self.base.fills))
     }
     /// Its parts, placed, by name, in name order: one, "glyph", for a
     /// glyph without parts; none for a blank.
@@ -296,6 +325,12 @@ impl Symbol {
     }
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale;
+    }
+    pub fn raise(&self) -> f32 {
+        self.raise
+    }
+    pub fn set_raise(&mut self, raise: f32) {
+        self.raise = raise;
     }
     pub fn is_blank(&self) -> bool {
         self.base.is_blank()

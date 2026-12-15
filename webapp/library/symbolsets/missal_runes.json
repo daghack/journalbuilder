@@ -1,0 +1,32 @@
+{
+	"description": "The twenty-five runes of a missal, each named, under the letters a to y in their order: so English written in them is a cipher.",
+	"glyphset": "missal_runes",
+	"style": "missal_runes",
+	"symbols": [
+		{"name": "Tree", "glyph": "a", "association": "growth, shelter"},
+		{"name": "Grain", "glyph": "b", "association": "harvest, bread"},
+		{"name": "Bow", "glyph": "c", "association": "the hunt, tension"},
+		{"name": "Arrow", "glyph": "d", "association": "aim, flight"},
+		{"name": "Body", "glyph": "e", "association": "flesh, the self"},
+		{"name": "Strength", "glyph": "f", "association": "might, the arm"},
+		{"name": "Ax", "glyph": "g", "association": "cutting, war"},
+		{"name": "Fire", "glyph": "h", "association": "the hearth, burning"},
+		{"name": "Home", "glyph": "i", "association": "the house, kin"},
+		{"name": "Door", "glyph": "j", "association": "passage, the threshold"},
+		{"name": "Ox", "glyph": "k", "association": "labour, the plough"},
+		{"name": "Mountain", "glyph": "l", "association": "height, endurance"},
+		{"name": "Magic", "glyph": "m", "association": "the art, the unseen"},
+		{"name": "Moon", "glyph": "n", "association": "night, change"},
+		{"name": "Boat", "glyph": "o", "association": "crossing, the river"},
+		{"name": "Water", "glyph": "p", "association": "flow, depth"},
+		{"name": "Shield", "glyph": "q", "association": "defence, the wall"},
+		{"name": "Sun", "glyph": "r", "association": "day, sight"},
+		{"name": "Elder", "glyph": "s", "association": "age, counsel"},
+		{"name": "Child", "glyph": "t", "association": "youth, beginning"},
+		{"name": "Blood", "glyph": "u", "association": "kinship, sacrifice"},
+		{"name": "Quiet", "glyph": "v", "association": "silence, rest"},
+		{"name": "Gift", "glyph": "w", "association": "giving, the guest"},
+		{"name": "Snow", "glyph": "x", "association": "winter, stillness"},
+		{"name": "Death", "glyph": "y", "association": "the end, the grave"}
+	]
+}

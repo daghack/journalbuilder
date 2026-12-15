@@ -101,6 +101,12 @@ impl ValueKind for Graph {
         module.set_native_fn("layout", |ctx: NativeCallContext, graph: Map, sizes: Array, options: Map| -> Result<Map, Box<rhai::EvalAltResult>> {
             layout(&ctx, &graph, &sizes, &options)
         });
+        module.set_native_fn("tree", |ctx: NativeCallContext, graph: Map, sizes: Array| -> Result<Map, Box<rhai::EvalAltResult>> {
+            tree(&ctx, &graph, &sizes, &Map::new())
+        });
+        module.set_native_fn("tree", |ctx: NativeCallContext, graph: Map, sizes: Array, options: Map| -> Result<Map, Box<rhai::EvalAltResult>> {
+            tree(&ctx, &graph, &sizes, &options)
+        });
     }
 
     /// Each node a ring for each glyph, or a dot, its name boxed beside it;
@@ -383,6 +389,53 @@ fn layout(ctx: &NativeCallContext, graph: &Map, sizes: &Array, options: &Map) ->
         Dynamic::from_map(m)
     }).collect()));
     out.insert("names".into(), Dynamic::from_array(laid.names.into_iter().map(|at| at.map_or(Dynamic::UNIT, point)).collect()));
+    Ok(out)
+}
+
+const TREE_KEYS: [&str; 3] = ["gap", "level_gap", "direction"];
+
+/// `graph::tree(graph, sizes[, #{ gap, level_gap, direction }])`: the
+/// graph's ways from parent to child laid out as a tidy tree, a lineage:
+/// #{ points, size, depths, edges: [#{ index, from, to, tree, points }] }.
+fn tree(ctx: &NativeCallContext, graph: &Map, sizes: &Array, options: &Map) -> Result<Map, Box<rhai::EvalAltResult>> {
+    use crate::journal::tree_layout::{lay_out_tree, Direction, TreeSettings};
+    const CALLER: &str = "graph::tree";
+    let err = |m: String| fail(ctx, CALLER, m);
+    check(&Graph, &Dynamic::from_map(graph.clone())).map_err(|m| err(format!("a bad Graph: {}", m)))?;
+    let o = Options::new(options, &TREE_KEYS).map_err(err)?;
+    let (nodes, edges) = (list_of(graph, "nodes"), list_of(graph, "edges"));
+    if sizes.len() != nodes.len() {
+        return Err(err(format!("there are {} sizes for {} nodes", sizes.len(), nodes.len())));
+    }
+    let sizes = sizes.iter().enumerate().map(|(i, s)| read_size(s, &format!("sizes[{}]", i))).collect::<Result<Vec<_>, _>>().map_err(err)?;
+    let gap = o.number("gap", 12.0).map_err(err)?;
+    let level_gap = o.number("level_gap", 36.0).map_err(err)?;
+    for (key, value) in [("gap", gap), ("level_gap", level_gap)] {
+        if !(value >= 0.0 && value.is_finite()) {
+            return Err(err(format!("'{}' should be a number of at least 0, got {}", key, value)));
+        }
+    }
+    let direction = match options.get("direction") {
+        None => Direction::Down,
+        Some(d) => d.clone().into_string().ok().and_then(|d| Direction::named(&d))
+            .ok_or_else(|| err(format!("'direction' should be one of {}, got {}", Direction::NAMES.join(", "), d)))?,
+    };
+    let ends: Vec<(usize, usize)> = edges.iter().map(|e| { let e = as_map(e); (index_of(&e, "from"), index_of(&e, "to")) }).collect();
+    let laid = lay_out_tree(&sizes, &ends, &TreeSettings { gap, level_gap, direction });
+    let xy = |(x, y): (f64, f64)| Dynamic::from_array(vec![Dynamic::from_float(x), Dynamic::from_float(y)]);
+    let mut out = Map::new();
+    out.insert("points".into(), Dynamic::from_array(laid.points.into_iter().map(xy).collect()));
+    out.insert("size".into(), xy(laid.size));
+    out.insert("depths".into(), Dynamic::from_array(laid.depths.into_iter().map(|d| Dynamic::from_int(d as rhai::INT)).collect()));
+    out.insert("edges".into(), Dynamic::from_array(laid.edges.into_iter().map(|edge| {
+        let mut m = Map::new();
+        m.insert("index".into(), Dynamic::from_int(edge.index as rhai::INT));
+        m.insert("from".into(), Dynamic::from_int(edge.from as rhai::INT));
+        m.insert("to".into(), Dynamic::from_int(edge.to as rhai::INT));
+        m.insert("tree".into(), Dynamic::from_bool(edge.tree));
+        m.insert("points".into(), Dynamic::from_array(edge.points.into_iter().map(xy).collect()));
+        Dynamic::from_map(m)
+    }).collect()));
     Ok(out)
 }
 

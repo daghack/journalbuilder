@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "description": "a book hand in the missal_hand glyphset: round letters on straight stems, from a nib at 30 degrees.",
+  "color": "#2b1d12",
+  "brush": "Fraktur",
+  "brush_size": 0.026,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "inputs": {
+    "nib.rotation": 0.5
+  },
+  "glyphset": "missal_hand",
+  "size": 24,
+  "line_height": 1.3,
+  "example": "Throughout history, the Salairean Deathbrides acted as a polarizing group."
+}
