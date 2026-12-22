@@ -1127,34 +1127,40 @@ impl<'a> Placer<'a> {
 
     /// `word` from the first spot at or after `from` where it's clear, as
     /// `fit_run`; with `split`, a word that something blocks partway is
-    /// broken round it rather than moved past it, if it can be.
+    /// broken round it rather than moved past it, if it can be, or, if
+    /// it fits nowhere further on whole, broken round it to fit at all.
     fn fit_word(&self, walk: &Walk, from: f32, word: &[Piece], spacing: &Spacing, split: Option<WordSplit>, pad: f32) -> Option<Run> {
-        let whole = self.fit_run(walk, from, word, spacing, pad)?;
-        match split {
-            Some(split) if whole.spans[0].0 > self.first_clear(walk, from, word, spacing, pad) + 1e-3 => {
+        let whole = self.fit_run(walk, from, word, spacing, pad);
+        match (split, whole) {
+            (Some(split), None) => self.split_word(walk, from, word, spacing, split),
+            (Some(split), Some(whole)) if whole.spans[0].0 > self.first_clear(walk, from, word, spacing, pad, split.min_piece) + 1e-3 => {
                 Some(self.split_word(walk, from, word, spacing, split).unwrap_or(whole))
             }
-            _ => Some(whole),
+            (_, whole) => whole,
         }
     }
 
-    /// Where the word's first glyph starts: where it would be set from
-    /// `from`, or, kept inside a shape (whose lines start outside it, so
-    /// glyphs can reach its edge), the first spot from there it fits on its
-    /// own.
-    fn first_clear(&self, walk: &Walk, from: f32, word: &[Piece], spacing: &Spacing, pad: f32) -> f32 {
+    /// Where the word's first glyph starts: kept inside a shape (whose lines
+    /// start outside it, so glyphs can reach its edge), the first spot from
+    /// `from` it fits on its own. Otherwise where it would be set from
+    /// `from`, unless something's in the way of its first `count` glyphs
+    /// there (as the rest of a split word starts against what split it):
+    /// then the first spot from there they fit.
+    fn first_clear(&self, walk: &Walk, from: f32, word: &[Piece], spacing: &Spacing, pad: f32, count: usize) -> f32 {
         let set = self.start(spacing, &self.shaped(walk, from, &word[0]), from);
-        if self.args.within.is_none() {
+        let head = if self.args.within.is_some() { &word[..1] } else { &word[..count.clamp(1, word.len())] };
+        if self.args.within.is_none() && matches!(self.try_run(walk, set, head, spacing, pad), Some(Ok(_))) {
             return set;
         }
-        self.fit_run(walk, from, &word[..1], spacing, pad).map_or(set, |run| run.spans[0].0)
+        self.fit_run(walk, from, head, spacing, pad).map_or(set, |run| run.spans[0].0)
     }
 
     /// `word` in pieces: the longest first piece that fits from where its
-    /// first glyph starts (see `first_clear`),
-    /// and the rest past what stops it (broken again if need be), all
-    /// `split.padding` further from what they avoid. `None` if no first
-    /// piece fits, or the rest runs off the end.
+    /// first glyphs start (see `first_clear`), and the rest past what stops
+    /// it (broken again round whatever stops that, if need be, a piece in
+    /// each gap with room for one), all `split.padding` further from what
+    /// they avoid. `None` if no first piece fits, or the rest runs off the
+    /// end.
     fn split_word(&self, walk: &Walk, from: f32, word: &[Piece], spacing: &Spacing, split: WordSplit) -> Option<Run> {
         let min = split.min_piece.max(1);
         let pad = split.padding * self.args.symbol_scale;
@@ -1162,7 +1168,7 @@ impl<'a> Placer<'a> {
         if n < 2 * min {
             return None;
         }
-        let start = self.first_clear(walk, from, word, spacing, 0.0);
+        let start = self.first_clear(walk, from, word, spacing, pad, min);
         for k in (min..=n - min).rev() {
             let Some(Ok(mut head)) = self.try_run(walk, start, &word[..k], spacing, pad) else { continue };
             let rest_from = head.spans.last().expect("a piece has glyphs").1 + self.gap();

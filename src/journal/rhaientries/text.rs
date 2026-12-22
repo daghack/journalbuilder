@@ -755,6 +755,62 @@ mod tests {
     }
 
     #[test]
+    fn split_words_break_again_round_the_next_thing_avoided() {
+        // Along a path, two bars, the gap between them too short for the
+        // rest of the word after the first: a piece goes in the gap, and the
+        // rest past the second, rather than all the rest past both.
+        let found: rhai::Array = eval(r#"
+            let bars = [new_line(vec2(-140.0, -100.0), vec2(-140.0, 100.0)), new_line(vec2(-80.0, -100.0), vec2(-80.0, 100.0))];
+            let set = new_line(vec2(-200.0, 0.0), vec2(300.0, 0.0)).fill_with_text("ABCDEFGHIJKLMNOPQRSTUVWXYZ", #{
+                style: style, type: new_type_style(font, 10.0), paragraph: #{ layout: "words", clearance: 2.0, split_words: true }, avoid: bars,
+            });
+            let ink = new_avoidance_tree().add(set[0]);
+            let inked = |x0, x1| {
+                let x = x0;
+                while x < x1 {
+                    let y = -6.0;
+                    while y <= 6.0 { if ink.blocks(vec2(x, y)) { return true; } y += 1.0; }
+                    x += 1.0;
+                }
+                false
+            };
+            [set.len(), inked.call(-200.0, -140.0), inked.call(-138.0, -82.0), inked.call(-78.0, 300.0)]
+        "#);
+        assert_eq!(found[0].as_int().unwrap(), 1, "all on the one line");
+        let [before, between, after] = [1, 2, 3].map(|k| found[k].as_bool().unwrap());
+        assert!(before && after, "pieces either side of both bars");
+        assert!(between, "a piece in the gap between them");
+    }
+
+    #[test]
+    fn split_words_break_round_what_they_avoid_when_they_fit_nowhere_whole() {
+        // A word too long for the room either side of a bar, but not for
+        // the line: broken round the bar rather than sent on to the next.
+        let found: rhai::Array = eval(r#"
+            let line = new_line(vec2(0.0, 0.0), vec2(500.0, 0.0));
+            let width = line.fill_with_text("ABCDEFGHIJKL", #{ style: style, type: new_type_style(font, 10.0) })[0].bounds().width;
+            let bar = new_line(vec2(width * 0.6, -100.0), vec2(width * 0.6, 100.0));
+            let short = new_line(vec2(0.0, 0.0), vec2(width * 1.2, 0.0));
+            let set = short.fill_with_text("ABCDEFGHIJKL", #{
+                style: style, type: new_type_style(font, 10.0), paragraph: #{ layout: "words", clearance: 2.0, split_words: true }, avoid: bar,
+            });
+            let ink = new_avoidance_tree().add(set[0]);
+            let inked = |x0, x1| {
+                let x = x0;
+                while x < x1 {
+                    let y = -6.0;
+                    while y <= 6.0 { if ink.blocks(vec2(x, y)) { return true; } y += 1.0; }
+                    x += 1.0;
+                }
+                false
+            };
+            [set.len(), inked.call(0.0, width * 0.6 - 2.0), inked.call(width * 0.6 + 2.0, width * 1.2)]
+        "#);
+        assert_eq!(found[0].as_int().unwrap(), 1, "all on the one line");
+        assert!(found[1].as_bool().unwrap() && found[2].as_bool().unwrap(), "pieces either side of the bar");
+    }
+
+    #[test]
     fn break_words_cut_words_at_line_ends() {
         let counts: rhai::Array = eval(r#"
             // Lines of about twelve glyphs, words of eight.
