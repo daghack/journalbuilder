@@ -43,13 +43,15 @@ pub struct Water {
     /// The colour of what the water left, and of the ink once wet.
     pub tide: [f32; 3],
     pub wet_ink: [f32; 3],
+    /// How far the ink goes toward that colour: 0 keeps its own.
+    pub browning: f32,
 }
 
 impl Water {
     pub fn new(outlines: Vec<Vec<Vec2>>) -> Self {
         Water {
             outlines, seed: 0, edge: 14.0, rings: 2, ring_gap: 30.0, stain: 1.0, lift: 0.4, bleed: 1.6, halo: 0.6,
-            runs: 0.4, run_length: 40.0, cockle: 1.0, tide: [0.60, 0.47, 0.32], wet_ink: [0.33, 0.22, 0.14],
+            runs: 0.4, run_length: 40.0, cockle: 1.0, tide: [0.60, 0.47, 0.32], wet_ink: [0.33, 0.22, 0.14], browning: 1.0,
         }
     }
 }
@@ -378,6 +380,7 @@ fn wet_ink(ink: &mut Placed, water: &Water, m: &Maps, scale: f32, stain_in_ink: 
     let runs = run_down(&near, w, h, water.run_length * scale);
     let noise = Noise::new(water.seed ^ 0x5eed);
     let brown = water.wet_ink;
+    let browning = water.browning.min(1.0);
     let tide = water.tide;
     let out: Vec<[f32; 4]> = (0..w * h).into_par_iter().map(|i| {
         let s = m.level[i];
@@ -406,11 +409,13 @@ fn wet_ink(ink: &mut Placed, water: &Water, m: &Maps, scale: f32, stain_in_ink: 
             * smoothstep(-0.2, 0.5, noise.fbm(4, p, 150.0, 2));
         o = under(o, runs[i].map(|v| v * water.runs * 1.6 * streak * wet));
         // Browned, as iron gall goes.
-        let b = 0.55 * soaked;
+        let b = 0.55 * soaked * browning;
         for k in 0..3 { o[k] = o[k] * (1.0 - b) + brown[k] * o[3] * b; }
         // What it carried, dried at the rim.
         let carry = (m.rim[i] * carried[i][3] * 2.2).min(0.5);
-        o = under(o, [brown[0] * carry, brown[1] * carry, brown[2] * carry, carry]);
+        let own = if carried[i][3] > 0.0 { carried[i].map(|v| v / carried[i][3]) } else { [0.0; 4] };
+        let dried = |k: usize| (own[k] * (1.0 - browning) + brown[k] * browning) * carry;
+        o = under(o, [dried(0), dried(1), dried(2), carry]);
         if stain_in_ink { o = under(o, stain_colour(tide, m.mark[i])); }
         o
     }).collect();
@@ -538,6 +543,23 @@ mod tests {
         let outside = *ink.image.get_pixel(380, 100);
         assert!(inside < 230, "ink in the water should lift, alpha {}", inside);
         assert_eq!(outside, Rgba([20, 20, 20, 255]));
+    }
+
+    #[test]
+    fn ink_keeps_its_own_colour_without_browning() {
+        // Soaked all over, but for its rim: blue ink, in stripes for it to
+        // spread between.
+        let striped = RgbaImage::from_fn(300, 200, |x, _| if x / 10 % 2 == 0 { Rgba([20, 40, 200, 255]) } else { Rgba([0, 0, 0, 0]) });
+        let reddest = |browning: f32| {
+            let mut ink = Placed { image: striped.clone(), at: (0, 0) };
+            let mut water = Water::new(vec![square(20.0, 20.0, 180.0, 180.0)]);
+            water.browning = browning;
+            Wetted::over(&[water], 1.0, &ink).ink(&mut ink, false);
+            // Where there's enough ink for its colour to be more than rounding.
+            ink.image.pixels().filter(|p| p.0[3] > 60).map(|p| p.0[0]).max().unwrap()
+        };
+        assert!(reddest(1.0) > 40, "wet ink should brown, reddest {}", reddest(1.0));
+        assert!(reddest(0.0) <= 24, "it should stay blue, reddest {}", reddest(0.0));
     }
 
     #[test]

@@ -67,13 +67,13 @@ fn region(caller: &str, options: &Map, what: &str, path: &Path) -> RhaiResult<Ve
 /// `new_water_damage(region[, options])`: water damage over a closed region.
 fn water(wet: Path, options: Map) -> RhaiResult<Effect> {
     const CALLER: &str = "new_water_damage";
-    check_keys(CALLER, &options, &["seed", "edge", "rings", "ring_gap", "stain", "lift", "bleed", "halo", "runs", "run_length", "cockle", "tide", "wet_ink", "tolerance"])?;
+    check_keys(CALLER, &options, &["seed", "edge", "rings", "ring_gap", "stain", "lift", "bleed", "halo", "runs", "run_length", "cockle", "tide", "wet_ink", "browning", "tolerance"])?;
     let mut w = Water::new(region(CALLER, &options, "the region", &wet)?);
     w.seed = seed(CALLER, &options)?;
     if let Some(v) = whole(CALLER, &options, "rings")? { w.rings = v; }
     amounts(CALLER, &options, &mut [
         ("edge", &mut w.edge), ("ring_gap", &mut w.ring_gap), ("stain", &mut w.stain), ("lift", &mut w.lift), ("bleed", &mut w.bleed),
-        ("halo", &mut w.halo), ("runs", &mut w.runs), ("run_length", &mut w.run_length), ("cockle", &mut w.cockle),
+        ("halo", &mut w.halo), ("runs", &mut w.runs), ("run_length", &mut w.run_length), ("cockle", &mut w.cockle), ("browning", &mut w.browning),
     ])?;
     for (key, into) in [("tide", &mut w.tide), ("wet_ink", &mut w.wet_ink)] {
         if let Some(c) = options.get(key) {

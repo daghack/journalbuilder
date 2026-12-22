@@ -7,6 +7,7 @@
 //! avoid.add(glyphs, #{ margin: 2 });    // from glyphs' outlines, insides included
 //! avoid.add_region(new_circle(vec2(0.0, 0.0), 80.0));   // out of a closed shape
 //! avoid.add_hull(drawing, #{ margin: 10.0 });   // out of everything inside a drawing's outline
+//! avoid.add_hull(word, #{ parts: true });   // inside each letter's: an outline a part, marks that touch one part
 //! avoid.add(other_tree);            // everything another tree avoids
 //! avoid.add([border, drawing], #{ margin: 3 });   // arrays of any of these
 //! avoid.blocks(vec2(10.0, 0.0)); // whether a point is too close to something
@@ -39,7 +40,7 @@ use rhai::{Array, Dynamic, Engine, Map};
 
 use super::glyphs::Glyph;
 use super::{Path, Shared, Style, Vec2};
-use crate::journal::avoid::AvoidanceTree;
+use crate::journal::avoid::{hull, shapes_within, AvoidanceTree};
 use crate::journal::canvas::{Canvas as JournalCanvas, StrokeColor};
 use crate::journal::image_paint::ImagePaint;
 use crate::journal::paths::StrokePath;
@@ -83,30 +84,30 @@ fn add_to(caller: &str, tree: &mut AvoidanceTree, item: Dynamic, clearance: f32)
     Ok(())
 }
 
-/// Every point of `item` (curves flattened), for its hull, and how far
-/// its canvases' marks reach past their lines.
-fn hull_points(caller: &str, item: Dynamic, points: &mut Vec<PVec>, reach: &mut f32) -> RhaiResult<()> {
+/// The points of each mark of `item` (curves flattened), and how far its
+/// ink reaches past them: a canvas's strokes (by their brushes), a path's
+/// subpaths and glyphs (by nothing), each a mark.
+fn hull_marks(caller: &str, item: Dynamic, marks: &mut Vec<(Vec<PVec>, f32)>) -> RhaiResult<()> {
     let type_name = item.type_name();
-    let add_path = |path: &StrokePath, points: &mut Vec<PVec>| {
+    let add_path = |path: &StrokePath, reach: f32, marks: &mut Vec<(Vec<PVec>, f32)>| {
         for (line, _) in path.flattened(HULL_TOLERANCE) {
-            points.extend(line);
+            marks.push((line, reach));
         }
     };
     if item.is_array() {
         for element in item.cast::<Array>() {
-            hull_points(caller, element, points, reach)?;
+            hull_marks(caller, element, marks)?;
         }
     } else if let Some(path) = item.clone().try_cast::<Path>() {
-        add_path(&path.borrow(), points);
+        add_path(&path.borrow(), 0.0, marks);
     } else if let Some(canvas) = super::symbolic::canvas_of(&item) {
         let canvas: JournalCanvas = (&canvas).into();
         for stroke in canvas.strokes() {
-            add_path(&stroke.path, points);
-            *reach = reach.max(stroke.style.reach());
+            add_path(&stroke.path, stroke.style.reach(), marks);
         }
     } else if let Some(glyph) = item.clone().try_cast::<Glyph>() {
         if !glyph.borrow().is_blank() {
-            points.extend(glyph.borrow().footprint());
+            marks.push((glyph.borrow().footprint(), 0.0));
         }
     } else if item.is::<Avoid>() {
         return Err(format!("{}: an avoidance tree has no outline to take; pass what it was built from", caller).into());
@@ -118,11 +119,82 @@ fn hull_points(caller: &str, item: Dynamic, points: &mut Vec<PVec>, reach: &mut 
 
 /// Hulls only need their outlines roughly.
 const HULL_TOLERANCE: f32 = 0.5;
+/// Points round each corner of a mark's outline, for its ink's reach.
+const REACH_POINTS: usize = 12;
 
-fn add_hull(a: &mut Avoid, item: Dynamic, clearance: f32) -> RhaiResult<Avoid> {
-    let (mut points, mut reach) = (Vec::new(), 0.0);
-    hull_points("add_hull", item, &mut points, &mut reach)?;
-    Ok(a.update(|tree| tree.add_hull(&points, clearance + reach)))
+/// A mark's inked outline: the hull of its points, grown by how far its
+/// ink reaches past them, so a wide brush pads only its own marks.
+fn inked_outline(points: &[PVec], reach: f32) -> Vec<PVec> {
+    let corners = hull(points);
+    if reach <= 0.0 {
+        return corners;
+    }
+    let grown: Vec<PVec> = corners
+        .iter()
+        .flat_map(|&c| {
+            (0..REACH_POINTS).map(move |k| {
+                let angle = k as f32 * std::f32::consts::TAU / REACH_POINTS as f32;
+                c + PVec::new(angle.cos(), angle.sin()) * reach
+            })
+        })
+        .collect();
+    hull(&grown)
+}
+
+/// The inked outlines of `marks`, gathered into parts: marks whose ink
+/// touches or crosses are one part, its points theirs together.
+fn parts_of(outlines: Vec<Vec<PVec>>) -> Vec<Vec<PVec>> {
+    let mut part: Vec<usize> = (0..outlines.len()).collect();
+    fn root(part: &mut [usize], mut i: usize) -> usize {
+        while part[i] != i {
+            part[i] = part[part[i]];
+            i = part[i];
+        }
+        i
+    }
+    for i in 0..outlines.len() {
+        for j in i + 1..outlines.len() {
+            if shapes_within(&outlines[i], &outlines[j], 0.0) {
+                let (a, b) = (root(&mut part, i), root(&mut part, j));
+                part[a] = b;
+            }
+        }
+    }
+    let mut parts: Vec<Vec<PVec>> = Vec::new();
+    let mut index = std::collections::HashMap::new();
+    for (i, outline) in outlines.into_iter().enumerate() {
+        let r = root(&mut part, i);
+        let k = *index.entry(r).or_insert_with(|| {
+            parts.push(Vec::new());
+            parts.len() - 1
+        });
+        parts[k].extend(outline);
+    }
+    parts
+}
+
+fn add_hull(a: &mut Avoid, item: Dynamic, clearance: f32, apart: bool) -> RhaiResult<Avoid> {
+    let mut marks = Vec::new();
+    hull_marks("add_hull", item, &mut marks)?;
+    let outlines: Vec<Vec<PVec>> = marks.iter().map(|(points, reach)| inked_outline(points, *reach)).collect();
+    let parts = if apart { parts_of(outlines) } else { vec![outlines.concat()] };
+    Ok(a.update(|tree| {
+        for part in &parts {
+            tree.add_hull(part, clearance);
+        }
+    }))
+}
+
+/// add_hull's options: `#{ margin, parts }`.
+fn hull_options(options: &Map) -> RhaiResult<(f32, bool)> {
+    const CALLER: &str = "add_hull";
+    super::options::check_keys(CALLER, options, &["margin", "parts"])?;
+    let margin = options.get("margin").map_or(Ok(0.0), |m| super::options::at_least_zero(CALLER, "margin", m).map(|m| m as f32))?;
+    let parts = match options.get("parts") {
+        None => false,
+        Some(p) => p.as_bool().map_err(|_| format!("{}: 'parts' must be true or false, got {}", CALLER, p.type_name()))?,
+    };
+    Ok((margin, parts))
 }
 
 /// `#{ margin }`, as tree.add, add_hull and add_region take it: how far
@@ -226,9 +298,10 @@ pub fn register(engine: &mut Engine) {
             let path = path.get();
             Ok(a.update(|tree| tree.add_region(&path, clearance)))
         })
-        .register_fn("add_hull", |a: &mut Avoid, item: Dynamic| add_hull(a, item, 0.0))
+        .register_fn("add_hull", |a: &mut Avoid, item: Dynamic| add_hull(a, item, 0.0, false))
         .register_fn("add_hull", |a: &mut Avoid, item: Dynamic, options: Map| -> RhaiResult<Avoid> {
-            add_hull(a, item, margin_option("add_hull", &options)?)
+            let (margin, parts) = hull_options(&options)?;
+            add_hull(a, item, margin, parts)
         })
         .register_fn("blocks", |a: &mut Avoid, point: Vec2| a.borrow().blocks_point(point.into()))
         .register_fn("blocks", |a: &mut Avoid, glyph: Glyph| {
@@ -254,6 +327,62 @@ mod tests {
 
     fn fails(script: &str) -> String {
         engine().engine.run(script).expect_err("script should fail").to_string()
+    }
+
+    #[test]
+    fn hulls_take_dots_lines_and_nothing() {
+        // A dot has no hull to speak of, only its ink; a line's is itself,
+        // whichever way it slopes; an empty canvas adds nothing.
+        let found: rhai::Array = eval(r#"
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
+            let dot = new_canvas();
+            dot.add(new_line(vec2(5.0, 5.0), vec2(5.0, 5.0)), style);
+            let dotted = new_avoidance_tree().add_hull(dot, #{ margin: 3.0 });
+            let parted = new_avoidance_tree().add_hull(dot, #{ margin: 3.0, parts: true });
+            let sloped = new_avoidance_tree().add_hull(new_line(vec2(0.0, 100.0), vec2(100.0, 0.0)), #{ margin: 2.0 });
+            [dotted.blocks(vec2(5.0, 5.0)), parted.blocks(vec2(5.0, 5.0)), dotted.blocks(vec2(30.0, 5.0)),
+             sloped.blocks(vec2(20.0, 80.0)), sloped.blocks(vec2(20.0, 20.0)),
+             new_avoidance_tree().add_hull(new_canvas()).is_empty]
+        "#);
+        let found: Vec<bool> = found.into_iter().map(|b| b.as_bool().unwrap()).collect();
+        assert_eq!(found, [true, true, false, true, false, true]);
+    }
+
+    #[test]
+    fn hulls_pad_each_mark_by_its_own_brush() {
+        // A wide mark inside a thin square doesn't fatten the square.
+        let found: rhai::Array = eval(r#"
+            let pen = |size| new_style(new_brush_style("black", "Ink Pen", #{ brush_size: size }), new_handwriting_style());
+            let c = new_canvas();
+            c.add(new_line(vec2(0.0, 0.0), vec2(100.0, 0.0)), pen.call(2.0));
+            c.add(new_line(vec2(0.0, 100.0), vec2(100.0, 100.0)), pen.call(2.0));
+            c.add(new_line(vec2(45.0, 50.0), vec2(55.0, 50.0)), pen.call(40.0));
+            let tree = new_avoidance_tree().add_hull(c);
+            [tree.blocks(vec2(50.0, 98.0)), tree.blocks(vec2(50.0, 110.0))]
+        "#);
+        let found: Vec<bool> = found.into_iter().map(|b| b.as_bool().unwrap()).collect();
+        assert_eq!(found, [true, false]);
+    }
+
+    #[test]
+    fn hulls_by_parts_keep_out_of_each_part_apart() {
+        // Two crossing strokes and one apart: one outline round each part,
+        // so the gap between the parts is free, as it isn't in one round all.
+        let found: rhai::Array = eval(r#"
+            let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 2.0 }), new_handwriting_style());
+            let c = new_canvas();
+            c.add(new_line(vec2(0.0, 0.0), vec2(0.0, 100.0)), style);
+            c.add(new_line(vec2(-20.0, 50.0), vec2(20.0, 50.0)), style);
+            c.add(new_line(vec2(100.0, 50.0), vec2(100.0, 100.0)), style);
+            let whole = new_avoidance_tree().add_hull(c);
+            let parts = new_avoidance_tree().add_hull(c, #{ parts: true });
+            [whole.blocks(vec2(50.0, 80.0)), parts.blocks(vec2(50.0, 80.0)), parts.blocks(vec2(0.0, 50.0)), parts.blocks(vec2(100.0, 75.0)),
+             new_avoidance_tree().add_hull(c, #{ parts: false }).blocks(vec2(50.0, 80.0))]
+        "#);
+        let found: Vec<bool> = found.into_iter().map(|b| b.as_bool().unwrap()).collect();
+        assert_eq!(found, [true, false, true, true, true]);
+        assert!(fails(r#"new_avoidance_tree().add_hull(new_line(vec2(0.0, 0.0), vec2(1.0, 0.0)), #{ parts: 1 })"#).contains("'parts' must be true or false"));
+        assert!(fails(r#"new_avoidance_tree().add_hull(new_line(vec2(0.0, 0.0), vec2(1.0, 0.0)), #{ part: true })"#).contains("part"));
     }
 
     #[test]

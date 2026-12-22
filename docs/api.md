@@ -130,6 +130,7 @@ Water damage where a page lay wet in a region, to add to a page (page.add(effect
 | `options.cockle` | 1 | How much the wet paper buckles: how far it moves the ink, and how much light it catches. 0 for flat. | a number of at least 0. |
 | `options.tide` | #997852 | The colour of what the water left; the paper is darkened toward it. | a CSS colour (its alpha is ignored). |
 | `options.wet_ink` | #543824 | The colour wet ink browns toward. | a CSS colour (its alpha is ignored). |
+| `options.browning` | 1 | How far wet ink goes toward `wet_ink`, 0 to 1: at 0 it keeps its own colour, and so does what dries at the edge. | a number of at least 0. |
 | `options.tolerance` | 0.5 | How closely the region's curves are followed, in canvas units. | a positive number. |
 
 ```rhai
@@ -2395,7 +2396,7 @@ In a text box, which way its lines run (0, the default, left to right, each line
 
 ### `paragraph_style.split_words = setting, paragraph_style.split_padding = number`
 
-With layout: words, breaks words round what's avoided rather than moving them past it whole; and how much further the pieces keep from it.
+With layout: words, breaks words round what's avoided rather than moving them past it whole, or on to the next line, broken again round each thing in the way if need be; and how much further the pieces keep from it.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -2694,7 +2695,7 @@ Adds what to keep clear of, as it is now. Returns the tree.
 
 ### `tree.add_hull(item), tree.add_hull(item, options)`
 
-Keeps out of everything inside the item's outline, not just off its marks. Returns the tree.
+Keeps out of everything inside the item's outline (the convex hull of its ink, each mark as wide as its own brush draws it), not just off its marks. Returns the tree.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -2703,6 +2704,7 @@ Keeps out of everything inside the item's outline, not just off its marks. Retur
 | option | default | what it does | takes |
 |---|---|---|---|
 | `options.margin` | 0 | How far to keep from the outline, in canvas units. | a number of at least 0. |
+| `options.parts` | false | An outline round each part rather than one round all of it: each of a canvas's marks, a path's subpaths and glyphs is a part, and those whose ink touches or crosses go together. So a written word is kept out of letter by letter, and text runs in over its short letters and between them, where one outline would bridge them. | true or false. |
 
 ### `tree.add_region(path), tree.add_region(path, options)`
 

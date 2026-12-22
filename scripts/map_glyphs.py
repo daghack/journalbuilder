@@ -17,12 +17,12 @@ it. Several glyphs come in variants, which glyph names pick among.
 Glyph units span about -1 to 1, y down, as every glyphset's do.
 """
 
-import json
 import math
 import os
 import random
 import sys
 
+from glyph_curves import write_glyphset
 from music_glyphs import line, ring, smooth
 
 
@@ -269,7 +269,5 @@ if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "webapp", "library", "glyphsets")
     out = os.path.join(out_dir, "map_marks.json")
-    with open(out, "w") as f:
-        json.dump({"glyphs": GLYPHS}, f, indent=1)
-        f.write("\n")
+    write_glyphset(out, {"glyphs": GLYPHS})
     print("wrote", out)

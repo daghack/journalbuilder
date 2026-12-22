@@ -190,4 +190,5 @@ journal, made on the CPU, with the images in
 alter what's drawn will fail it: look at the diffs it writes to
 `target/svg-render-diffs/`, then update the images and commit them with
 the change (`UPDATE_SVG_RENDERS=1 cargo test --release --test
-svg_renders`). A new journal goes in its `first_pages!` list.
+svg_renders`). A new journal goes in its `first_pages!` list. Journals in its
+`NOT_COMPARED` list (`event_22`) are being worked on and keep no images.

@@ -185,7 +185,9 @@
 //             eldritch_display and eldritch_cursive written; and the
 //             layouts after the mikey_books, typeset: ritual_spread's two
 //             pages, missal_chapter, glyph_wall, seal_page and
-//             missal_title's title and contents, with flow's filler
+//             missal_title's title and contents, with flow's filler;
+//             outlines a part each, tree.add_hull's parts; and water
+//             that leaves the ink its own colour, browning
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -6500,6 +6502,44 @@ book.layout_pages(layout("missal_title", #{ width: W, height: H }).typeset(#{
 	},
 	art: #{ strip: ornaments.glyph("rosette"), side: ornaments.glyph("leaf_band"), ornament: new_polygon(vec2(0, 0), 60, 8, #{ step: 3 }) },
 }));
+
+// Outlines a part each: add_hull's parts keeps out of each letter's
+// outline (marks that touch or cross taken as one) where one outline round
+// the word bridges over its short letters; text split round either.
+let parted = sheet("appendix");
+parted.add(subhead("outlines a part each", TOP));
+parted.add(caption("tree.add_hull(word, #{ margin }): one outline round all of it; with #{ parts: true }, one round each part,", TOP + 50));
+parted.add(caption("marks that touch or cross taken together. Text round each, paragraph #{ layout: \"words\", split_words: true }", TOP + 84));
+for (parts, i) in [false, true] {
+	let y = TOP + 140 + i * 600;
+	parted.add(caption(if parts { "add_hull(word, #{ margin: 6, parts: true })" } else { "add_hull(word, #{ margin: 6 })" }, y));
+	let word = write_line("Atlas", vec2(LEFT + 230, y + 260), #{ style: HEADING, type: new_type_style(PLAIN, 150) });
+	let tree = new_avoidance_tree().add_hull(word, #{ margin: 6, parts: parts });
+	assert(!tree.is_empty, "the word's outlines");
+	parted.add(word);
+	let around = new_textbox(#{ center: vec2(W / 2.0, y + 240), width: RIGHT - LEFT, height: 380, type: #{ glyph_scale: 18 },
+		paragraph: #{ layout: "words", split_words: true }, avoid: tree });
+	let lorem = "";
+	for n in 0..8 { lorem += LOREM; }
+	parted.add(around.fill(PLAIN.glyphs(lorem)).placed, TEXT);
+}
+book.bind("appendix", parted);
+
+// Water that leaves the ink its own colour: browning, beside the same
+// water without it. Worked on the page's pixels, so not in SVG.
+let own_ink = sheet("appendix");
+own_ink.add(subhead("wet ink, browned or not", TOP));
+own_ink.add(caption("new_water_damage(region, #{ browning }): 1, as it comes, takes wet ink toward wet_ink; 0 leaves it its own", TOP + 50));
+own_ink.add(caption("colour, and what dries at the edge too", TOP + 84));
+for (browning, i) in [1.0, 0.0] {
+	let y = TOP + 170 + i * 600;
+	own_ink.add(caption(`#{ browning: ${browning} }`, y - 30));
+	own_ink.add(write_block(LOREM + LOREM, vec2(LEFT, y + 30), RIGHT - LEFT, #{ style: pen(RED), type: new_type_style(PLAIN, 28), paragraph: #{ line_height: 1.5 } }).canvas);
+}
+own_ink.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
+book.add("appendix", new_page(#{ size: vec2(W, H) }).add(own_ink)
+	.add(new_water_damage(new_ellipse(vec2(W / 2.0, TOP + 370), 380, 190), #{ seed: 5 }))
+	.add(new_water_damage(new_ellipse(vec2(W / 2.0, TOP + 970), 380, 190), #{ seed: 5, browning: 0 })));
 
 // ---- the title page and the contents, which go first ----
 

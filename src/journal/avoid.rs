@@ -213,16 +213,11 @@ impl AvoidanceTree {
     /// Keep out of the convex hull of `points`, and `clearance` away from
     /// it: everything inside a drawing's outline, gaps included.
     pub fn add_hull(&mut self, points: &[Vec2], clearance: f32) {
-        let points: Vec<Vec2> = points.iter().copied().filter(|p| p.is_finite()).collect();
-        match parry2d::transformation::convex_hull(&points) {
-            hull if hull.len() >= 3 => self.add_polygon(&hull, clearance),
-            // Too few points, or all in a line: avoid them as a line.
-            _ => {
-                let (min, max) = bounds(&points);
-                if !points.is_empty() {
-                    self.add_segment(min, max, clearance);
-                }
-            }
+        match hull(points)[..] {
+            [] => {}
+            [point] => self.add_segment(point, point, clearance),
+            [start, end] => self.add_segment(start, end, clearance),
+            ref corners => self.add_polygon(corners, clearance),
         }
     }
 
@@ -283,6 +278,22 @@ impl AvoidanceTree {
     pub fn blocks_point(&self, point: Vec2) -> bool {
         self.blocks(&[point], 0.0)
     }
+}
+
+/// The corners of the convex hull of `points` (those that are finite): the
+/// two ends of points all in a line, one of points all in one place (which
+/// parry's hull panics on), none of none.
+pub(crate) fn hull(points: &[Vec2]) -> Vec<Vec2> {
+    let points: Vec<Vec2> = points.iter().copied().filter(|p| p.is_finite()).collect();
+    let Some(&first) = points.first() else { return Vec::new() };
+    let furthest = |from: Vec2| points.iter().copied().max_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from))).unwrap_or(from);
+    let start = furthest(first);
+    let end = furthest(start);
+    if start == end {
+        return vec![start];
+    }
+    let corners = parry2d::transformation::convex_hull(&points);
+    if corners.len() >= 3 { corners } else { vec![start, end] }
 }
 
 /// Whether two polygons (or points, or segments) overlap or come within
