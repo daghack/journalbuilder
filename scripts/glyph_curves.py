@@ -183,10 +183,20 @@ def path(strokes, f, tolerance=TOLERANCE, digits=4):
 	return " ".join(out)
 
 
+def _parts_by_name(glyph):
+	"""A glyph as the web editor writes it: its parts, and those of each of
+	its variants, in name order. A linked glyph (one with a "from") as it is."""
+	if isinstance(glyph, list):
+		return [_parts_by_name(variant) for variant in glyph]
+	if isinstance(glyph, dict) and "from" not in glyph:
+		return dict(sorted(glyph.items()))
+	return glyph
+
+
 def write_glyphset(out, font):
 	"""Writes a glyphset file as the web editor does: a line for each
-	setting and each glyph, its variants on it."""
+	setting and each glyph, its variants on it, their parts in name order."""
 	settings = [f"\t{json.dumps(k)}: {json.dumps(v)}," for k, v in font.items() if k != "glyphs"]
-	lines = [f"\t\t{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}" for k, v in font["glyphs"].items()]
+	lines = [f"\t\t{json.dumps(k, ensure_ascii=False)}: {json.dumps(_parts_by_name(v), ensure_ascii=False)}" for k, v in font["glyphs"].items()]
 	with open(out, "w") as f:
 		f.write("\n".join(["{", *settings, '\t"glyphs": {', ",\n".join(lines), "\t}", "}"]) + "\n")
