@@ -189,9 +189,11 @@ for (page, n) in pages {
 	}
 	page.page.add(writing.commit_to_editor(`writing.${n + 1}`));
 	// Wet down the right of the first page and the left of the second, as
-	// Missing Pages is: the water, then the ink bleeding twice more.
+	// Missing Pages is: the ink bleeding all over, the water, then the ink
+	// bleeding twice more.
 	let side = if n % 2 == 0 { "right" } else { "left" };
 	journal_entry.add(new_page(#{ name: `the_end_${n + 1}`, size: vec2(W, H) }).add(page.page)
+		.add(wet::soak(5003 + n))
 		.add(wet::damage(vec2(W, H), side, 5003 + n))
 		.add(wet::bleed(vec2(W, H), side, 5003 + n, 0.5))
 		.add(wet::bleed(vec2(W, H), side, 5003 + n, 1.0 / 3.0)));

@@ -105,7 +105,7 @@ Something happens to the page, over every canvas on it, once they're drawn; retu
 
 | argument | what it does | takes |
 |---|---|---|
-| `effect` | What happens to it. | a PageEffect, from new_water_damage, new_fire_damage, new_fold, new_crumple, new_tear, new_sun_fading, new_stains, new_print_wear, new_gutter or new_deckle. |
+| `effect` | What happens to it. | a PageEffect, from new_water_damage, new_ink_bleed, new_fire_damage, new_fold, new_crumple, new_tear, new_sun_fading, new_stains, new_print_wear, new_gutter or new_deckle. |
 
 ### `new_water_damage(region), new_water_damage(region, options)`
 
@@ -140,6 +140,26 @@ leaf.add(new_water_damage(new_circle(vec2(700, 820), 300), #{ seed: 3 }));
 leaf.add(new_water_damage(new_rectangle(vec2(600, 1500), 1400, 700), #{ seed: 7, rings: 3, ring_gap: 55, edge: 22, runs: 0.8, run_length: 70 }));
 leaf.add(new_water_damage(new_circle(vec2(950, 1250), 55), #{ seed: 14, rings: 0, edge: 6 }));
 journal_entry.add(leaf);
+```
+
+### `new_ink_bleed(), new_ink_bleed(options)`
+
+The whole page's ink bled into the paper, to add to the page (page.add(effect)), where it shows. Every stroke bleeds alike, wherever it is: its edges soften, it spreads in a halo along the paper's fibres, and it runs downhill a little all along its foot. Water damage (new_water_damage) bleeds ink too, but only within its region, and its runs come and go in patches. Ink keeps its own colour however strong the bleed, and the paper isn't marked. It's the same width on every stroke, so it shows most on fine ones. Add it before what happened to the page later.
+
+| option | default | what it does | takes |
+|---|---|---|---|
+| `options.seed` | 0 | Which noise the paper's fibres are. | a whole number of at least 0. |
+| `options.bleed` | 1 | How far the ink spreads into the paper, in canvas units; its halo spreads four times as far. | a number of at least 0. |
+| `options.halo` | 0.25 | How strong the spread ink's halo is, 0 for none. | a number of at least 0. |
+| `options.runs` | 0.1 | How much ink runs downhill, 0 for none. | a number of at least 0. |
+| `options.run_length` | 40 | About how far it runs, in canvas units. | a number of at least 0. |
+| `options.grain` | 1 | How much the paper's fibres show, in the halo's hairs and the runs' streaks: 0 for smooth. | a number from 0 to 1. |
+
+```rhai
+// Ink that bled as it was written, then a corner that got wet.
+journal_entry.add(new_page(#{ name: "bled", size: vec2(1200, 1600) }).add(text)
+	.add(new_ink_bleed(#{ seed: 2, halo: 0.4, runs: 0.5, run_length: 12 }))
+	.add(new_water_damage(new_circle(vec2(1100, 1500), 300), #{ seed: 3 })));
 ```
 
 ### `new_fire_damage(region), new_fire_damage(region, options)`
@@ -5967,7 +5987,7 @@ Runs a journal's entries, each on its own, with the visual editor's edits (edits
 | `--page P,...` | every page | Renders only these pages of each entry built; other pages' existing output is kept. | page indices (from 0) or names, separated by commas, as --page 0,maze. |
 | `--scale S` | 1 | Scales output images, brushes included; Darkly work scales with output size, so 0.25 renders much faster. | a positive number. |
 | `--supersample K` | 3 | Renders Darkly output K times larger and filters it back down, smoothing thin, aliased strokes; memory grows with K squared. Stops short of K where a render would pass 8192 pixels across or down. | a number of at least 1; 1 turns it off. |
-| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. What's happened to a page (page.add(effect): water, fire, folds, tears, the sun, stains, wear, a gutter, a deckle) isn't drawn in it, nor floods' grain and textures. | a flag. |
+| `--svg` | off | Renders each canvas as an SVG, PAGE_CANVAS.svg, and that SVG as a PNG, on the CPU, instead of with Darkly: it needs no GPU, and so takes no --parchment, --pdf, --stitch or --supersample. What's happened to a page (page.add(effect): water, bled ink, fire, folds, tears, the sun, stains, wear, a gutter, a deckle) isn't drawn in it, nor floods' grain and textures. | a flag. |
 | `--answers` | off | Also writes each entry's answer key, answers.md, beside its renders: every chain it ran (lock.run), what each was given and shows, and each deduction lock's solution: its steps, its hints from the vaguest, and its effort. | a flag. |
 | `--strict-glyphs` | off | Fails an entry before rendering it if any of its characters had no glyph, rather than drawing it as X and warning. | a flag. |
 | `--parchment` | off | Renders each page as one image, darkly_PAGE.png, its canvases layered on its paper (page.paper, or the journal's: procedural parchment unless they say); light inks are drawn dark (but floods), and ink soaks in a little unevenly, very slightly thinner in places. | a flag. |

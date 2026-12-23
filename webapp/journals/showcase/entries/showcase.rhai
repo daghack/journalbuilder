@@ -186,8 +186,9 @@
 //             layouts after the mikey_books, typeset: ritual_spread's two
 //             pages, missal_chapter, glyph_wall, seal_page and
 //             missal_title's title and contents, with flow's filler;
-//             outlines a part each, tree.add_hull's parts; and water
-//             that leaves the ink its own colour, browning
+//             outlines a part each, tree.add_hull's parts; water
+//             that leaves the ink its own colour, browning; and ink bled
+//             alike all over a page, new_ink_bleed
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -6540,6 +6541,13 @@ own_ink.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
 book.add("appendix", new_page(#{ size: vec2(W, H) }).add(own_ink)
 	.add(new_water_damage(new_ellipse(vec2(W / 2.0, TOP + 370), 380, 190), #{ seed: 5 }))
 	.add(new_water_damage(new_ellipse(vec2(W / 2.0, TOP + 970), 380, 190), #{ seed: 5, browning: 0 })));
+
+// Bled ink: every stroke alike, over the whole page.
+damaged.call("bled ink", [
+	"new_ink_bleed(#{ seed, bleed, halo, runs, run_length, grain }): every stroke on the page bleeds",
+	"into the paper alike, softened, in a halo along its fibres, and running down a little",
+], [["bleed: 1.4, halo: 0.5, runs: 0.6, run_length: 12", LEFT, 1030]],
+	[new_ink_bleed(#{ seed: 2, bleed: 1.4, halo: 0.5, runs: 0.6, run_length: 12 })]);
 
 // ---- the title page and the contents, which go first ----
 
