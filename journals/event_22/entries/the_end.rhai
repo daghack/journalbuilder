@@ -120,13 +120,13 @@ const GREEN_PEN = TEXT_PEN.changed(#{ color: new_gradient(["#0a6b46", "#012a1b"]
 // Lines wander together, whole blocks of them bending: with a
 // baseline_wander of its own each would be set further from the last, to
 // keep clear of it. In sizes, as is how far apart its bends are.
-const WANDER = 0.2;
+const WANDER = 0.3;
 const WANDER_LENGTH = 6.0;
 
 fn hand(size) {
 	new_handwriting_style(#{
-		glyph_rotation_jitter: 0.1, glyph_position_jitter: [size * 0.05, size * 0.09], glyph_scale_jitter: 0.09,
-		stroke_point_jitter: size * 0.012,
+		glyph_rotation_jitter: 0.17, glyph_position_jitter: [size * 0.085, size * 0.15], glyph_scale_jitter: 0.15,
+		stroke_point_jitter: size * 0.02,
 	})
 }
 
