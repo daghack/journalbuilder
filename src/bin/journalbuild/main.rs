@@ -1,5 +1,6 @@
 use scribe::journal::rhaientries::{Journal, LockLibrary, Resources, DEFAULT_JOURNALS_DIRS, DEFAULT_LIBRARY_DIR};
 use scribe::journal::{fonts, darkly, publish};
+use scribe::journal::pdf::PdfWriter;
 use scribe::journal::progress::{clock, Progress};
 use std::cell::RefCell;
 
@@ -42,9 +43,10 @@ const DEFAULT_SUPERSAMPLE: f32 = 3.0;
 
 const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[,N...]]
                     [--svg] [--scale S] [--supersample K] [--strict-glyphs]
-                    [--parchment] [--pdf] [--stitch N] [--crop X,Y,W,H]
-                    [--sheet COLS] [--run FILE.rhai] [--answers]
-                    [--journals-dir DIR] [--library DIR] [--output-dir DIR]
+                    [--parchment] [--pdf] [--stitch N|entry|journal|rows]
+                    [--crop X,Y,W,H] [--sheet COLS] [--run FILE.rhai]
+                    [--answers] [--journals-dir DIR] [--library DIR]
+                    [--output-dir DIR]
        journalbuild --check-locks [<journal>] [--journals-dir DIR] [--library DIR]
        journalbuild --check-gpu
 
@@ -80,7 +82,7 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       per page, rather than writing images: each page's
                       canvases layered into one image (on parchment,
                       with --parchment), 150 canvas units to the inch.
-                      With --stitch N, N pages side by side to a PDF page.
+                      With --stitch, a PDF page per stitch.
   --stitch N          Also lay every N pages side by side, in order, tops
                       level, named for the pages they hold: page_0 to
                       page_5 as darkly_page_0-5.png (the last may have
@@ -89,6 +91,16 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       it goes with, on parchment, or without, on nothing).
                       With --pdf, the PDF's pages are the stitches instead
                       (a page left alone at the end is a page of its own).
+  --stitch entry      The same, with all of an entry's pages in one stitch,
+                      however many it has.
+  --stitch journal    Lay the pages of every entry built side by side in one
+                      image, in the entries' order (or --entry's), named for
+                      the journal and beside the entries' directories:
+                      {journal}.png. Pages are rendered as one image each too,
+                      as with --stitch N. With --pdf, {journal}.pdf, one page,
+                      is written instead of a PDF per entry.
+  --stitch rows       The same, with each entry's pages on a row of their own,
+                      the rows one under another.
   --crop X,Y,W,H      Render only that region of each page, in canvas units
                       (x and y its top-left corner): to look closely at
                       part of a page, quickly.
@@ -152,7 +164,7 @@ struct Args {
     output_dir: Option<String>,
     parchment: bool,
     pdf: bool,
-    stitch: Option<usize>,
+    stitch: Option<publish::Stitch>,
     crop: Option<[f32; 4]>,
     sheet: Option<usize>,
     run: Option<String>,
@@ -211,9 +223,8 @@ fn parse_args() -> Result<Args, String> {
             }
             "--parchment" => parchment = true,
             "--stitch" => {
-                let value = args.next().ok_or("--stitch needs how many pages to a stitch, e.g. --stitch 6")?;
-                stitch = Some(value.parse::<usize>().ok().filter(|n| *n >= 1)
-                    .ok_or_else(|| format!("--stitch needs a whole number of at least 1, got '{}'", value))?);
+                let value = args.next().ok_or("--stitch needs how many pages to a stitch, e.g. --stitch 6, or entry, journal or rows")?;
+                stitch = Some(value.parse::<publish::Stitch>().map_err(|err| format!("--{}", err))?);
             }
             "--crop" => {
                 let value = args.next().ok_or("--crop needs a region, e.g. --crop 100,200,400,300")?;
@@ -360,13 +371,23 @@ fn run(args: &Args) -> Result<(), String> {
     let mut rendered = 0;
     let mut built = Vec::new();
     let mut failures = Vec::new();
+    // Each entry's page images, for a stitch that joins entries.
+    let mut images = Vec::new();
+    let joined = format!("{}/{}", output_dir, journal_name);
+    if default_output && args.entries.is_none() && args.pages.is_none() && args.run.is_none() {
+        // An earlier run's stitch goes with the entries' directories.
+        for ext in ["png", "pdf"] {
+            let _ = std::fs::remove_file(format!("{}.{}", joined, ext));
+        }
+    }
     for entry_name in &entries {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             build_entry(args, &journal, &library, entry_name, &format!("{}/{}", output_dir, entry_name), default_output, &mut renderer)
         })).unwrap_or_else(|panic| Err(format!("{} crashed the build: {}", journal.entry_path(entry_name).display(), panic_message(&*panic))));
         match result {
-            Ok(pages) => {
+            Ok((pages, drawn)) => {
                 rendered += pages;
+                images.push(drawn);
                 built.push(entry_name.as_str());
             }
             // The others still render, and the run fails at the end, listing
@@ -379,12 +400,36 @@ fn run(args: &Args) -> Result<(), String> {
             }
         }
     }
+    if let Some(stitch) = args.stitch.filter(|stitch| stitch.joins_entries()) {
+        write_joined(args, stitch, images, &joined, &journal.manifest.title)?;
+        if !failures.is_empty() {
+            eprintln!("warning: the stitch of {} is missing the entries that failed", journal_name);
+        }
+    }
     if !built.is_empty() {
         eprintln!("Rendered {} page{} of {} ({}) to {} in {}", rendered, if rendered == 1 { "" } else { "s" }, journal_name, built.join(", "), output_dir, clock(started.elapsed()));
     }
     if !failures.is_empty() {
         return Err(format!("{} of {} entries failed, so weren't rendered:\n{}", failures.len(), entries.len(), failures.join("\n")));
     }
+    Ok(())
+}
+
+/// Write the pages of the entries built, each entry's `images`, as one image
+/// (see `publish::joined`): `path`.png, or with --pdf, `path`.pdf, titled
+/// `title`. Nothing's written if nothing was drawn.
+fn write_joined(args: &Args, stitch: publish::Stitch, images: Vec<Vec<image::RgbaImage>>, path: &str, title: &str) -> Result<(), String> {
+    let Some(image) = publish::joined(images, stitch) else { return Ok(()) };
+    let path = format!("{}.{}", path, if args.pdf { "pdf" } else { "png" });
+    let failed = |e: &dyn std::fmt::Display| format!("couldn't write {}: {}", path, e);
+    if args.pdf {
+        let mut pdf = PdfWriter::create(&path).map_err(|e| failed(&e))?;
+        publish::add_pdf_page(&mut pdf, &image, args.scale).map_err(|e| failed(&e))?;
+        pdf.finish(title).map_err(|e| failed(&e))?;
+    } else {
+        image.save(&path).map_err(|e| failed(&e))?;
+    }
+    println!("Wrote {}", path);
     Ok(())
 }
 
@@ -403,8 +448,9 @@ enum Renderer {
 }
 
 /// Build entry `entry_name` and render it into `output_dir`, returning how
-/// many pages it rendered.
-fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: &str, output_dir: &str, default_output: bool, renderer: &mut Renderer) -> Result<usize, String> {
+/// many pages it rendered, and with a stitch that joins entries, their
+/// images.
+fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: &str, output_dir: &str, default_output: bool, renderer: &mut Renderer) -> Result<(usize, Vec<image::RgbaImage>), String> {
     // Each entry runs in an engine of its own: entries share resources,
     // not code.
     let mut engine = journal.engine(library.clone())?;
@@ -440,7 +486,7 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
     if entry.page_count() == 0 {
         if args.run.is_some() {
             println!("ok   {} ran, and added no pages", entry_path);
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
         return Err(format!("{} produced no pages; add them with journal_entry.add(page)", entry_path));
     }
@@ -486,25 +532,30 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
         let path = format!("{}/sheet.png", output_dir);
         std::fs::write(&path, publish::png_bytes(&publish::sheet(&images, columns, gap))?).map_err(|e| format!("couldn't write {}: {}", path, e))?;
         println!("Wrote {}", path);
-        return Ok(images.len());
+        return Ok((images.len(), Vec::new()));
     }
+    let mut images = Vec::new();
     match renderer {
         Renderer::Svg => publish::svgs(&entry, output_dir, args.scale, only)?,
         Renderer::Darkly(engine) => {
             let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment };
-            if args.pdf {
+            if args.pdf && args.stitch.is_some_and(publish::Stitch::joins_entries) {
+                images = publish::drawn_pages(&entry, engine, &render, only)?;
+                // Nothing of the entry's own is written, unless its answers.
+                let _ = std::fs::remove_dir(output_dir);
+            } else if args.pdf {
                 let path = format!("{}/{}.pdf", output_dir, entry_name);
                 let title = format!("{}: {}", journal.manifest.title, entry_name);
                 publish::pdf(&entry, engine, &path, &title, &render, only, args.stitch)?;
                 println!("Wrote {}", path);
             } else if render.parchment || args.stitch.is_some() {
-                publish::page_images(&entry, engine, output_dir, &render, only, args.stitch)?;
+                images = publish::page_images(&entry, engine, output_dir, &render, only, args.stitch)?;
             } else {
                 publish::canvas_images(&entry, engine, output_dir, &render, only)?;
             }
         }
     }
-    Ok(only.map_or(entry.page_count(), |pages| pages.len()))
+    Ok((only.map_or(entry.page_count(), |pages| pages.len()), images))
 }
 
 /// Run every lock file's examples, then every chain file's, listing each

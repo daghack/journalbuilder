@@ -46,13 +46,20 @@ Useful flags (`journalbuild` with no arguments lists them all):
 - `--pdf`: put each entry's pages in one PDF, `{entry}.pdf`, instead of images:
   each page's canvases layered into one image (on parchment, with
   `--parchment`), at 150 canvas units to the inch whatever the scale. With
-  `--stitch N`, each PDF page is N pages side by side.
+  `--stitch`, each PDF page is a stitch.
 - `--stitch N`: also lay every N pages side by side, tops level, named
   for the pages they hold: `page_0` to `page_5` as `darkly_page_0-5.png`
   (the last may have fewer; a page left alone isn't stitched). Pages are
   rendered one image each, as with `--parchment`, on parchment with it.
   With `--pdf`, the PDF's pages are the stitches instead (a page left
   alone at the end is a page of its own).
+- `--stitch entry`: the same, with all of an entry's pages in one stitch,
+  however many it has.
+- `--stitch journal`: lay the pages of every entry built side by side in
+  one image, in the entries' order (or `--entry`'s): `{journal}.png`,
+  beside the entries' directories. With `--pdf`, `{journal}.pdf`, one
+  page, is written instead of a PDF per entry.
+- `--stitch rows`: the same, with each entry's pages on a row of their own.
 - `--journals-dir`, `--library`, `--output-dir`: read or write somewhere
   other than the repository's defaults. A journal can also be given as a
   path, `journalbuild path/to/journal`.

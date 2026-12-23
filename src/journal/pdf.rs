@@ -1,7 +1,8 @@
 //! Writing pages into one PDF, each page an image.
 //!
 //! Pages are written as they come, so only one page's image is held at a
-//! time. Opaque images (pages on paper) are stored as JPEG; others as
+//! time. Opaque images (pages on paper) are stored as JPEG (unless they're
+//! bigger than one can be); others as
 //! compressed RGB with their alpha as a soft mask, so they stay transparent.
 
 use flate2::write::ZlibEncoder;
@@ -12,6 +13,8 @@ use std::io::{self, BufWriter, Seek, Write};
 
 /// JPEG quality for opaque pages.
 const JPEG_QUALITY: u8 = 92;
+/// The most pixels a JPEG can have across or down.
+const JPEG_MAX_SIDE: u32 = 65535;
 
 /// Writes to `out`: a file, or with `PdfWriter::new(Cursor::new(Vec::new()))`
 /// memory.
@@ -86,7 +89,7 @@ impl<W: Write + Seek> PdfWriter<W> {
         let draw = format!("q {} 0 0 {} 0 0 cm /Im0 Do Q", width, height);
         self.stream(contents, "", draw.as_bytes())?;
         let image_dict = format!("/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8", w, h);
-        if opaque {
+        if opaque && w.max(h) <= JPEG_MAX_SIDE {
             let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
             let mut jpeg = Vec::new();
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
@@ -94,11 +97,13 @@ impl<W: Write + Seek> PdfWriter<W> {
                 .map_err(io::Error::other)?;
             self.stream(picture, &format!("{} /Filter /DCTDecode", image_dict), &jpeg)?;
         } else {
-            let mask = mask.expect("not opaque");
             let rgb: Vec<u8> = image.pixels().flat_map(|p| [p.0[0], p.0[1], p.0[2]]).collect();
-            let alpha: Vec<u8> = image.pixels().map(|p| p.0[3]).collect();
-            self.stream(picture, &format!("{} /Filter /FlateDecode /SMask {} 0 R", image_dict, mask), &deflate(&rgb)?)?;
-            self.stream(mask, &format!("/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", w, h), &deflate(&alpha)?)?;
+            let soft_mask = mask.map_or(String::new(), |mask| format!(" /SMask {} 0 R", mask));
+            self.stream(picture, &format!("{} /Filter /FlateDecode{}", image_dict, soft_mask), &deflate(&rgb)?)?;
+            if let Some(mask) = mask {
+                let alpha: Vec<u8> = image.pixels().map(|p| p.0[3]).collect();
+                self.stream(mask, &format!("/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", w, h), &deflate(&alpha)?)?;
+            }
         }
         self.pages.push(page);
         Ok(())

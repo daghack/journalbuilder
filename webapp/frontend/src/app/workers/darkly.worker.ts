@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 // Renders pages with Darkly over WebGPU (see RenderService): page images
-// for the preview and PNG exports, and PDFs. One render at a time; the app
+// for the preview and PNG exports, PDFs, and whole journals in one image. One render at a time; the app
 // cancels one by ending the worker.
 
 import init, { Renderer, lastPanic, setJournal } from '../../../wasm-pkg/scribe_wasm.js';
@@ -85,11 +85,19 @@ async function handle(request: Exclude<DarklyRequest, { type: 'init' | 'journal'
         post({ type: 'page', id, index, png: copy }, copy ? [copy] : []);
       }
       post({ type: 'done', id });
+    } else if (request.type === 'exportJournal') {
+      const progress = (page: number, pages: number, fraction: number) => post({ type: 'progress', id, page, pages, fraction });
+      const page = (path: string, png: Uint8Array) => {
+        const copy = buffer(png);
+        post({ type: 'file', id, path, png: copy }, [copy]);
+      };
+      const file = buffer(await r.exportJournal(request.entries, request.title, request.options, request.asPdf, page, progress));
+      post({ type: 'done', id, file }, [file]);
     } else {
       const progress = (page: number, pages: number, fraction: number) => post({ type: 'progress', id, page, pages, fraction });
       const pdf: Uint8Array = await r.exportPdf(request.source, request.edits ?? undefined, request.title, request.options, progress);
       const copy = buffer(pdf);
-      post({ type: 'done', id, pdf: copy }, [copy]);
+      post({ type: 'done', id, file: copy }, [copy]);
     }
   } catch (err) {
     post({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });

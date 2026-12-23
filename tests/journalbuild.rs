@@ -53,3 +53,45 @@ fn an_entry_that_fails_doesnt_stop_the_others() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_stitch_joins_an_entrys_pages_or_every_entrys() {
+    if !Command::new(BIN).arg("--check-gpu").output().unwrap().status.success() {
+        eprintln!("skipping: no GPU for Darkly");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("scribe-journalbuild-stitch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let journal = dir.join("stitched");
+    // Pages 100 by 100 at the scale they're rendered at.
+    let page = |name: &str| format!(r#"{{
+        let canvas = new_canvas();
+        canvas.add(new_circle(vec2(100.0, 100.0), 60.0), new_style(new_brush_style("black", "Ink Pen", #{{ brush_size: 2.0 }}), new_handwriting_style()));
+        journal_entry.add(new_page(#{{ name: "{}", size: vec2(200.0, 200.0) }}).add(canvas));
+    }}"#, name);
+    write_journal(&journal, &[("one", &page("a")), ("two", &(page("b_1") + &page("b_2") + &page("b_3")))]);
+    let build = |out: &str, args: &[&str]| {
+        let out = dir.join(out);
+        let run = Command::new(BIN).arg(&journal).args(["--scale", "0.5", "--supersample", "1", "--output-dir"]).arg(&out).args(args).output().unwrap();
+        assert!(run.status.success(), "{:?}: {}", args, String::from_utf8_lossy(&run.stderr));
+        out
+    };
+    let size = |path: std::path::PathBuf| image::image_dimensions(&path).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+
+    let entry = build("entry", &["--stitch", "entry"]);
+    assert_eq!(size(entry.join("two/darkly_b_1-3.png")), (300, 100));
+    assert!(!entry.join("stitched.png").exists());
+
+    let row = build("journal", &["--stitch", "journal"]);
+    assert_eq!(size(row.join("stitched.png")), (400, 100));
+    assert!(row.join("one/darkly_a.png").is_file(), "the pages are written too");
+
+    let rows = build("rows", &["--stitch", "rows"]);
+    assert_eq!(size(rows.join("stitched.png")), (300, 200));
+
+    let pdf = build("pdf", &["--stitch", "rows", "--pdf"]);
+    assert!(pdf.join("stitched.pdf").is_file());
+    assert!(!pdf.join("one").exists(), "one PDF of every entry, none of each");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

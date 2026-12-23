@@ -1,5 +1,5 @@
 import { Injectable, inject, signal, untracked } from '@angular/core';
-import type { DarklyReply, DarklyRequest, EvalReply, EvalRequest, Evaluation, JournalPayload, RenderOptions } from '../scribe';
+import type { DarklyReply, DarklyRequest, EntrySource, EvalReply, EvalRequest, Evaluation, JournalPayload, RenderOptions } from '../scribe';
 import { JournalStore } from './journal-store.service';
 
 /** How long a script may run before it's taken to be stuck (an endless loop). */
@@ -213,7 +213,20 @@ export class RenderService {
   /** Every page of `source` with `edits` rendered with Darkly into one PDF titled `title`. */
   exportPdf(source: string, edits: string | null, title: string, options: RenderOptions, progress: (p: RenderProgress) => void): Promise<Blob> {
     return this.job({ type: 'exportPdf', id: 0, source, edits, title, options }, progress)
-      .then((reply) => new Blob([reply.pdf!], { type: 'application/pdf' }));
+      .then((reply) => new Blob([reply.file!], { type: 'application/pdf' }));
+  }
+
+  /**
+   * Every page of `entries` rendered with Darkly into one image, laid out
+   * as `options.stitch` (`journal` or `rows`) says: a PNG, or with `asPdf`,
+   * a PDF titled `title`. For a PNG, `page` is called with each page's own
+   * PNG too, and its path in the export.
+   */
+  exportJournal(entries: EntrySource[], title: string, options: RenderOptions, asPdf: boolean,
+                page: (path: string, png: ArrayBuffer) => void, progress: (p: RenderProgress) => void): Promise<ArrayBuffer> {
+    return this.job({ type: 'exportJournal', id: 0, entries, title, options, asPdf }, progress, (reply) => {
+      if (reply.type === 'file') page(reply.path, reply.png);
+    }).then((reply) => reply.file!);
   }
 
   private job(request: Extract<DarklyRequest, { id: number }>, progress: (p: RenderProgress) => void,

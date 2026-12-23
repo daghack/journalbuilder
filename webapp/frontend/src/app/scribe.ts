@@ -76,8 +76,15 @@ export interface RenderOptions {
   scale: number;
   supersample?: number;
   parchment: boolean;
-  /** For PDFs, how many pages side by side to a PDF page; none for a page each. */
-  stitch?: number;
+  /** For PDFs and whole journals, which pages go together in one image, as `journalbuild --stitch` takes it: how many, `entry`, `journal` or `rows`; none for a page each. */
+  stitch?: string;
+}
+
+/** An entry to render: its script, and its edits file's text. */
+export interface EntrySource {
+  name: string;
+  source: string;
+  edits: string | null;
 }
 
 // ---- the eval worker ----
@@ -102,13 +109,17 @@ export type DarklyRequest =
   | { type: 'init'; wasmUrl: string }
   | { type: 'journal'; files: JournalPayload }
   | { type: 'renderPages'; id: number; source: string; edits: string | null; indices: number[]; options: RenderOptions }
-  | { type: 'exportPdf'; id: number; source: string; edits: string | null; title: string; options: RenderOptions };
+  | { type: 'exportPdf'; id: number; source: string; edits: string | null; title: string; options: RenderOptions }
+  | { type: 'exportJournal'; id: number; entries: EntrySource[]; title: string; options: RenderOptions; asPdf: boolean };
 
 export type DarklyReply =
   | { type: 'progress'; id: number; page: number; pages: number; fraction: number }
   /** A page rendered by renderPages: a PNG, or null if nothing's drawn on it. */
   | { type: 'page'; id: number; index: number; png: ArrayBuffer | null }
-  | { type: 'done'; id: number; pdf?: ArrayBuffer }
+  /** A page rendered by exportJournal: a PNG, and its path in the export. */
+  | { type: 'file'; id: number; path: string; png: ArrayBuffer }
+  /** `file` is what an export made: a PDF, or exportJournal's PNG. */
+  | { type: 'done'; id: number; file?: ArrayBuffer }
   | { type: 'error'; id: number; message: string };
 
 // ---- the tools worker: previews, and the editors' questions ----
