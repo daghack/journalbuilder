@@ -284,5 +284,6 @@ pages.push(later);
 
 for (canvas, n) in pages {
 	journal_entry.add(new_page(#{ name: `missing_pages_${n + 1}`, size: vec2(W, H) }).add(canvas)
+		.add(wet::soak(5001 + n))
 		.add(wet::damage(vec2(W, H), if n % 2 == 0 { "left" } else { "right" }, 5001 + n)).add(wet::bleed(vec2(W, H), if n % 2 == 0 { "left" } else { "right" }, 5001 + n, 0.5)).add(wet::bleed(vec2(W, H), if n % 2 == 0 { "left" } else { "right" }, 5001 + n, 1.0 / 3.0)));
 }

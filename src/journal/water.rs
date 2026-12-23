@@ -351,7 +351,7 @@ pub(super) fn blur(grid: &[[f32; 4]], w: usize, h: usize, sigma: f32) -> Vec<[f3
 
 /// Ink carried downhill: each pixel what's above it, fading over `length`
 /// pixels.
-fn run_down(grid: &[[f32; 4]], w: usize, h: usize, length: f32) -> Vec<[f32; 4]> {
+pub(super) fn run_down(grid: &[[f32; 4]], w: usize, h: usize, length: f32) -> Vec<[f32; 4]> {
     let keep = (-1.0 / length.max(1.0)).exp();
     let mut t = transpose(grid, w, h);
     t.par_chunks_mut(h).for_each(|col| {

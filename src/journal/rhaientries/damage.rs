@@ -1,4 +1,4 @@
-//! What can have happened to a page (`page.add(effect)`): water, fire,
+//! What can have happened to a page (`page.add(effect)`): water, bled ink, fire,
 //! folds, crumpling, tears, the sun and stains, and how it was printed and
 //! bound: worn print, a gutter and deckled edges (see `journal::damage`).
 
@@ -7,7 +7,7 @@ use parry2d::math::Vec2 as PVec;
 use super::options::{check_keys, number};
 use super::{Path, RhaiResult};
 use crate::journal::canvas::parse_color;
-use crate::journal::damage::{Crumple, Deckle, Effect, Fire, Fold, Gutter, Side, Stains, Sun, Tear, Wear};
+use crate::journal::damage::{Bleed, Crumple, Deckle, Effect, Fire, Fold, Gutter, Side, Stains, Sun, Tear, Wear};
 use crate::journal::water::Water;
 
 /// Each of `fields` set from the option of its name, if it's given: a
@@ -83,6 +83,18 @@ fn water(wet: Path, options: Map) -> RhaiResult<Effect> {
         }
     }
     Ok(Effect::Water(w))
+}
+
+/// `new_ink_bleed([options])`: the whole page's ink.
+fn ink_bleed(options: Map) -> RhaiResult<Effect> {
+    const CALLER: &str = "new_ink_bleed";
+    check_keys(CALLER, &options, &["seed", "bleed", "halo", "runs", "run_length", "grain"])?;
+    let mut b = Bleed { seed: seed(CALLER, &options)?, ..Bleed::default() };
+    amounts(CALLER, &options, &mut [("bleed", &mut b.bleed), ("halo", &mut b.halo), ("runs", &mut b.runs), ("run_length", &mut b.run_length), ("grain", &mut b.grain)])?;
+    if b.grain > 1.0 {
+        return Err(format!("{}: 'grain' must be from 0 to 1, got {}", CALLER, b.grain).into());
+    }
+    Ok(Effect::Bleed(b))
 }
 
 /// `new_fire_damage(region[, options])`: a closed region burnt away.
@@ -233,6 +245,8 @@ pub(super) fn register(engine: &mut Engine) {
         .register_type_with_name::<Effect>("PageEffect")
         .register_fn("new_water_damage", |region: Path| water(region, Map::new()))
         .register_fn("new_water_damage", water)
+        .register_fn("new_ink_bleed", || ink_bleed(Map::new()))
+        .register_fn("new_ink_bleed", ink_bleed)
         .register_fn("new_fire_damage", |region: Path| fire(region, Map::new()))
         .register_fn("new_fire_damage", fire)
         .register_fn("new_fold", |lines: Path| fold(lines, Map::new()))

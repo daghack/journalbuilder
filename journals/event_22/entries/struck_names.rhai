@@ -461,4 +461,4 @@ loop {
 }
 page.add(asked_red.commit_to_editor("did_you_know"));
 
-journal_entry.add(new_page(#{ name: "struck_names", size: vec2(W, H) }).add(page).add(wet::damage(vec2(W, H), "right", 5000)).add(wet::bleed(vec2(W, H), "right", 5000, 0.5)).add(wet::bleed(vec2(W, H), "right", 5000, 1.0 / 3.0)));
+journal_entry.add(new_page(#{ name: "struck_names", size: vec2(W, H) }).add(page).add(wet::soak(5000)).add(wet::damage(vec2(W, H), "right", 5000)).add(wet::bleed(vec2(W, H), "right", 5000, 0.5)).add(wet::bleed(vec2(W, H), "right", 5000, 1.0 / 3.0)));

@@ -1,10 +1,19 @@
 // Where the journal got wet.
 // import "lib/wet" as wet;
 //
+//   page.add(wet::soak(5001));
 //   page.add(wet::damage(vec2(W, H), "left", 5001));
 //   page.add(wet::bleed(vec2(W, H), "left", 5001, 0.5));
 
 const SWELLS = 7;
+
+// How far the ink bleeds over the whole page, in canvas units (its halo goes
+// four times as far), how strong the halo is, how much of it runs down,
+// and about how far, in canvas units.
+const SOAK_BLEED = 1.0;
+const SOAK_HALO = 0.25;
+const SOAK_RUNS = 0.1;
+const SOAK_RUN_LENGTH = 7.0;
 
 // One side of a page `size` big, "left" or "right": a band 210 wide all the
 // way down it, swelling 75 to 405 further in at SWELLS places, which run
@@ -37,4 +46,10 @@ fn bleed(size, which, _seed, much) {
 	new_water_damage(side(size, which, _seed, much), #{
 		seed: _seed + (much * 200.0).to_int(), stain: 0.0, rings: 0, edge: 18.0, lift: 0.0, runs: 0.0, cockle: 0.0, browning: 0.0,
 	})
+}
+
+// The ink bleeding into the paper, every stroke of the page alike.
+// Add it first: it's how the ink went down, before the page got wet.
+fn soak(_seed) {
+	new_ink_bleed(#{ seed: _seed, bleed: global::SOAK_BLEED, halo: global::SOAK_HALO, runs: global::SOAK_RUNS, run_length: global::SOAK_RUN_LENGTH })
 }

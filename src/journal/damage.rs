@@ -1,5 +1,5 @@
 //! What's happened to a page since it was written (`page.add(effect)`):
-//! water (`water`), fire, folds and crumpling, tears, the sun, stains, and
+//! water (`water`), ink bleeding into the paper, fire, folds and crumpling, tears, the sun, stains, and
 //! how it was printed and bound: worn print, a gutter's shadow and deckled
 //! edges. Each is
 //! worked on the page's pixels once its ink is drawn, in the order they
@@ -15,7 +15,7 @@ use parry2d::math::Vec2;
 use rayon::prelude::*;
 use crate::journal::compose::{self, Placed};
 use crate::journal::parchment::{self, Sheet};
-use crate::journal::water::{self, distance, rasterize, smoothstep, under, Noise, Water, Wetted};
+use crate::journal::water::{self, blur, distance, rasterize, run_down, smoothstep, under, Noise, Water, Wetted};
 
 type Rgb = [f32; 3];
 
@@ -26,6 +26,7 @@ const LIGHT: Vec2 = Vec2::new(-0.6, -0.8);
 #[derive(Clone, Debug)]
 pub enum Effect {
     Water(Water),
+    Bleed(Bleed),
     Fire(Fire),
     Fold(Fold),
     Crumple(Crumple),
@@ -43,6 +44,9 @@ impl Effect {
     fn reach(&self) -> f32 {
         match self {
             Effect::Water(water) => water.edge * 3.0 + water.ring_gap * water.rings as f32 + water.bleed * 12.0 + 60.0,
+            // The halo goes four times as far, and its blur three times that;
+            // runs have faded away by five of their lengths.
+            Effect::Bleed(bleed) => bleed.bleed * 14.0 + if bleed.runs > 0.0 { bleed.run_length * 5.0 } else { 0.0 } + 8.0,
             Effect::Fire(fire) => {
                 let smoke: f32 = if fire.soot > 0.0 { 520.0 } else { 0.0 };
                 smoke.max(fire.brown * 8.0 + 60.0).max(fire.edge * 2.0 + 180.0)
@@ -55,6 +59,21 @@ impl Effect {
             Effect::Fold(_) | Effect::Crumple(_) | Effect::Gutter(_) | Effect::Deckle(_) => 0.0,
         }
     }
+}
+
+/// Ink bled into the paper, all over the page alike.
+#[derive(Clone, Debug)]
+pub struct Bleed {
+    pub seed: u32,
+    /// How far the ink spreads.
+    pub bleed: f32,
+    /// How strong the spread ink's halo is.
+    pub halo: f32,
+    /// How much ink runs downhill, and about how far.
+    pub runs: f32,
+    pub run_length: f32,
+    /// How much the paper's fibres show in the halo and the runs, 0 to 1.
+    pub grain: f32,
 }
 
 /// A region burnt away.
@@ -250,6 +269,12 @@ impl Fire {
 impl Fold {
     pub fn new(lines: Vec<Vec<Vec2>>) -> Self {
         Fold { lines, seed: 0, depth: 1.0, reach: 150.0, wear: 0.6, grime: 0.6, valley: true }
+    }
+}
+
+impl Default for Bleed {
+    fn default() -> Self {
+        Bleed { seed: 0, bleed: 1.0, halo: 0.25, runs: 0.1, run_length: 40.0, grain: 1.0 }
     }
 }
 
@@ -490,6 +515,7 @@ impl Work {
         for effect in effects {
             match effect {
                 Effect::Water(water) => self.water(water, paper),
+                Effect::Bleed(bleed) => self.bleed(bleed),
                 Effect::Fire(fire) => self.fire(fire),
                 Effect::Fold(fold) => self.fold(fold),
                 Effect::Crumple(crumple) => self.crumple(crumple),
@@ -517,6 +543,46 @@ impl Work {
                 cell.light *= wet.light_at(at.0 + (i % w) as i64, at.1 + (i / w) as i64);
             });
         }
+    }
+
+    /// Every stroke bled alike: as wet ink spreads (`Water`), but with
+    /// nothing that comes and goes over the page. The fibres only vary it
+    /// from hair to hair, and never down to nothing.
+    fn bleed(&mut self, bleed: &Bleed) {
+        /// How much of the ink is softened.
+        const SOFT: f32 = 0.45;
+        /// The faintest a run is, between streaks, of the strongest.
+        const FAINTEST: f32 = 0.35;
+        let (w, h, scale) = (self.w, self.h, self.scale);
+        let ink: Vec<[f32; 4]> = self.cells.iter().map(|cell| cell.ink).collect();
+        let near = blur(&ink, w, h, bleed.bleed * scale);
+        let far = blur(&ink, w, h, bleed.bleed * 4.0 * scale);
+        let runs = if bleed.runs > 0.0 { run_down(&near, w, h, bleed.run_length * scale) } else { Vec::new() };
+        let noise = Noise::new(bleed.seed ^ 0xb1eed);
+        // `v`, `k` times as strong, but no more than opaque: past that it
+        // would lighten rather than cover.
+        let laid = |v: [f32; 4], k: f32| {
+            let k = if v[3] * k > 1.0 { 1.0 / v[3] } else { k };
+            v.map(|v| v * k)
+        };
+        let at = self.at;
+        self.cells.par_iter_mut().enumerate().for_each(|(i, cell)| {
+            if far[i][3] <= 0.0 && runs.get(i).is_none_or(|r| r[3] <= 0.0) {
+                return;
+            }
+            let p = Vec2::new((at.0 + (i % w) as i64) as f32 + 0.5, (at.1 + (i / w) as i64) as f32 + 0.5) / scale;
+            let mut o: [f32; 4] = std::array::from_fn(|k| ink[i][k] * (1.0 - SOFT) + near[i][k] * SOFT);
+            // The halo, hairy along the paper's fibres.
+            let (sin, cos) = (noise.fbm(1, p, 200.0, 1) * 1.9).sin_cos();
+            let fibre = noise.fbm(2, Vec2::new((p.x * cos + p.y * sin) / 1.2, (p.y * cos - p.x * sin) / 9.0), 1.0, 2);
+            o = under(o, laid(far[i], bleed.halo * (0.55 + 0.9 * bleed.grain * fibre).max(0.0)));
+            if let Some(run) = runs.get(i) {
+                let streak = smoothstep(0.0, 0.6, noise.fbm(3, Vec2::new(p.x / 5.0, p.y / 90.0), 1.0, 2));
+                let streak = 1.0 - bleed.grain * (1.0 - FAINTEST) * (1.0 - streak);
+                o = under(o, laid(*run, bleed.runs * 1.6 * streak));
+            }
+            cell.ink = o;
+        });
     }
 
     /// `gone`, and the scraps of paper it has cut loose on every side with
@@ -1218,6 +1284,35 @@ mod tests {
     }
 
     #[test]
+    fn ink_bleeds_alike_all_over_the_page() {
+        // Short bars all over, each to bleed below itself.
+        let bars = Placed { image: RgbaImage::from_fn(PAGE.0, PAGE.1, |x, y| Rgba([200, 30, 20, if x % 40 < 20 && y % 40 < 4 { 255 } else { 0 }])), at: (0, 0) };
+        let bleed = Bleed { runs: 0.5, run_length: 10.0, ..Bleed::default() };
+        let image = on_ink(&[Effect::Bleed(bleed)], &bars, page(), 1.0, false);
+        // The ink in the gap under each bar.
+        let bled: Vec<u32> = (0..10 * 15).map(|k| {
+            let (left, top) = (k % 15 * 40, k / 15 * 40);
+            (0..20 * 10).map(|i| image.get_pixel(left + i % 20, top + 6 + i / 20).0[3] as u32).sum()
+        }).collect();
+        let (least, most) = (*bled.iter().min().unwrap(), *bled.iter().max().unwrap());
+        assert!(least > 0 && most < least * 2, "from {} to {}", least, most);
+        // A canvas smaller than the page bleeds as the same ink on all of it.
+        let block = |at: (i64, i64), size: (u32, u32)| Placed {
+            image: RgbaImage::from_fn(size.0, size.1, |x, y| {
+                let (x, y) = (x as i64 + at.0, y as i64 + at.1);
+                Rgba([200, 30, 20, if (380..420).contains(&x) && (200..240).contains(&y) { 255 } else { 0 }])
+            }),
+            at,
+        };
+        let on = |ink: Placed| on_ink(&[Effect::Bleed(Bleed { runs: 0.5, ..Bleed::default() })], &ink, page(), 1.0, false);
+        let (whole, part) = (on(block((0, 0), PAGE)), on(block((300, 100), (200, 250))));
+        assert!(part.enumerate_pixels().all(|(x, y, p)| (p.0[3] as i32 - whole.get_pixel(x + 300, y + 100).0[3] as i32).abs() <= 1), "the same in part");
+        // As strong as it gets, it's still the ink's own colour.
+        let strong = on_ink(&[Effect::Bleed(Bleed { halo: 5.0, runs: 5.0, ..Bleed::default() })], &bars, page(), 1.0, false);
+        assert!(strong.pixels().all(|p| p.0[3] < 40 || (p.0[0] as i32 - 200).abs() <= 6), "its colour kept");
+    }
+
+    #[test]
     fn folds_that_cross_wear_through() {
         let lines = || vec![vec![Vec2::new(0.0, 200.0), Vec2::new(600.0, 200.0)], vec![Vec2::new(300.0, 0.0), Vec2::new(300.0, 400.0)]];
         let holes = |wear: f32| papered(&[Effect::Fold(Fold { wear, ..Fold::new(lines()) })]).pixels().filter(|p| p.0[3] == 0).count();
@@ -1257,7 +1352,7 @@ mod tests {
     fn the_smallest_image_can_be_damaged() {
         let over = || vec![square(-5.0, -5.0, 5.0, 5.0)];
         let effects = [
-            Effect::Water(Water::new(over())), Effect::Fire(Fire::new(over())), Effect::Fold(Fold::new(over())),
+            Effect::Water(Water::new(over())), Effect::Bleed(Bleed::default()), Effect::Fire(Fire::new(over())), Effect::Fold(Fold::new(over())),
             Effect::Crumple(Crumple::default()), Effect::Tear(Tear::new(over(), over())), Effect::Sun(Sun { covered: over(), ..Sun::default() }),
         ];
         for scale in [0.1, 1.0, 3.0] {
