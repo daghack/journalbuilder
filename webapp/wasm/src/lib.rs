@@ -23,7 +23,7 @@ use scribe::journal::brushes;
 use scribe::journal::darkly;
 use scribe::journal::fonts::FontBook;
 use scribe::journal::pdf::PdfWriter;
-use scribe::journal::publish::{self, Render};
+use scribe::journal::publish::{self, Render, Stitch};
 use scribe::journal::rhaientries::{commit_report, CommitReport, Edits, Entry, JournalEngine, LockLibrary, Resources};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -723,9 +723,9 @@ struct RenderOptions {
     scale: f32,
     supersample: f32,
     parchment: bool,
-    /// For PDFs, how many pages side by side to a PDF page (as
-    /// `journalbuild --pdf --stitch`); none for a page each.
-    stitch: Option<usize>,
+    /// For PDFs and whole journals, which pages go together in one image,
+    /// as `journalbuild --stitch` takes it; none for a page each.
+    stitch: Option<String>,
 }
 
 impl Default for RenderOptions {
@@ -738,8 +738,8 @@ impl RenderOptions {
     fn from_js(options: JsValue) -> Result<Render, JsError> {
         Self::with_stitch(options).map(|(render, _)| render)
     }
-    /// `from_js`, and how many pages to a stitch.
-    fn with_stitch(options: JsValue) -> Result<(Render, Option<usize>), JsError> {
+    /// `from_js`, and which pages are stitched together.
+    fn with_stitch(options: JsValue) -> Result<(Render, Option<Stitch>), JsError> {
         let options: RenderOptions = if options.is_undefined() || options.is_null() {
             RenderOptions::default()
         } else {
@@ -748,10 +748,8 @@ impl RenderOptions {
         if !(options.scale > 0.0 && options.scale <= 4.0) {
             return Err(JsError::new(&format!("scale must be more than 0 and at most 4, got {}", options.scale)));
         }
-        if options.stitch == Some(0) {
-            return Err(JsError::new("stitch must be at least 1"));
-        }
-        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment }, options.stitch))
+        let stitch = options.stitch.map(|stitch| stitch.parse()).transpose().map_err(|e: String| JsError::new(&e))?;
+        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment }, stitch))
     }
 }
 
@@ -793,6 +791,40 @@ fn busy() -> JsValue {
 fn report(progress: &js_sys::Function, args: &[f64]) {
     let args: js_sys::Array = args.iter().map(|&v| JsValue::from_f64(v)).collect();
     let _ = progress.apply(&JsValue::NULL, &args);
+}
+
+/// An entry for `exportJournal`: its script, and its edits file's text.
+#[derive(Deserialize)]
+struct EntrySource {
+    name: String,
+    source: String,
+    edits: Option<String>,
+}
+
+/// Each page of `entries` with anything drawn on it, in order, rendered and
+/// handed to `each` with which entry it's of and its label. `progress(page,
+/// pages, fraction)` is called as it goes, counting every entry's pages.
+async fn each_page_image(engine: &mut darkly::DarklyEngine, entries: &[Rc<Entry>], render: &Render, progress: &js_sys::Function,
+                         mut each: impl FnMut(usize, &str, publish::RgbaImage) -> Result<(), JsError>) -> Result<(), JsError> {
+    let total: usize = entries.iter().map(|entry| entry.page_count()).sum();
+    // Each page's image comes back from the GPU while the next page's
+    // strokes are drawn.
+    let mut previous: Option<(usize, String, publish::StartedPage)> = None;
+    let pages = entries.iter().enumerate().flat_map(|(e, entry)| entry.selected_pages(None).map(move |(i, page)| (e, i, page)));
+    for (n, (e, i, page)) in pages.enumerate() {
+        let label = page.label(i);
+        let mut page_progress = |done: f32| report(progress, &[n as f64, total as f64, done as f64]);
+        let started = publish::page_started(page, &label, engine, render, &mut page_progress).await.map_err(|e| JsError::new(&e))?;
+        if let Some((e, label, before)) = previous.replace((e, label, started))
+            && let Some(image) = before.image(engine).await.map_err(|e| JsError::new(&e))? {
+            each(e, &label, image)?;
+        }
+    }
+    if let Some((e, label, last)) = previous
+        && let Some(image) = last.image(engine).await.map_err(|e| JsError::new(&e))? {
+        each(e, &label, image)?;
+    }
+    Ok(())
 }
 
 #[wasm_bindgen]
@@ -841,27 +873,12 @@ impl Renderer {
             let failed = |e: std::io::Error| JsError::new(&format!("couldn't write the PDF: {}", e));
             let mut pdf = PdfWriter::new(std::io::Cursor::new(Vec::new())).map_err(failed)?;
             let mut stitcher = publish::Stitcher::new(stitch);
-            let pages = entry.page_count() as f64;
-            // Each page's image comes back from the GPU while the next
-            // page's strokes are drawn.
-            let mut previous: Option<publish::StartedPage> = None;
-            for (i, page) in entry.selected_pages(None) {
-                let mut page_progress = |done: f32| report(&progress, &[i as f64, pages, done as f64]);
-                let started = publish::page_started(page, &page.label(i), &mut state.engine, &render, &mut page_progress).await
-                    .map_err(|e| JsError::new(&e))?;
-                if let Some(before) = previous.replace(started) {
-                    let image = before.image(&mut state.engine).await.map_err(|e| JsError::new(&e))?;
-                    if let Some(sheet) = image.and_then(|image| stitcher.push(image)) {
-                        publish::add_pdf_page(&mut pdf, &sheet, render.scale).map_err(failed)?;
-                    }
-                }
-            }
-            if let Some(last) = previous {
-                let image = last.image(&mut state.engine).await.map_err(|e| JsError::new(&e))?;
-                if let Some(sheet) = image.and_then(|image| stitcher.push(image)) {
+            each_page_image(&mut state.engine, &[entry], &render, &progress, |_, _, image| {
+                if let Some(sheet) = stitcher.push(image) {
                     publish::add_pdf_page(&mut pdf, &sheet, render.scale).map_err(failed)?;
                 }
-            }
+                Ok(())
+            }).await?;
             if let Some(sheet) = stitcher.finish() {
                 publish::add_pdf_page(&mut pdf, &sheet, render.scale).map_err(failed)?;
             }
@@ -869,6 +886,56 @@ impl Renderer {
                 return Err(JsError::new("nothing to put in the PDF: every page is empty").into());
             }
             let bytes = pdf.finish(&title).map_err(failed)?.into_inner();
+            Ok(js_sys::Uint8Array::from(&bytes[..]).into())
+        })
+    }
+
+    /// The pages of several of a journal's entries, `[{ name, source, edits
+    /// }]`, in one image, as `journalbuild --stitch journal` or `rows` lays
+    /// them out (`options` is `{ scale, supersample, parchment, stitch }`):
+    /// its bytes, as a PNG, or with `as_pdf`, a PDF of one page titled
+    /// `title`. For a PNG, `page(path, png)` is called with each page's own
+    /// image too, its path `ENTRY/darkly_PAGE.png`. Fails, before rendering
+    /// anything, if an entry does. `progress(page, pages, fraction)` is
+    /// called as it goes, counting every entry's pages.
+    #[wasm_bindgen(js_name = exportJournal)]
+    pub fn export_journal(&self, entries: JsValue, title: String, options: JsValue, as_pdf: bool, page: js_sys::Function, progress: js_sys::Function) -> js_sys::Promise {
+        let state = self.state.clone();
+        let render = RenderOptions::with_stitch(options);
+        wasm_bindgen_futures::future_to_promise(async move {
+            let (render, stitch) = render?;
+            let stitch = stitch.filter(|stitch| stitch.joins_entries())
+                .ok_or_else(|| JsError::new("a journal's entries are joined with stitch journal or rows"))?;
+            let sources: Vec<EntrySource> = serde_wasm_bindgen::from_value(entries)?;
+            let mut state = state.try_borrow_mut().map_err(|_| busy())?;
+            let mut entries = Vec::new();
+            for source in &sources {
+                let entry = run(&source.source, source.edits.as_deref()).0.map_err(|err| {
+                    // Some messages say where already.
+                    let line = err.line.filter(|_| !err.message.contains("(line ")).map_or(String::new(), |line| format!(" at line {}", line));
+                    JsError::new(&format!("the entry {} fails{}: {}", source.name, line, err.message))
+                })?;
+                entries.push(Rc::new(entry));
+            }
+            let mut images = vec![Vec::new(); entries.len()];
+            each_page_image(&mut state.engine, &entries, &render, &progress, |entry, label, image| {
+                if !as_pdf {
+                    let path = format!("{}/darkly_{}.png", sources[entry].name, label);
+                    let png = publish::png_bytes(&image).map_err(|e| JsError::new(&e))?;
+                    let _ = page.call2(&JsValue::NULL, &path.into(), &js_sys::Uint8Array::from(&png[..]));
+                }
+                images[entry].push(image);
+                Ok(())
+            }).await?;
+            let image = publish::joined(images, stitch).ok_or_else(|| JsError::new("nothing to export: every page is empty"))?;
+            let bytes = if as_pdf {
+                let failed = |e: std::io::Error| JsError::new(&format!("couldn't write the PDF: {}", e));
+                let mut pdf = PdfWriter::new(std::io::Cursor::new(Vec::new())).map_err(failed)?;
+                publish::add_pdf_page(&mut pdf, &image, render.scale).map_err(failed)?;
+                pdf.finish(&title).map_err(failed)?.into_inner()
+            } else {
+                publish::png_bytes(&image).map_err(|e| JsError::new(&e))?
+            };
             Ok(js_sys::Uint8Array::from(&bytes[..]).into())
         })
     }

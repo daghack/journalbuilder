@@ -3,7 +3,7 @@
 //! progress, page by page, on the terminal (see `Progress`).
 
 use ::darkly::engine::DarklyEngine;
-use image::RgbaImage;
+pub use image::RgbaImage;
 use parry2d::bounding_volume::{Aabb, BoundingVolume};
 use rayon::prelude::*;
 
@@ -34,9 +34,54 @@ pub struct Render {
     pub parchment: bool,
 }
 
+/// Which pages go together in one image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stitch {
+    /// Every so many of an entry's pages, side by side.
+    Pages(usize),
+    /// All of an entry's pages, side by side.
+    Entry,
+    /// All the pages of every entry, side by side, in the entries' order.
+    Journal,
+    /// All the pages of every entry, each entry's side by side on a row of
+    /// its own.
+    Rows,
+}
+
+impl std::str::FromStr for Stitch {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        match text {
+            "entry" => Ok(Stitch::Entry),
+            "journal" => Ok(Stitch::Journal),
+            "rows" => Ok(Stitch::Rows),
+            _ => text.parse().ok().filter(|n| *n >= 1).map(Stitch::Pages)
+                .ok_or_else(|| format!("stitch takes a whole number of at least 1, entry, journal or rows, got '{}'", text)),
+        }
+    }
+}
+
+impl Stitch {
+    /// Whether one image holds pages of several entries (see `joined`).
+    pub fn joins_entries(self) -> bool {
+        matches!(self, Stitch::Journal | Stitch::Rows)
+    }
+    /// How many of an entry's pages go in one image, at most.
+    fn pages(self) -> usize {
+        match self {
+            Stitch::Pages(n) => n.max(1),
+            Stitch::Entry | Stitch::Journal | Stitch::Rows => usize::MAX,
+        }
+    }
+}
+
 /// Canvas units to an inch in PDF output: a page 1100 units across is
 /// about 7.3 inches.
 pub const UNITS_PER_INCH: f32 = 150.0;
+
+/// The longest side a PDF page can have, in points (200 inches): viewers cut
+/// off or refuse longer ones.
+const PDF_MAX_POINTS: f32 = 14400.0;
 
 /// Paper round a page's strokes, as a fraction of its larger side, and at
 /// least this many units.
@@ -119,11 +164,12 @@ fn each_page_image(entry: &Entry, engine: &mut DarklyEngine, render: &Render, on
 }
 
 /// A Darkly render of each page, its canvases layered into one image (see
-/// `page_image`), `darkly_{page}.png`; and with `stitch`, every `stitch`
-/// of them in turn side by side (see `stitched`), named for the pages it
-/// holds (see `stitch_label`).
+/// `page_image`), `darkly_{page}.png`; and with `stitch`, those that
+/// go together side by side (see `stitched`), named for the pages it holds
+/// (see `stitch_label`). A stitch that joins entries isn't written: the
+/// pages' images are returned for it (see `joined`), and otherwise none are.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: &Render, only: Option<&[usize]>, stitch: Option<usize>) -> Result<(), String> {
+pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: &Render, only: Option<&[usize]>, stitch: Option<Stitch>) -> Result<Vec<RgbaImage>, String> {
     let mut images = Vec::new();
     each_page_image(entry, engine, render, only, |label, image| {
         if let Some(image) = image {
@@ -135,8 +181,11 @@ pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: 
         }
         Ok(())
     })?;
-    if let Some(n) = stitch {
-        for group in images.chunks(n) {
+    if let Some(stitch) = stitch {
+        if stitch.joins_entries() {
+            return Ok(images.into_iter().map(|(_, image)| image).collect());
+        }
+        for group in images.chunks(stitch.pages()) {
             // A page alone is its own image already.
             if group.len() < 2 {
                 continue;
@@ -147,7 +196,31 @@ pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: 
             stitched(&images).save(&filename).map_err(|e| write_error(&filename, e))?;
         }
     }
-    Ok(())
+    Ok(Vec::new())
+}
+
+/// Each selected page's image (see `page_image`), none written: for a
+/// stitch that joins entries (see `joined`) to be put in a PDF.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn drawn_pages(entry: &Entry, engine: &mut DarklyEngine, render: &Render, only: Option<&[usize]>) -> Result<Vec<RgbaImage>, String> {
+    let mut images = Vec::new();
+    each_page_image(entry, engine, render, only, |_, image| {
+        images.extend(image);
+        Ok(())
+    })?;
+    Ok(images)
+}
+
+/// The pages of several entries, a list of images each, as one image: side
+/// by side, or with `Stitch::Rows`, a row for each entry (see `stitched`),
+/// top to bottom. `None` if there are no images.
+pub fn joined(entries: Vec<Vec<RgbaImage>>, stitch: Stitch) -> Option<RgbaImage> {
+    if stitch != Stitch::Rows {
+        let images = entries.concat();
+        return (!images.is_empty()).then(|| stitched(&images));
+    }
+    let rows: Vec<RgbaImage> = entries.into_iter().filter(|images| !images.is_empty()).map(|images| stitched(&images)).collect();
+    (!rows.is_empty()).then(|| stacked(&rows))
 }
 
 /// What a stitch of the pages from `first` to `last` is called: their
@@ -174,6 +247,20 @@ pub fn stitched(images: &[RgbaImage]) -> RgbaImage {
     for image in images {
         image::imageops::replace(&mut out, image, x as i64, 0);
         x += image.width();
+    }
+    out
+}
+
+/// Images one under another, top to bottom in order, their left edges
+/// level; where one is narrower than the widest, it's transparent beside it.
+fn stacked(images: &[RgbaImage]) -> RgbaImage {
+    let width = images.iter().map(|i| i.width()).max().unwrap_or(0);
+    let height = images.iter().map(|i| i.height()).sum();
+    let mut out = RgbaImage::new(width, height);
+    let mut y = 0;
+    for image in images {
+        image::imageops::replace(&mut out, image, 0, y as i64);
+        y += image.height();
     }
     out
 }
@@ -207,16 +294,16 @@ pub fn page_svg_image(page: &Page, index: usize, scale: f32) -> Option<RgbaImage
     compose::flatten(layers).map(|placed| placed.image)
 }
 
-/// Page images gathered into stitches of `n` (see `stitched`), for a PDF
-/// whose pages are stitches; with no `n`, each image alone.
+/// An entry's page images gathered into its stitches (see `stitched`), for
+/// a PDF whose pages are stitches; with no stitch, each image alone.
 pub struct Stitcher {
     n: usize,
     held: Vec<RgbaImage>,
 }
 
 impl Stitcher {
-    pub fn new(n: Option<usize>) -> Self {
-        Stitcher { n: n.unwrap_or(1).max(1), held: Vec::new() }
+    pub fn new(stitch: Option<Stitch>) -> Self {
+        Stitcher { n: stitch.map_or(1, Stitch::pages), held: Vec::new() }
     }
     /// Take the next image: a stitch, once it has `n`.
     pub fn push(&mut self, image: RgbaImage) -> Option<RgbaImage> {
@@ -235,18 +322,20 @@ impl Stitcher {
 }
 
 /// An image as a PDF page, as big as it is at `UNITS_PER_INCH` canvas units
-/// to the inch, whatever the render's scale.
+/// to the inch, whatever the render's scale; or, if that's longer than a PDF
+/// page can be, as big as fits.
 pub fn add_pdf_page<W: std::io::Write + std::io::Seek>(pdf: &mut PdfWriter<W>, image: &RgbaImage, scale: f32) -> std::io::Result<()> {
-    let points = 72.0 / UNITS_PER_INCH / scale;
+    let longest = image.width().max(image.height()) as f32;
+    let points = (72.0 / UNITS_PER_INCH / scale).min(PDF_MAX_POINTS / longest);
     pdf.add_page(image, image.width() as f32 * points, image.height() as f32 * points)
 }
 
 /// The pages' images (see `page_image`) as the pages of one PDF at `path`,
-/// titled `title`, or with `stitch`, every `stitch` of them side by side as
+/// titled `title`, or with `stitch`, those that go together side by side as
 /// a page (see `Stitcher`). A page's size is its size in canvas units at
 /// `UNITS_PER_INCH`, whatever the scale.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn pdf(entry: &Entry, engine: &mut DarklyEngine, path: &str, title: &str, render: &Render, only: Option<&[usize]>, stitch: Option<usize>) -> Result<(), String> {
+pub fn pdf(entry: &Entry, engine: &mut DarklyEngine, path: &str, title: &str, render: &Render, only: Option<&[usize]>, stitch: Option<Stitch>) -> Result<(), String> {
     let mut pdf = PdfWriter::create(path).map_err(|e| write_error(path, e))?;
     let mut stitcher = Stitcher::new(stitch);
     each_page_image(entry, engine, render, only, |_, image| {
@@ -499,10 +588,13 @@ mod tests {
     #[test]
     fn stitchers_gather_pages_and_keep_the_last_few() {
         let page = |w: u32| RgbaImage::new(w, 4);
-        let mut three = Stitcher::new(Some(3));
+        let mut three = Stitcher::new(Some(Stitch::Pages(3)));
         let sheets: Vec<u32> = [1, 2, 3, 4, 5].into_iter().filter_map(|w| three.push(page(w))).map(|s| s.width()).collect();
         assert_eq!(sheets, [6]);
         assert_eq!(three.finish().map(|s| s.width()), Some(9), "the last two together");
+        let mut whole = Stitcher::new(Some(Stitch::Entry));
+        assert!([1, 2, 3, 4, 5].into_iter().all(|w| whole.push(page(w)).is_none()));
+        assert_eq!(whole.finish().map(|s| s.width()), Some(15), "every page together");
         let mut alone = Stitcher::new(None);
         assert_eq!(alone.push(page(7)).map(|s| s.width()), Some(7));
         assert!(alone.finish().is_none());
@@ -518,6 +610,26 @@ mod tests {
         assert_eq!(both.get_pixel(2, 0).0, [0, 0, 255, 255]);
         // Below the shorter image, nothing.
         assert_eq!(both.get_pixel(5, 2).0[3], 0);
+    }
+
+    #[test]
+    fn entries_join_in_one_row_or_a_row_each() {
+        let entries = || vec![vec![RgbaImage::new(2, 3)], vec![], vec![RgbaImage::new(4, 5), RgbaImage::new(1, 6)]];
+        let size = |image: Option<RgbaImage>| image.map(|i| i.dimensions());
+        assert_eq!(size(joined(entries(), Stitch::Journal)), Some((7, 6)));
+        assert_eq!(size(joined(entries(), Stitch::Rows)), Some((5, 9)));
+        assert_eq!(size(joined(vec![vec![]], Stitch::Rows)), None);
+    }
+
+    #[test]
+    fn stitches_are_read_by_number_or_name() {
+        assert_eq!("6".parse(), Ok(Stitch::Pages(6)));
+        assert_eq!("entry".parse(), Ok(Stitch::Entry));
+        assert_eq!("journal".parse(), Ok(Stitch::Journal));
+        assert_eq!("rows".parse(), Ok(Stitch::Rows));
+        for wrong in ["0", "-1", "1.5", "", "entries"] {
+            assert!(wrong.parse::<Stitch>().is_err(), "{:?}", wrong);
+        }
     }
 
     #[test]
