@@ -20,8 +20,8 @@ use crate::journal::symbol::Symbol;
 /// Curves are flattened to within this many canvas units of themselves.
 const FLATTEN_TOLERANCE: f32 = 0.2;
 /// The grid's cell size, in canvas units. Segments are cut to at most this
-/// long and filed under the cell their middle is in, so a query looking
-/// half a cell further than it reaches finds each segment once.
+/// long. Everything is filed under each cell its box is over, so a query
+/// needs only look in the cells it reaches.
 const CELL: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -95,12 +95,10 @@ type Grid = HashMap<Cell, Vec<u32>, BuildHasherDefault<CellHasher>>;
 pub struct AvoidanceTree {
     segments: Vec<Segment>,
     polygons: Vec<Polygon>,
-    /// Segments by the cell their middle is in.
+    /// Segments by the cells they're in.
     segment_cells: Grid,
-    /// Polygons up to `MAX_FILED_HALF` across by the cell their middle is
-    /// in, and how far the widest of them reaches from its middle.
+    /// Polygons up to `MAX_FILED_HALF` across by the cells they're in.
     polygon_cells: Grid,
-    filed_half: f32,
     /// Bigger polygons.
     large_polygons: Vec<u32>,
     /// The largest clearance of anything: how far past a query's bounds to
@@ -118,15 +116,18 @@ fn cells_over(min: Vec2, max: Vec2) -> impl Iterator<Item = Cell> {
     (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
 }
 
-/// What's filed in `grid` within `reach` of the box from `min` to `max`.
+/// What's filed in `grid` within `reach` of the box from `min` to `max`:
+/// something in several of the cells there comes up for each.
 fn near(grid: &Grid, min: Vec2, max: Vec2, reach: f32) -> impl Iterator<Item = u32> + '_ {
-    cells_over(min - Vec2::splat(reach), max + Vec2::splat(reach))
+    // A little further, as rounding might put something just out of reach.
+    let reach = Vec2::splat(reach * 1.001 + 0.01);
+    cells_over(min - reach, max + reach)
         .filter_map(|cell| grid.get(&cell))
         .flatten()
         .copied()
 }
 
-fn bounds(points: &[Vec2]) -> (Vec2, Vec2) {
+pub(crate) fn bounds(points: &[Vec2]) -> (Vec2, Vec2) {
     points.iter().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(min, max), p| (min.min(*p), max.max(*p)))
 }
 
@@ -151,7 +152,9 @@ impl AvoidanceTree {
             let (p, q) = (a.lerp(b, k as f32 / pieces as f32), a.lerp(b, (k + 1) as f32 / pieces as f32));
             let index = self.segments.len() as u32;
             self.segments.push(Segment { a: p, b: q, clearance });
-            self.segment_cells.entry(cell_of(p.lerp(q, 0.5))).or_default().push(index);
+            for cell in cells_over(p.min(q), p.max(q)) {
+                self.segment_cells.entry(cell).or_default().push(index);
+            }
         }
     }
 
@@ -183,8 +186,9 @@ impl AvoidanceTree {
         let index = self.polygons.len() as u32;
         let half = (polygon.max - polygon.min).max_element() / 2.0;
         if half <= MAX_FILED_HALF {
-            self.filed_half = self.filed_half.max(half);
-            self.polygon_cells.entry(cell_of(polygon.min.lerp(polygon.max, 0.5))).or_default().push(index);
+            for cell in cells_over(polygon.min, polygon.max) {
+                self.polygon_cells.entry(cell).or_default().push(index);
+            }
         } else {
             self.large_polygons.push(index);
         }
@@ -260,7 +264,7 @@ impl AvoidanceTree {
         }
         let padding = padding.max(0.0);
         let (min, max) = bounds(shape);
-        let mut segments = near(&self.segment_cells, min, max, self.max_clearance + padding + CELL / 2.0);
+        let mut segments = near(&self.segment_cells, min, max, self.max_clearance + padding);
         if segments.any(|index| {
             let s = &self.segments[index as usize];
             let limit = s.clearance + padding;
@@ -270,8 +274,92 @@ impl AvoidanceTree {
             return true;
         }
         let near_polygon = |index: u32| self.polygons[index as usize].near(shape, min, max, padding);
-        near(&self.polygon_cells, min, max, self.filed_half + self.max_clearance + padding).any(near_polygon)
+        near(&self.polygon_cells, min, max, self.max_clearance + padding).any(near_polygon)
             || self.large_polygons.iter().any(|&index| near_polygon(index))
+    }
+
+    /// Whether each of a lattice's points, still wanted, is blocked, as
+    /// `blocks` says of it alone: those that are, no longer wanted. The
+    /// points are `columns` a row, at `at(column, row)`, which goes up evenly
+    /// with both. Goes by what's avoided rather than by the points, each
+    /// looked for only at the points it could reach.
+    pub fn block_lattice(&self, wanted: &mut [bool], columns: usize, at: &dyn Fn(usize, usize) -> Vec2, padding: f32) {
+        if columns == 0 || wanted.is_empty() || self.is_empty() {
+            return;
+        }
+        let rows = wanted.len() / columns;
+        let padding = padding.max(0.0);
+        let (first, step) = (at(0, 0), at(1, 1) - at(0, 0));
+        // The columns and rows from one place to another, and one more each
+        // side for rounding.
+        let over = |lo: Vec2, hi: Vec2| {
+            let index = |v: f32, most: usize| if v > 0.0 { (v as usize).min(most) } else { 0 };
+            let (from, to) = ((lo - first) / step - Vec2::ONE, (hi - first) / step + Vec2::splat(2.0));
+            (index(from.x, columns)..index(to.x, columns), index(from.y, rows)..index(to.y, rows))
+        };
+        let mut lines = |a: Vec2, b: Vec2, limit: f32| {
+            let (lo, hi) = (a.min(b) - Vec2::splat(limit), a.max(b) + Vec2::splat(limit));
+            let (across, down) = over(lo, hi);
+            for j in down {
+                for i in across.clone() {
+                    let wanted = &mut wanted[j * columns + i];
+                    if !*wanted {
+                        continue;
+                    }
+                    let p = at(i, j);
+                    if !(lo.x > p.x || lo.y > p.y || hi.x < p.x || hi.y < p.y) && shape_within(&[p], a, b, limit) {
+                        *wanted = false;
+                    }
+                }
+            }
+        };
+        for s in &self.segments {
+            lines(s.a, s.b, s.clearance + padding);
+        }
+        for polygon in &self.polygons {
+            let n = polygon.points.len();
+            for i in 0..n {
+                lines(polygon.points[i], polygon.points[(i + 1) % n], polygon.clearance + padding);
+            }
+        }
+        // Then the polygons' insides, a row at a time: only edges over the
+        // row's height wind round its points.
+        let mut winding = vec![0i32; columns];
+        for polygon in &self.polygons {
+            let (across, down) = over(polygon.min, polygon.max);
+            let n = polygon.points.len();
+            let mut edges: Vec<(usize, usize, usize)> = (0..n).map(|k| {
+                let (a, b) = (polygon.points[k], polygon.points[(k + 1) % n]);
+                let rows = over(a.min(b), a.max(b)).1;
+                (rows.start, rows.end, k)
+            }).collect();
+            edges.sort_unstable();
+            let mut next = 0;
+            let mut here: Vec<(usize, usize)> = Vec::new();
+            for j in down {
+                while next < n && edges[next].0 <= j {
+                    here.push((edges[next].1, edges[next].2));
+                    next += 1;
+                }
+                here.retain(|&(end, _)| end > j);
+                winding[across.clone()].fill(0);
+                for &(_, k) in &here {
+                    let (a, b) = (polygon.points[k], polygon.points[(k + 1) % n]);
+                    let y = at(0, j).y;
+                    let turn = if a.y <= y { if b.y > y { 1 } else { continue } } else if b.y <= y { -1 } else { continue };
+                    for i in across.clone() {
+                        if cross(a, b, at(i, j)) * turn as f32 > 0.0 {
+                            winding[i] += turn;
+                        }
+                    }
+                }
+                for i in across.clone() {
+                    if winding[i] != 0 {
+                        wanted[j * columns + i] = false;
+                    }
+                }
+            }
+        }
     }
 
     /// Whether a point comes within a line's clearance or lies in a polygon.
@@ -287,22 +375,160 @@ pub(crate) fn hull(points: &[Vec2]) -> Vec<Vec2> {
     let points: Vec<Vec2> = points.iter().copied().filter(|p| p.is_finite()).collect();
     let Some(&first) = points.first() else { return Vec::new() };
     let furthest = |from: Vec2| points.iter().copied().max_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from))).unwrap_or(from);
-    let start = furthest(first);
-    let end = furthest(start);
-    if start == end {
-        return vec![start];
+    if points.iter().all(|p| p.distance_squared(first) == 0.0) {
+        return vec![furthest(first)];
     }
-    let corners = parry2d::transformation::convex_hull(&points);
-    if corners.len() >= 3 { corners } else { vec![start, end] }
+    let corners = convex_hull(&points);
+    if corners.len() >= 3 {
+        return corners;
+    }
+    let start = furthest(first);
+    vec![start, furthest(start)]
+}
+
+/// `parry2d::transformation::convex_hull`, corner for corner, without a
+/// list of its own for each side it tries: text asks for the hulls of very
+/// many small marks. `points` aren't all in one place.
+fn convex_hull(points: &[Vec2]) -> Vec<Vec2> {
+    /// A side of the hull so far, the points beyond it (from `from`, `count`
+    /// of them, in the lists), and its neighbours.
+    struct Side {
+        ends: (u32, u32),
+        normal: Vec2,
+        standing: bool,
+        before: usize,
+        after: usize,
+        from: usize,
+        count: usize,
+    }
+    let side = |a: u32, b: u32, before: usize, after: usize| {
+        let ab = points[b as usize] - points[a as usize];
+        let normal = Vec2::new(ab.y, -ab.x);
+        let length = normal.length();
+        Side { ends: (a, b), normal: if length > 0.0 { normal / length } else { Vec2::ZERO }, standing: length != 0.0, before, after, from: 0, count: 0 }
+    };
+    let beyond = |side: &Side, p: u32| (points[p as usize] - points[side.ends.0 as usize]).dot(side.normal) > f32::EPSILON * 100.0;
+    let furthest = |way: Vec2| {
+        let (mut most, mut found) = (-f32::MAX, 0);
+        for (i, p) in points.iter().enumerate() {
+            let along = way.dot(*p);
+            if along > most {
+                (most, found) = (along, i as u32);
+            }
+        }
+        found
+    };
+    let first = furthest(Vec2::X);
+    let mut second = first;
+    for way in [-Vec2::X, -Vec2::Y, Vec2::Y] {
+        second = furthest(way);
+        if (points[second as usize] - points[first as usize]).length_squared() != 0.0 {
+            break;
+        }
+    }
+    assert!(first != second, "a hull needs points in more than one place");
+
+    // Points beyond each side, one list after another; and those in line
+    // with the first two, which rounding might still put beyond some side.
+    let mut lists: Vec<u32> = Vec::with_capacity(4 * points.len());
+    let mut others: Vec<u32> = Vec::new();
+    let mut inline: Vec<u32> = Vec::new();
+    let mut sides = Vec::with_capacity(48);
+    let (mut there, mut back) = (side(first, second, 1, 1), side(second, first, 0, 0));
+    for p in (0..points.len() as u32).filter(|&p| p != first && p != second) {
+        if beyond(&there, p) {
+            lists.push(p);
+        } else if beyond(&back, p) {
+            others.push(p);
+        } else {
+            inline.push(p);
+        }
+    }
+    let file = |lists: &mut Vec<u32>, others: &mut Vec<u32>, start: usize, one: &mut Side, two: &mut Side| {
+        (one.from, one.count) = (start, lists.len() - start);
+        (two.from, two.count) = (lists.len(), others.len());
+        lists.append(others);
+    };
+    file(&mut lists, &mut others, 0, &mut there, &mut back);
+    sides.push(there);
+    sides.push(back);
+
+    let mut k = 0;
+    while k < sides.len() {
+        let here = &sides[k];
+        if !here.standing {
+            k += 1;
+            continue;
+        }
+        let (mut most, mut found) = (-f32::MAX, None);
+        for &p in &lists[here.from..here.from + here.count] {
+            let along = here.normal.dot(points[p as usize]);
+            if along > most {
+                (most, found) = (along, Some(p));
+            }
+        }
+        // Out to the furthest point beyond it, by two sides in its place.
+        if let Some(corner) = found {
+            let (before, after, from, count) = (here.before, here.after, here.from, here.count);
+            sides[k].standing = false;
+            let n = sides.len();
+            let (mut one, mut two) = (side(sides[before].ends.1, corner, before, n + 1), side(corner, sides[after].ends.0, n, after));
+            sides[before].after = n;
+            sides[after].before = n + 1;
+            let start = lists.len();
+            for i in from..from + count {
+                let p = lists[i];
+                if p == corner {
+                    continue;
+                }
+                if beyond(&one, p) {
+                    lists.push(p);
+                } else if beyond(&two, p) {
+                    others.push(p);
+                }
+            }
+            let mut i = 0;
+            while i < inline.len() {
+                if beyond(&one, inline[i]) {
+                    lists.push(inline.swap_remove(i));
+                } else if beyond(&two, inline[i]) {
+                    others.push(inline.swap_remove(i));
+                } else {
+                    i += 1;
+                }
+            }
+            file(&mut lists, &mut others, start, &mut one, &mut two);
+            sides.push(one);
+            sides.push(two);
+        }
+        k += 1;
+    }
+
+    let start = sides.iter().position(|side| side.standing).expect("a hull has a side");
+    let mut corners = Vec::with_capacity(sides.len() / 2 + 1);
+    let mut at = start;
+    loop {
+        if sides[at].standing {
+            corners.push(points[sides[at].ends.0 as usize]);
+        }
+        at = sides[at].after;
+        if at == start {
+            return corners;
+        }
+    }
 }
 
 /// Whether two polygons (or points, or segments) overlap or come within
 /// `limit` of each other.
 pub(crate) fn shapes_within(a: &[Vec2], b: &[Vec2], limit: f32) -> bool {
+    bounded_shapes_within((a, bounds(a)), (b, bounds(b)), limit)
+}
+
+/// `shapes_within`, for shapes given with their least and greatest corners.
+pub(crate) fn bounded_shapes_within((a, (amin, amax)): (&[Vec2], (Vec2, Vec2)), (b, (bmin, bmax)): (&[Vec2], (Vec2, Vec2)), limit: f32) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
     }
-    let ((amin, amax), (bmin, bmax)) = (bounds(a), bounds(b));
     if amin.x - limit > bmax.x || amin.y - limit > bmax.y || bmin.x - limit > amax.x || bmin.y - limit > amax.y {
         return false;
     }
@@ -381,6 +607,58 @@ fn point_in_polygon(p: Vec2, polygon: &[Vec2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hulls_are_parrys_corner_for_corner() {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+        for round in 0..20_000 {
+            let n = rng.random_range(2..60);
+            // Whole numbers, so many are in line or in one place, or any.
+            let whole = round % 2 == 0;
+            let points: Vec<Vec2> = (0..n).map(|_| {
+                let p = Vec2::new(rng.random_range(-9.0..9.0), rng.random_range(-9.0..9.0));
+                if whole { p.round() } else { p }
+            }).collect();
+            if points.iter().all(|p| *p == points[0]) {
+                continue;
+            }
+            assert_eq!(convex_hull(&points), parry2d::transformation::convex_hull(&points), "{points:?}");
+        }
+    }
+
+    #[test]
+    fn everything_in_reach_is_found_and_nothing_else() {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+        let mut rng = StdRng::seed_from_u64(11);
+        let mut spot = |far: f32| Vec2::new(rng.random_range(-far..far), rng.random_range(-far..far));
+        // Lines and shapes of all sizes, each with a clearance of its own.
+        let mut tree = AvoidanceTree::new();
+        let mut avoided: Vec<(Vec<Vec2>, f32)> = Vec::new();
+        for k in 0..60 {
+            let (middle, clearance) = (spot(400.0), spot(6.0).x.abs());
+            let points: Vec<Vec2> = (0..if k % 2 == 0 { 2 } else { 6 }).map(|_| middle + spot([4.0, 30.0, 120.0][k % 3])).collect();
+            if let [a, b] = points[..] { tree.add_segment(a, b, clearance) } else { tree.add_polygon(&points, clearance) }
+            avoided.push((points, clearance));
+        }
+        for padding in [0.0, 2.5] {
+            for _ in 0..3000 {
+                let middle = spot(450.0);
+                let shape: Vec<Vec2> = (0..3).map(|_| middle + spot(12.0)).collect();
+                let near = avoided.iter().any(|(points, clearance)| shapes_within(points, &shape, clearance + padding));
+                assert_eq!(tree.blocks(&shape, padding), near, "{:?}", shape);
+            }
+            let (columns, rows) = (190, 170);
+            let at = |i: usize, j: usize| Vec2::new(-450.0 + i as f32 * 4.7, -400.0 + j as f32 * 4.7);
+            // Some not wanted to begin with.
+            let mut free: Vec<bool> = (0..columns * rows).map(|k| k % 7 != 0).collect();
+            tree.block_lattice(&mut free, columns, &at, padding);
+            for (k, free) in free.into_iter().enumerate() {
+                let p = at(k % columns, k / columns);
+                assert_eq!(free, k % 7 != 0 && !tree.blocks(&[p], padding), "{:?}", p);
+            }
+        }
+    }
 
     fn square(center: Vec2, half: f32) -> Vec<Vec2> {
         vec![center + Vec2::new(-half, -half), center + Vec2::new(half, -half), center + Vec2::new(half, half), center + Vec2::new(-half, half)]
