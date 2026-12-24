@@ -2,9 +2,9 @@
 
 This is a design for replacing how pages are drawn, tested with a prototype. Its
 first two steps are built: the quick fixes, and the exact renderer, which
-`journalbuild` now draws with (see "What's built"). Times are from an M2
-MacBook Air, on the first page of each of 40 entries (ten pages of the showcase),
-and are the prototype's unless they say otherwise.
+`journalbuild` and the web editor now draw with (see "What's built"). Times are from
+an M2 MacBook Air, on the first page of each of 40 entries (ten pages of the
+showcase), and are the prototype's unless they say otherwise.
 
 ## In short
 
@@ -31,7 +31,7 @@ and are the prototype's unless they say otherwise.
 `journalbuild` draws strokes in tiles, the exact way: Darkly's own dabs and shader
 code, gradients included. `--renderer darkly` draws them as before, a stroke at a
 time. Every option works with either, and images and PDFs came out the same. The web
-editor still draws as before (step 6).
+editor draws in tiles too (see "In the browser").
 
 | First page | Darkly, s | Tiles, s | Times faster |
 |---|---|---|---|
@@ -60,6 +60,9 @@ Darkly's engine drawing watercolours.
   19.3, and event_22's from 11.2 to 6.5.
 - **A whole run is 3.7 times faster.** `journalbuild` over every journal, first pages
   only, took 173 s before, 107 with the quick fixes, and 47 with the tiles as well.
+- **Big pages no longer go the slow way.** The GPU is asked for buffers over 128 MB,
+  which pages at `--scale 2` need. There The End went from 41 s to 5.5, script
+  included, and moon_wake took half the memory.
 
 ## Where the time goes today
 
@@ -119,9 +122,8 @@ seed and the dab's number.
 A tile is 8 by 8 output pixels. The CPU lists the runs that reach each tile, in
 drawing order.
 
-Only tiles with ink get memory. That ends two limits of today's renderer: pages
-over 128 MB take a slower path, and large ones lose supersampling to fit inside
-Darkly's 8,192 pixels.
+Only tiles with ink get memory. That ends a limit of today's renderer: large pages
+lose supersampling to fit inside Darkly's 8,192 pixels.
 
 ### 3. Each pixel draws itself
 
@@ -288,7 +290,32 @@ instead of 155.
 
 ## In the browser
 
-The web editor can use the same renderer through WebGPU, with two limits:
+The web editor draws in tiles through WebGPU. Of 14 pages in Chrome, nine come out to
+the pixel as the old way drew them, and two more but for at most ten pixels, by 1 of
+255. The other three have washes that cross the page's edge, as above. An entry's PDFs
+and stitched images came out the same, byte for byte. Six of the pages did as well in
+Safari's engine, but for one's washes. Firefox hasn't been tried.
+
+Drawing a preview at its usual size (scale 0.5) in Chrome, scripts not counted:
+
+| Page | Before, ms | Tiles, ms | Times faster |
+|---|---|---|---|
+| verdant | 1,097 | 192 | 5.7 |
+| welcome_home | 1,450 | 272 | 5.3 |
+| door | 1,443 | 307 | 4.7 |
+| The End | 3,342 | 778 | 4.3 |
+| black_halls_second_draft | 2,596 | 1,055 | 2.5 |
+| undertide | 1,512 | 648 | 2.3 |
+| dry_harbor | 1,594 | 846 | 1.9 |
+| becoming_us | 1,008 | 597 | 1.7 |
+| moon_wake: mostly watercolour | 1,076 | 682 | 1.6 |
+| prism_hymnal_three: fills | 7,444 | 6,952 | 1.1 |
+
+Four light pages went from between 30 and 89 ms to between 13 and 28. Exports gain as
+much: at scale 1 The End went from 13.9 s to 2.8, and at scale 2, where it used to
+crash the browser's GPU, it takes 11 or 12.
+
+The fast form will meet two limits there:
 
 - **Eight storage buffers in a shader.** The prototype's uses seven, and all eight
   in tiles with a gradient, so there's no room for another.
@@ -331,7 +358,7 @@ Each step is useful by itself. Until step 5, Darkly draws whatever isn't covered
 4. **Fast forms** for the quill, and soft brushes once per output pixel.
 5. **Watercolour and Liquify,** with their gradients. After this Darkly no longer
    draws pages.
-6. **The browser.**
+6. **The browser** (the exact way is done)**:** the fast forms, once they're built.
 7. **Kept canvases and tiles,** and a `journalbuild` that stays running.
 
 The renderer lives in `src/journal/tiles/`. The Darkly fork needn't change: it

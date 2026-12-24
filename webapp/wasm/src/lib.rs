@@ -726,6 +726,9 @@ struct RenderOptions {
     scale: f32,
     supersample: f32,
     parchment: bool,
+    /// Whether strokes are drawn in tiles, rather than one at a time by
+    /// Darkly's engine (`journalbuild --renderer darkly`).
+    tiles: bool,
     /// For PDFs and whole journals, which pages go together in one image,
     /// as `journalbuild --stitch` takes it; none for a page each.
     stitch: Option<String>,
@@ -733,7 +736,7 @@ struct RenderOptions {
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions { scale: 1.0, supersample: 3.0, parchment: false, stitch: None }
+        RenderOptions { scale: 1.0, supersample: 3.0, parchment: false, tiles: true, stitch: None }
     }
 }
 
@@ -752,8 +755,7 @@ impl RenderOptions {
             return Err(JsError::new(&format!("scale must be more than 0 and at most 4, got {}", options.scale)));
         }
         let stitch = options.stitch.map(|stitch| stitch.parse()).transpose().map_err(|e: String| JsError::new(&e))?;
-        // (Drawing in tiles hasn't been tried in a browser yet.)
-        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment, tiles: false }, stitch))
+        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment, tiles: options.tiles }, stitch))
     }
 }
 
