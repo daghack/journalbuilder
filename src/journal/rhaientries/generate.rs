@@ -33,6 +33,7 @@ use crate::journal::paths::StrokePath;
 use crate::journal::distribute::{distribute, Distribution};
 use crate::journal::spanning::{spanning_tree, Algorithm, Metric};
 
+use super::callback::Callback;
 use super::options::{at_least_zero, check_keys, float};
 use super::random::SharedRng;
 use super::vec::{coordinates, from_coordinates};
@@ -155,10 +156,10 @@ fn distribution(ctx: &NativeCallContext, kind: &str, count: INT, region: &Dynami
     if let Some(density) = options.get("density") {
         // The chances first: the function may draw on the generator too.
         let chances: Vec<f64> = match density.clone().try_cast::<FnPtr>() {
-            Some(f) => points.iter().map(|p| {
-                let v = f.call_within_context::<Dynamic>(ctx, (from_coordinates(p),))?;
-                float(CALLER, "the density function's value", &v)
-            }).collect::<RhaiResult<_>>()?,
+            Some(f) => {
+                let f = Callback::new(ctx, &f);
+                points.iter().map(|p| float(CALLER, "the density function's value", &f.call([from_coordinates(p)])?)).collect::<RhaiResult<_>>()?
+            }
             None => vec![float(CALLER, "'density'", density)?; points.len()],
         };
         if let Some(bad) = chances.iter().find(|c| !(0.0..=1.0).contains(*c)) {

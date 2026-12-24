@@ -7,16 +7,19 @@ use rhai::{Array, Dynamic, Engine, FnPtr, NativeCallContext, INT};
 type ExclusiveRange = std::ops::Range<INT>;
 type InclusiveRange = std::ops::RangeInclusive<INT>;
 
+use super::callback::Callback;
 use super::RhaiResult;
 
 fn map(ctx: &NativeCallContext, items: impl Iterator<Item = INT>, f: &FnPtr) -> RhaiResult<Array> {
-    items.map(|k| f.call_within_context::<Dynamic>(ctx, (k,))).collect()
+    let f = Callback::new(ctx, f);
+    items.map(|k| f.call([k.into()])).collect()
 }
 
 fn filter(ctx: &NativeCallContext, items: impl Iterator<Item = INT>, f: &FnPtr) -> RhaiResult<Array> {
+    let f = Callback::new(ctx, f);
     let mut kept = Array::new();
     for k in items {
-        let keep = f.call_within_context::<Dynamic>(ctx, (k,))?;
+        let keep = f.call([k.into()])?;
         let keep = keep.as_bool().map_err(|t| format!("filter: the function should give true or false, got {}", t))?;
         if keep {
             kept.push(Dynamic::from(k));
@@ -26,7 +29,8 @@ fn filter(ctx: &NativeCallContext, items: impl Iterator<Item = INT>, f: &FnPtr) 
 }
 
 fn reduce(ctx: &NativeCallContext, mut items: impl Iterator<Item = INT>, f: &FnPtr, initial: Dynamic) -> RhaiResult<Dynamic> {
-    items.try_fold(initial, |sum, k| f.call_within_context::<Dynamic>(ctx, (sum, k)))
+    let f = Callback::new(ctx, f);
+    items.try_fold(initial, |sum, k| f.call([sum, k.into()]))
 }
 
 /// `text`'s letters, as capitals, and nothing else: what a cipher reads.

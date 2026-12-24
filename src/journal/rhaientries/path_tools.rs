@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use parry2d::math::Vec2 as PVec;
 use rhai::{Array, Dynamic, Engine, EvalAltResult, FnPtr, Map, NativeCallContext};
 
+use super::callback::Callback;
 use super::options::{check_keys, float, number, one_of};
 use super::path::{fill_rule, vecs};
 use super::vec::scale_factors;
@@ -299,8 +300,8 @@ fn radial_canvas(c: &mut Canvas, center: Vec2, count: i64, options: &Map) -> Rha
 }
 
 /// The point `f` puts `p` at.
-fn call_point(ctx: &NativeCallContext, caller: &str, f: &FnPtr, p: PVec) -> RhaiResult<PVec> {
-    let to = f.call_within_context::<Dynamic>(ctx, (Dynamic::from(Vec2::new(p.x as f64, p.y as f64)),))?;
+fn call_point(caller: &str, f: &Callback, p: PVec) -> RhaiResult<PVec> {
+    let to = f.call([Dynamic::from(Vec2::new(p.x as f64, p.y as f64))])?;
     let type_name = to.type_name();
     let to = to.try_cast::<Vec2>().ok_or_else(|| -> Box<EvalAltResult> {
         format!("{}: the function should give a vec for each point, got {}", caller, type_name).into()
@@ -324,14 +325,16 @@ fn warp_path(ctx: &NativeCallContext, path: &mut Path, f: &FnPtr, options: &Map)
     const CALLER: &str = "path.warp";
     let step = warp_step(CALLER, options)?;
     // Copy first: the function may read the path.
-    let warped = path_ops::warp(&path.get(), step, |p| call_point(ctx, CALLER, f, p))?;
+    let f = Callback::new(ctx, f);
+    let warped = path_ops::warp(&path.get(), step, |p| call_point(CALLER, &f, p))?;
     Ok(path.update(|p| *p = warped))
 }
 
 fn warp_canvas(ctx: &NativeCallContext, canvas: &mut Canvas, f: &FnPtr, options: &Map) -> RhaiResult<Canvas> {
     const CALLER: &str = "canvas.warp";
     let step = warp_step(CALLER, options)?;
-    warp_canvas_by(canvas, step, |q| call_point(ctx, CALLER, f, q))
+    let f = Callback::new(ctx, f);
+    warp_canvas_by(canvas, step, |q| call_point(CALLER, &f, q))
 }
 
 /// `canvas` with every point moved by `f`, its strokes `step` apart
@@ -428,9 +431,10 @@ fn new_tube(ctx: &NativeCallContext, spine: &Dynamic, widths: &Dynamic, options:
     };
     let mut points = Vec::with_capacity(sampled.samples.len());
     if let Some(f) = widths.clone().try_cast::<FnPtr>() {
+        let f = Callback::new(ctx, &f);
         for s in &sampled.samples {
             let t = if length > 0.0 { s.along / length } else { 0.0 };
-            let w = f.call_within_context::<Dynamic>(ctx, (Dynamic::from(t as f64),))?;
+            let w = f.call([Dynamic::from(t as f64)])?;
             points.push((s.at, checked(float(CALLER, "the width function's value", &w)?, "each width")?));
         }
     } else if let Some(list) = widths.clone().try_cast::<Array>() {

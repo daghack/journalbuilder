@@ -18,6 +18,7 @@
 
 use rhai::{Array, Dynamic, Engine, FnPtr, Map, Module, NativeCallContext, FLOAT, INT};
 
+use super::callback::Callback;
 use super::options::check_keys;
 use super::{Path, Vec2};
 use super::RhaiResult;
@@ -833,8 +834,9 @@ impl CellMaze {
     fn warp(&self, ctx: &NativeCallContext, f: &FnPtr) -> RhaiResult<CellMaze> {
         const CALLER: &str = "maze.warp";
         let mut m = self.clone();
+        let f = Callback::new(ctx, f);
         let call = |p: V| -> RhaiResult<V> {
-            let to = f.call_within_context::<Dynamic>(ctx, (Dynamic::from(Vec2::from(p)),))?;
+            let to = f.call([Dynamic::from(Vec2::from(p))])?;
             vec_of(CALLER, "what the function gives", &to)
         };
         for cell in &mut m.cells {
