@@ -35,7 +35,7 @@ pub(super) const ANONYMOUS: &str = "anon$";
 
 /// rhai's own keywords called like functions, which aren't in the
 /// engine's function list.
-const KEYWORDS: &[&str] = &["print", "debug", "type_of", "eval", "Fn", "call", "curry", "is_shared", "is_def_var", "is_def_fn", "this", "global"];
+pub(super) const KEYWORDS: &[&str] = &["print", "debug", "type_of", "eval", "Fn", "call", "curry", "is_shared", "is_def_var", "is_def_fn", "this", "global"];
 
 /// The functions an engine has, by name and how many arguments they take
 /// (a method's receiver counts): what a call `name(...)` may mean besides
@@ -53,7 +53,7 @@ impl Natives {
             Some((f.get("name")?.as_str()?.to_string(), f.get("numParams")?.as_u64()? as usize))
         }).collect()))
     }
-    fn has(&self, name: &str, args: usize) -> bool {
+    pub(super) fn has(&self, name: &str, args: usize) -> bool {
         self.0.contains(&(name.to_string(), args))
     }
 }
@@ -154,7 +154,7 @@ pub fn compile(engine: &Engine, source: &str) -> Result<AST, Box<EvalAltResult>>
         engine.compile(text)?
     };
     check_captures(&ast)?;
-    Ok(slots::fill(ast))
+    Ok(slots::fill(ast, &natives))
 }
 
 /// `source` with `.call` after the identifiers starting at each of
