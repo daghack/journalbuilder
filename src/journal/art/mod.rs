@@ -27,7 +27,7 @@ pub use graph_layout::{lay_out_graph, EdgeLayout, GraphLayout, GraphLayoutSettin
 pub use hydra::snake_along;
 pub use moon::{moon, Moon};
 pub use ribbon::{weave, RibbonEnd, RibbonSettings, RibbonTree, Ribbons, TextLine};
-pub use snake::{snake_path, snake_spine};
+pub use snake::{snake, snake_path, snake_spine};
 pub use star::{eerie_star, EerieStar, StarKind, StarSettings};
 pub use starchart::{huffman_stars, huffman_tree, lay_out_tree, Star, StarChart, StarChartSettings};
 
