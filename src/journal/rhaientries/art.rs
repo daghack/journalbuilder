@@ -260,8 +260,7 @@ fn snake(ctx: &NativeCallContext, rng: &SharedRng, head: Vec2, tail: Vec2, lengt
     let max_width = number_option(ctx, CALLER, options, "max_width", length / 12.0)?;
     let seed = seed(ctx, rng, CALLER, options)?;
     let fail = |err: String| error(ctx, format!("{}: {}", CALLER, err));
-    let outline = art::snake_path(h, head_angle, t, length, max_width, seed).map_err(fail)?;
-    let spine = art::snake_spine(h, head_angle, t, length, max_width, seed).map_err(fail)?;
+    let (outline, spine) = art::snake(h, head_angle, t, length, max_width, seed).map_err(fail)?;
     let mut parts = Map::new();
     parts.insert("outline".into(), Dynamic::from(Path::new(outline)));
     parts.insert("spine".into(), Dynamic::from(Path::new(spine)));

@@ -16,7 +16,8 @@ fn out_main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(global_invocation_id)
     }
     let tile = wg.y * ((place.x + 15u) / 16u) + wg.x;
     var ink = 0u;
-    if ((has[tile >> 5u] >> (tile & 31u) & 1u) != 0u) {
+    // (Browsers want the shift in brackets, though wgpu doesn't.)
+    if (((has[tile >> 5u] >> (tile & 31u)) & 1u) != 0u) {
         ink = waiting[gid.y * place.x + gid.x];
     }
     textureStore(picture_out, gid.xy, unpack4x8unorm(ink));

@@ -256,8 +256,11 @@ fn grow<E>(seed: Vec2, region: &Region, field: &mut Field<E>, grid: &mut Grid, l
     for sign in [1.0, -1.0] {
         let mut points = Vec::new();
         let (mut p, mut way, mut along) = (seed, start * sign, 0.0);
+        // The spacing where the line has got to, kept from when it was
+        // asked for the step before.
+        let mut here = d;
         loop {
-            let d = field.spacing(p)?;
+            let d = here;
             let step = (d * 0.25).clamp(0.05, 8.0);
             // The way at the middle of the step, turned to go on as the
             // line was going.
@@ -283,7 +286,8 @@ fn grow<E>(seed: Vec2, region: &Region, field: &mut Field<E>, grid: &mut Grid, l
                 break;
             }
             along += step * sign;
-            if grid.near(q, field.spacing(q)? * 0.5, line, along) || points.len() > MAX_POINTS / 8 {
+            here = field.spacing(q)?;
+            if grid.near(q, here * 0.5, line, along) || points.len() > MAX_POINTS / 8 {
                 break;
             }
             // Back where it started: a closed loop.

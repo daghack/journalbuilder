@@ -15,22 +15,28 @@
 //! So a captured variable is also read as the variable where a function
 //! has its name.
 //!
+//! Calls that can only mean a built-in function are marked so too. rhai
+//! looks for a script function to call before a built-in one, twice for a
+//! method: of its receiver's type, then of any. Where a script defines none
+//! of a call's name and there's a built-in one of it taking that many
+//! arguments, it's called with no looking. (So a function of that name in
+//! another file, a journal's entry's say, is no longer called in its place
+//! by a file that means the built-in one.)
+//!
 //! Every slot rhai did give is worked out too, and has to come out the
 //! same. A function where one doesn't (there are none: see the tests) is
 //! left as rhai compiled it, slower but right.
 
-use rhai::{Array, Dynamic, Expr, FnPtr, ImmutableString, Map, Position, ScriptFuncDef, Shared, Stmt, StmtBlock, AST};
-use std::collections::HashMap;
+use rhai::{Array, Dynamic, Expr, FnCallExpr, FnCallHashes, FnPtr, ImmutableString, Map, Position, ScriptFuncDef, Shared, Stmt, StmtBlock, AST};
+use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU8, NonZeroUsize};
 
-use super::prep::ANONYMOUS;
+use super::prep::{Natives, ANONYMOUS, KEYWORDS};
 
-/// `ast` with what its closures capture read from slots.
-pub(super) fn fill(ast: AST) -> AST {
-    let mut closures = Closures::of(&ast);
-    if closures.compiled.is_empty() {
-        return ast;
-    }
+/// `ast` with what its closures capture read from slots, and its calls to
+/// built-in functions (of `natives`) made straight to them.
+pub(super) fn fill(ast: AST, natives: &Natives) -> AST {
+    let mut closures = Closures::of(&ast, natives);
     let mut functions = (**ast.shared_lib()).clone();
     for f in ast.iter_fn_def() {
         // In place of the one it's from.
@@ -45,11 +51,15 @@ pub(super) fn fill(ast: AST) -> AST {
     filled
 }
 
-/// A script's closures, by the names rhai gives their functions.
-struct Closures {
+/// A script's closures, by the names rhai gives their functions, and what
+/// its calls may mean.
+struct Closures<'a> {
     compiled: HashMap<ImmutableString, Shared<ScriptFuncDef>>,
     /// Those with their slots filled in so far.
     filled: HashMap<ImmutableString, Shared<ScriptFuncDef>>,
+    natives: &'a Natives,
+    /// The names of the script's own functions.
+    own: HashSet<ImmutableString>,
 }
 
 /// The variables in reach at a place in a body, in the order they're
@@ -60,10 +70,10 @@ struct Reach {
     agrees: bool,
 }
 
-impl Closures {
-    fn of(ast: &AST) -> Self {
+impl<'a> Closures<'a> {
+    fn of(ast: &AST, natives: &'a Natives) -> Self {
         let compiled = ast.iter_fn_def().filter(|f| f.name.starts_with(ANONYMOUS)).map(|f| (f.name.clone(), f.clone())).collect();
-        Closures { compiled, filled: HashMap::new() }
+        Closures { compiled, filled: HashMap::new(), natives, own: ast.iter_fn_def().map(|f| f.name.clone()).collect() }
     }
 
     /// `f`, a function or a closure's, with its slots filled in.
@@ -114,7 +124,10 @@ impl Closures {
                 self.expr(&mut x.1.rhs, reach);
             }
             Stmt::Expr(x) => self.expr(x, reach),
-            Stmt::FnCall(x, ..) => self.exprs(&mut x.args, reach),
+            Stmt::FnCall(x, ..) => {
+                self.exprs(&mut x.args, reach);
+                self.straight(x, 0);
+            }
             Stmt::Block(x) => self.block(x, reach),
             Stmt::If(x, ..) | Stmt::While(x, ..) | Stmt::Do(x, ..) => {
                 self.expr(&mut x.expr, reach);
@@ -157,7 +170,16 @@ impl Closures {
         }
     }
 
-    fn exprs<'a>(&mut self, exprs: impl IntoIterator<Item = &'a mut Expr>, reach: &mut Reach) {
+    /// Mark a call that can only mean a built-in function as one, taking
+    /// `more` arguments than are written (a method's receiver).
+    fn straight(&self, call: &mut FnCallExpr, more: usize) {
+        if call.namespace.is_empty() && !call.capture_parent_scope && call.op_token.is_none() && !call.hashes.is_native_only()
+            && !KEYWORDS.contains(&call.name.as_str()) && !self.own.contains(&call.name) && self.natives.has(&call.name, call.args.len() + more) {
+            call.hashes = FnCallHashes::from_native_only(call.hashes.native());
+        }
+    }
+
+    fn exprs<'b>(&mut self, exprs: impl IntoIterator<Item = &'b mut Expr>, reach: &mut Reach) {
         for expr in exprs {
             self.expr(expr, reach);
         }
@@ -181,7 +203,14 @@ impl Closures {
             Expr::DynamicConstant(x, ..) => self.constant(x),
             Expr::InterpolatedString(x, ..) | Expr::Array(x, ..) => self.exprs(x.iter_mut(), reach),
             Expr::Map(x, ..) => self.exprs(x.0.iter_mut().map(|(_, value)| value), reach),
-            Expr::FnCall(x, ..) | Expr::MethodCall(x, ..) => self.exprs(&mut x.args, reach),
+            Expr::FnCall(x, ..) => {
+                self.exprs(&mut x.args, reach);
+                self.straight(x, 0);
+            }
+            Expr::MethodCall(x, ..) => {
+                self.exprs(&mut x.args, reach);
+                self.straight(x, 1);
+            }
             Expr::Dot(x, ..) | Expr::Index(x, ..) => {
                 self.expr(&mut x.lhs, reach);
                 self.expr(&mut x.rhs, reach);
@@ -249,7 +278,8 @@ mod tests {
                 path.clear();
             }
         }
-        let mut closures = Closures::of(ast);
+        let natives = Natives::default();
+        let mut closures = Closures::of(ast, &natives);
         let script = StmtBlock::new(ast.statements().iter().cloned(), Position::NONE, Position::NONE);
         let agrees = closures.fill(&script, &[]).is_some() && ast.iter_fn_def().all(|f| closures.fill(&f.body, &f.params).is_some());
         (by_name, agrees)
@@ -260,7 +290,7 @@ mod tests {
     fn run(script: &str) -> String {
         let engine = engine();
         let plain = engine.compile(script).unwrap_or_else(|e| panic!("{}\n{}", e, script));
-        let filled = fill(plain.clone());
+        let filled = fill(plain.clone(), &Natives::of(&engine));
         assert_eq!(check(&filled), (Vec::new(), true), "{}", script);
         let [plain, filled] = [plain, filled].map(|ast| engine.eval_ast::<Dynamic>(&ast).map_or_else(|e| e.to_string(), |v| format!("{:?}", v)));
         assert_eq!(filled, plain, "{}", script);
@@ -332,6 +362,27 @@ mod tests {
         engine.set_module_resolver(modules);
         let ast = prep::compile(&engine, "import \"lib/apply\" as lib; let pick = 7; lib::apply(|x| pick * x, 2)").unwrap();
         assert_eq!(engine.eval_ast::<i64>(&ast).unwrap(), 15);
+    }
+
+    #[test]
+    fn a_built_in_function_is_called_whatever_other_files_define() {
+        let mut engine = Engine::new();
+        engine.register_fn("double", |x: i64| x * 2);
+        prep::setup(&mut engine);
+        let lib = prep::compile(&engine, "fn double() { -1 } fn double(x) { -1 } fn apply(f, x) { f.call(x) } fn own(x) { double(x) + x.double() }").unwrap();
+        let mut modules = StaticModuleResolver::new();
+        modules.insert("lib/apply", Module::eval_ast_as_new(Scope::new(), &lib, &engine).unwrap());
+        engine.set_module_resolver(modules);
+        let script = |call: &str| format!("import \"lib/apply\" as lib; lib::{}", call);
+        let as_rhai_does = |call: &str| engine.eval::<i64>(&script(call)).unwrap();
+        let prepared = |call: &str| engine.eval_ast::<i64>(&prep::compile(&engine, &script(call)).unwrap()).unwrap();
+        // Alone, rhai calls the other file's in place of the built-in one
+        // the closure means.
+        for called in ["apply(|x| double(x), 4)", "apply(|x| x.double(), 4)"] {
+            assert_eq!((as_rhai_does(called), prepared(called)), (-1, 8), "{}", called);
+        }
+        // That file still means its own.
+        assert_eq!((as_rhai_does("own(4)"), prepared("own(4)")), (-2, -2));
     }
 
     fn scripts(dir: &Path, found: &mut Vec<PathBuf>) {

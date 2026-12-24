@@ -42,10 +42,11 @@ pub async fn new_engine_async(width: u32, height: u32) -> Result<DarklyEngine, S
     let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await
         .map_err(|e| format!("Request for adapter failed: {}", e))?;
     // Darkly grows a layer past its canvas for strokes that reach past it,
-    // to 16,384 pixels, which most GPUs take; wgpu stops at 8,192 unless
-    // it's asked for more.
-    let max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d;
-    let limits = wgpu::Limits { max_texture_dimension_2d, ..Default::default() };
+    // to 16,384 pixels, and a page's pixels go in one buffer (`Layers`).
+    // Most GPUs take both; wgpu stops at 8,192 pixels, and at buffers of
+    // 128 MB for a shader, unless it's asked for more.
+    let wgpu::Limits { max_texture_dimension_2d, max_storage_buffer_binding_size, max_buffer_size, .. } = adapter.limits();
+    let limits = wgpu::Limits { max_texture_dimension_2d, max_storage_buffer_binding_size, max_buffer_size, ..Default::default() };
     let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() }).await
         .map_err(|e| format!("Request for device failed: {}", e))?;
     #[cfg(target_arch = "wasm32")]

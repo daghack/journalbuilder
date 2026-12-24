@@ -2,9 +2,9 @@
 
 This is a design for replacing how pages are drawn, tested with a prototype. Its
 first two steps are built: the quick fixes, and the exact renderer, which
-`journalbuild` now draws with (see "What's built"). Times are from an M2
-MacBook Air, on the first page of each of 40 entries (ten pages of the showcase),
-and are the prototype's unless they say otherwise.
+`journalbuild` and the web editor now draw with (see "What's built"). Times are from
+an M2 MacBook Air, on the first page of each of 40 entries (ten pages of the
+showcase), and are the prototype's unless they say otherwise.
 
 ## In short
 
@@ -31,7 +31,7 @@ and are the prototype's unless they say otherwise.
 `journalbuild` draws strokes in tiles, the exact way: Darkly's own dabs and shader
 code, gradients included. `--renderer darkly` draws them as before, a stroke at a
 time. Every option works with either, and images and PDFs came out the same. The web
-editor still draws as before (step 6).
+editor draws in tiles too (see "In the browser").
 
 | First page | Darkly, s | Tiles, s | Times faster |
 |---|---|---|---|
@@ -56,10 +56,15 @@ Darkly's engine drawing watercolours.
   keep none. Most of those pages' pixels are the same and the rest are close: at
   most 15 of 255 off on dry_harbor, 10 on moon_wake, where it reaches two pixels in
   five, and 8 or less on the others.
-- **The quick fixes are always on.** claude_generated's scripts went from 73.6 s to
-  19.3, and event_22's from 11.2 to 6.5.
-- **A whole run is 3.7 times faster.** `journalbuild` over every journal, first pages
-  only, took 173 s before, 107 with the quick fixes, and 47 with the tiles as well.
+- **The quick fixes are always on.** With the first two, claude_generated's scripts
+  went from 73.6 s to 19.3, and event_22's from 11.2 to 6.5. Quicker functions came
+  after (see "Making scripts faster").
+- **A whole run is 4.5 times faster.** `journalbuild` over every journal, first pages
+  only, took 173 s before, 107 with the first quick fixes, 47 with the tiles as well,
+  and 38 with the quicker functions.
+- **Big pages no longer go the slow way.** The GPU is asked for buffers over 128 MB,
+  which pages at `--scale 2` need. There The End went from 41 s to 5.5, script
+  included, and moon_wake took half the memory.
 
 ## Where the time goes today
 
@@ -119,9 +124,8 @@ seed and the dab's number.
 A tile is 8 by 8 output pixels. The CPU lists the runs that reach each tile, in
 drawing order.
 
-Only tiles with ink get memory. That ends two limits of today's renderer: pages
-over 128 MB take a slower path, and large ones lose supersampling to fit inside
-Darkly's 8,192 pixels.
+Only tiles with ink get memory. That ends a limit of today's renderer: large pages
+lose supersampling to fit inside Darkly's 8,192 pixels.
 
 ### 3. Each pixel draws itself
 
@@ -263,10 +267,34 @@ than all the rest.
 2. **Run entries side by side** (built). Each already has an engine of its own. On
    eight threads, all 40 finished in 16.5 s, about as long as the slowest one
    takes.
-3. **Keep finished canvases.** If an entry and the files it read haven't changed,
+3. **Quicker functions** (built). Little of what's left was rhai's: 78% of the
+   scripts' time went on the functions they call, and 20% on rhai itself. Added up,
+   the 41 scripts now take 42.4 s, from 75.7, and side by side 9 s, from 16, with
+   every stroke the same. The seconds are what each saves of the 75.7:
+   - *Cutting strokes round shapes* (`keep_bare`, `erase_inside`, hatching round
+     holes), 12 s. A shape is made ready once (`clip::Cutter`), strokes clear of it
+     are left alone, and a long line looks only at the edges along its way.
+   - *Joining letters*, 9 s. A join is given up as soon as it costs more than the
+     best one so far.
+   - *Avoidance trees and free regions*, 5 s. Everything's filed under the cells its
+     box is over, so less has to be looked at.
+   - *Text in shapes and along paths*, 4 s. Each line tried reads the text left to
+     place, where it used to copy it.
+   - *Calling scripts' functions back*, 2 s. rhai forgets which functions a callback
+     calls from one call to the next; `callback.rs` has it remember. A hatch asks for
+     its spacing once at each point, not twice.
+   - *Calling built-in functions*, 2 s. rhai looks for a script's function first, at
+     every call. `slots.rs` marks the calls that can only mean a built-in one. So a
+     lib's function is no longer called in place of a method of its name.
+   - *`art::snake`*, 1 s. It worked every snake out twice.
+
+   Of what's left, rhai itself is the biggest part, about 10 s. Some 3 s of that is
+   small functions of numbers (hatch spacings, warps), which could be compiled to
+   machine code. Not tried.
+4. **Keep finished canvases.** If an entry and the files it read haven't changed,
    its script needn't run again. Not tried.
 
-With the first two and the new renderer, a full run should take about 18 s
+With the first three and the new renderer, a full run should take about 10 s
 instead of 155.
 
 ## Keeping the machine busy
@@ -288,7 +316,36 @@ instead of 155.
 
 ## In the browser
 
-The web editor can use the same renderer through WebGPU, with two limits:
+The web editor draws in tiles through WebGPU. Of 14 pages in Chrome, nine come out to
+the pixel as the old way drew them, and two more but for at most ten pixels, by 1 of
+255. The other three have washes that cross the page's edge, as above. An entry's PDFs
+and stitched images came out the same, byte for byte. Six of the pages did as well in
+Safari's engine, but for one's washes. Firefox hasn't been tried.
+
+Drawing a preview at its usual size (scale 0.5) in Chrome, scripts not counted:
+
+| Page | Before, ms | Tiles, ms | Times faster |
+|---|---|---|---|
+| verdant | 1,097 | 192 | 5.7 |
+| welcome_home | 1,450 | 272 | 5.3 |
+| door | 1,443 | 307 | 4.7 |
+| The End | 3,342 | 778 | 4.3 |
+| black_halls_second_draft | 2,596 | 1,055 | 2.5 |
+| undertide | 1,512 | 648 | 2.3 |
+| dry_harbor | 1,594 | 846 | 1.9 |
+| becoming_us | 1,008 | 597 | 1.7 |
+| moon_wake: mostly watercolour | 1,076 | 682 | 1.6 |
+| prism_hymnal_three: fills | 7,444 | 6,952 | 1.1 |
+
+Four light pages went from between 30 and 89 ms to between 13 and 28. Exports gain as
+much: at scale 1 The End went from 13.9 s to 2.8, and at scale 2, where it used to
+crash the browser's GPU, it takes 11 or 12.
+
+Scripts gain a little less from the quicker functions than they do natively. Timed in
+Node, whose engine is Chrome's, struck_names went from 8.0 s to 3.6, black_halls from
+8.0 to 4.0, moonwater from 3.8 to 2.1 and the showcase from 4.9 to 4.5.
+
+The fast form will meet two limits there:
 
 - **Eight storage buffers in a shader.** The prototype's uses seven, and all eight
   in tiles with a gradient, so there's no room for another.
@@ -321,8 +378,8 @@ and the smoke fixture. The fast form should go in it too, with its own limits.
 
 Each step is useful by itself. Until step 5, Darkly draws whatever isn't covered.
 
-0. **Quick fixes** (done)**:** the script search, entries side by side, and the crash
-   and warning below.
+0. **Quick fixes** (done)**:** the script search, entries side by side, quicker
+   functions, and the crash and warning below.
 1. **The tile renderer, exact** (done, and the default)**:** every brush that doesn't
    read the page, and gradients from the start. This frees The End from its 364 passes.
 2. **Fills.**
@@ -331,7 +388,7 @@ Each step is useful by itself. Until step 5, Darkly draws whatever isn't covered
 4. **Fast forms** for the quill, and soft brushes once per output pixel.
 5. **Watercolour and Liquify,** with their gradients. After this Darkly no longer
    draws pages.
-6. **The browser.**
+6. **The browser** (the exact way is done)**:** the fast forms, once they're built.
 7. **Kept canvases and tiles,** and a `journalbuild` that stays running.
 
 The renderer lives in `src/journal/tiles/`. The Darkly fork needn't change: it

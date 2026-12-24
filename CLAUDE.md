@@ -29,8 +29,8 @@ before it don't move its ink. Its constants and any functions that clash
 take the part's name as a prefix (`ROAD_INK`, `angel_limb`); files that
 clash take the entry's (`lib/moonwater_story.rhai`).
 `tests/svg_renders.rs` checks every page of it, not only page 0. Don't
-name a `lib/` function like a method scripts call (`text`): rhai can call
-it in place of the method in an entry that imports the file.
+name a function like a method called in the same file (`text`): rhai calls
+it in place of the method. Other files' functions don't get in the way.
 
 ## Keep the showcase up to date
 

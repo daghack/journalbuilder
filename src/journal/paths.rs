@@ -974,7 +974,7 @@ impl From<parry2d::bounding_volume::Aabb> for StrokePath {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct CurveSample {
     pub point: Vec2,
     pub normal: Vec2,
@@ -986,68 +986,97 @@ pub type CurveLength = f32;
 pub type PriorDistance = f32;
 pub type CurveSampleInfo = (Vec<CurveSample>, CurveLength);
 pub fn curve_samples(cmd: &PathCmd, start: Vec2, current: Vec2, sample_count: usize) -> CurveSampleInfo {
-    let delta_t = 1.0 / (sample_count + 2) as f32;
-    let mut distance = 0.0;
-    // A sample's neighbours are often just the samples next to it, so the
-    // last few points are kept: most of a path's samples are worked out here.
-    let mut known = [(f32::NAN.to_bits(), Vec2::ZERO); 4];
-    let mut oldest = 0;
-    let mut curve = |t: f32| {
-        if let Some((_, point)) = known.iter().find(|(key, _)| *key == t.to_bits()) {
-            return *point;
-        }
-        let point = cmd.interpolate(start, current, t).unwrap();
-        known[oldest] = (t.to_bits(), point);
-        oldest = (oldest + 1) % known.len();
-        point
-    };
-    // The first sample takes its normal from those after it, so it's put in
-    // at the end.
     let mut samples = Vec::with_capacity(sample_count + 3);
-    samples.push(CurveSample { point: Vec2::ZERO, normal: Vec2::ZERO, distance: 0.0, t: 0.0 });
-    for i in 1..(sample_count+2) {
-        let t = i as f32 * delta_t;
-        let point = curve(t);
-        let left_point = curve(t - delta_t);
-        let right_point = curve(t + delta_t);
-        let tangent = (right_point - left_point).normalize();
-        let normal = if tangent.x.is_nan() || tangent.y.is_nan() {
-            Vec2::new(0.0, 1.0)
-        } else {
-            Vec2::new(-tangent.y, tangent.x)
-        };
-        let added_distance = left_point.distance(point);
-        if added_distance.is_finite() {
-            distance += added_distance;
-        }
-        samples.push(CurveSample {
-            point,
-            normal,
-            distance,
-            t,
-        });
-    }
-    // add the sample for 0 and 1, extrapolating the normals from the first and second sample for 0 and the last and second to last for 1
-    samples[0] = CurveSample {
-        point: curve(0.0),
-        normal: samples[1].normal - (samples[2].normal - samples[1].normal),
-        distance: 0.0,
-        t: 0.0,
-    };
-    let sample_count = samples.len();
-    let end = curve(1.0);
-    let last_step = samples[sample_count - 1].point.distance(end);
-    // The whole curve's length, so that distances along a path reach each
-    // curve's end (they used to stop a sample short of it).
-    let length = distance + if last_step.is_finite() { last_step } else { 0.0 };
-    let last_sample = CurveSample {
-        point: end,
-        normal: samples[sample_count - 1].normal + (samples[sample_count - 1].normal - samples[sample_count - 2].normal),
-        distance: length,
-        t: 1.0,
-    };
-    samples.push(last_sample);
+    let length = Sampler::new(sample_count).sample(cmd, start, current, 0.0, &mut samples);
     (samples, length)
+}
+
+/// Samples curves evenly in `t`: where a curve is at each, and its normal
+/// there, from where it is a step either side. Made once for all of a path's
+/// curves, as they're all sampled at the same places.
+struct Sampler {
+    /// Each sample's `t`, but the ends', then each a step back, then each a
+    /// step on.
+    ts: Vec<f32>,
+    /// Where the curve is at each of those.
+    xs: Vec<f32>,
+    ys: Vec<f32>,
+}
+
+impl Sampler {
+    fn new(sample_count: usize) -> Self {
+        let delta_t = 1.0 / (sample_count + 2) as f32;
+        let inner = |step: f32| (1..sample_count + 2).map(move |i| i as f32 * delta_t + step);
+        let ts: Vec<f32> = (1..sample_count + 2).map(|i| i as f32 * delta_t).chain(inner(-delta_t)).chain(inner(delta_t)).collect();
+        Sampler { xs: vec![0.0; ts.len()], ys: vec![0.0; ts.len()], ts }
+    }
+
+    /// Add the samples of `cmd` to `samples`, their distances `along` further
+    /// than along the curve, and give its length.
+    fn sample(&mut self, cmd: &PathCmd, start: Vec2, current: Vec2, along: f32, samples: &mut Vec<CurveSample>) -> CurveLength {
+        // As `PathCmd::interpolate`, a coordinate at a time.
+        let coordinate = |at: &mut [f32], ts: &[f32], c: fn(Vec2) -> f32| match *cmd {
+            PathCmd::LineTo(..) | PathCmd::ClosePath => {
+                let (p0, p1) = (c(current), c(cmd.ending_point().unwrap_or(start)));
+                for (at, &t) in at.iter_mut().zip(ts) {
+                    let u = 1.0 - t;
+                    *at = u * p0 + t * p1;
+                }
+            }
+            PathCmd::QuadraticCurveTo(x1, y1, x, y) => {
+                let (p0, p1, p2) = (c(current), c(Vec2::new(x1, y1)), c(Vec2::new(x, y)));
+                for (at, &t) in at.iter_mut().zip(ts) {
+                    let u = 1.0 - t;
+                    *at = u * u * p0 + 2.0 * u * t * p1 + t * t * p2;
+                }
+            }
+            PathCmd::CubicCurveTo(x1, y1, x2, y2, x, y) => {
+                let (p0, p1, p2, p3) = (c(current), c(Vec2::new(x1, y1)), c(Vec2::new(x2, y2)), c(Vec2::new(x, y)));
+                for (at, &t) in at.iter_mut().zip(ts) {
+                    let u = 1.0 - t;
+                    *at = u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3;
+                }
+            }
+            PathCmd::MoveTo(..) => unreachable!("a move has no samples"),
+        };
+        coordinate(&mut self.xs, &self.ts, |p| p.x);
+        coordinate(&mut self.ys, &self.ts, |p| p.y);
+        let n = self.ts.len() / 3;
+        let at = |k: usize| Vec2::new(self.xs[k], self.ys[k]);
+        let first = samples.len();
+        let mut distance = 0.0;
+        // The first sample takes its normal from those after it, so it's put
+        // in at the end.
+        samples.push(CurveSample { point: Vec2::ZERO, normal: Vec2::ZERO, distance: along, t: 0.0 });
+        for k in 0..n {
+            let (point, left_point, right_point) = (at(k), at(n + k), at(2 * n + k));
+            let tangent = (right_point - left_point).normalize();
+            let normal = if tangent.x.is_nan() || tangent.y.is_nan() {
+                Vec2::new(0.0, 1.0)
+            } else {
+                Vec2::new(-tangent.y, tangent.x)
+            };
+            let added_distance = left_point.distance(point);
+            if added_distance.is_finite() {
+                distance += added_distance;
+            }
+            samples.push(CurveSample { point, normal, distance: distance + along, t: self.ts[k] });
+        }
+        // add the sample for 0 and 1, extrapolating the normals from the first and second sample for 0 and the last and second to last for 1
+        let curve = |t: f32| cmd.interpolate(start, current, t).expect("a curve is somewhere at every t");
+        let made = &samples[first..];
+        let (point, normal) = (curve(0.0), made[1].normal - (made[2].normal - made[1].normal));
+        let last = made.len() - 1;
+        let end = curve(1.0);
+        let last_step = made[last].point.distance(end);
+        // The whole curve's length, so that distances along a path reach each
+        // curve's end (they used to stop a sample short of it).
+        let length = distance + if last_step.is_finite() { last_step } else { 0.0 };
+        let last_normal = made[last].normal + (made[last].normal - made[last - 1].normal);
+        samples[first] = CurveSample { point, normal, ..samples[first] };
+        samples.push(CurveSample { point: end, normal: last_normal, distance: length + along, t: 1.0 });
+        length
+    }
 }
 
 /// A subpath measured along its length: the point and normal at any
@@ -1062,7 +1091,8 @@ pub struct Walk {
 
 impl Walk {
     pub fn new(substroke: &SubstrokePath, samples_per_curve: usize) -> Self {
-        let mut samples = Vec::new();
+        let mut samples = Vec::with_capacity(substroke.commands.len() * (samples_per_curve + 3));
+        let mut sampler = Sampler::new(samples_per_curve);
         let mut current = Vec2::ZERO;
         let mut start = None;
         let mut length = 0.0;
@@ -1072,9 +1102,7 @@ impl Walk {
                 start = Some(current);
                 continue;
             }
-            let (curve, curve_length) = curve_samples(cmd, start.unwrap_or(current), current, samples_per_curve);
-            samples.extend(curve.into_iter().map(|s| CurveSample { distance: s.distance + length, ..s }));
-            length += curve_length;
+            length += sampler.sample(cmd, start.unwrap_or(current), current, length, &mut samples);
             current = cmd.ending_point().unwrap_or(current);
         }
         Walk { samples, length }

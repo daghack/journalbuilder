@@ -19,6 +19,7 @@ use rand::Rng;
 use rhai::{Dynamic, Engine, FnPtr, Map, NativeCallContext};
 use std::collections::BTreeMap;
 
+use super::callback::Callback;
 use super::options::{as_number, check_keys, number, Settings};
 use super::path::{fill_rule, grid_option, holes_option};
 use super::random::SharedRng;
@@ -149,10 +150,11 @@ impl Field {
         let cols = ((high.x - origin.x) / step).ceil() as usize + 2;
         let rows = ((high.y - origin.y) / step).ceil() as usize + 2;
         let mut values = Vec::with_capacity(cols * rows);
+        let f = Callback::new(ctx, &f);
         for j in 0..rows {
             for i in 0..cols {
                 let p = origin + PVec::new(i as f32, j as f32) * step;
-                let v = f.call_within_context::<Dynamic>(ctx, (Dynamic::from(Vec2::new(p.x as f64, p.y as f64)),))?;
+                let v = f.call([Dynamic::from(Vec2::new(p.x as f64, p.y as f64))])?;
                 values.push(tone(&v)?);
             }
         }

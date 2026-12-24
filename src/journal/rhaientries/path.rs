@@ -70,6 +70,7 @@
 //! stay lines and curves.
 
 use rhai::{Dynamic, Engine, EvalAltResult, FnPtr, Map, NativeCallContext};
+use super::callback::Callback;
 use super::RhaiResult;
 use std::rc::Rc;
 
@@ -1047,10 +1048,10 @@ pub(super) fn register(engine: &mut Engine, text: TextSource) {
     let rng = text.1.clone();
     let r = rng.clone();
     engine.register_fn("hatch", move |ctx: NativeCallContext, path: &mut Path, spacing: Dynamic| -> RhaiResult<Path> {
-        hatch(&ctx, &path.get(), &hatch_options(spacing, Map::new())?, &r).map(Path::new)
+        hatch(&path.get(), &hatch_options(&ctx, spacing, Map::new())?, &r).map(Path::new)
     });
     engine.register_fn("hatch", move |ctx: NativeCallContext, path: &mut Path, spacing: Dynamic, options: Map| -> RhaiResult<Path> {
-        hatch(&ctx, &path.get(), &hatch_options(spacing, options)?, &rng).map(Path::new)
+        hatch(&path.get(), &hatch_options(&ctx, spacing, options)?, &rng).map(Path::new)
     });
 
     let (r1, r2) = (text.1.clone(), text.1.clone());
@@ -1211,25 +1212,24 @@ const HATCH_KEYS: [&str; 7] = ["angle", "roughness", "bow", "inset", "fill_rule"
 
 /// A hatching option that's a number, or a function giving one at each
 /// point.
-#[derive(Clone)]
-enum PerPoint {
+enum PerPoint<'a> {
     Number(f32),
-    Function(FnPtr),
+    Function(Callback<'a>),
 }
 
-impl PerPoint {
-    fn of(caller: &str, what: &str, v: &Dynamic) -> RhaiResult<Self> {
+impl<'a> PerPoint<'a> {
+    fn of(ctx: &'a NativeCallContext, caller: &str, what: &str, v: &Dynamic) -> RhaiResult<Self> {
         match v.clone().try_cast::<FnPtr>() {
-            Some(f) => Ok(PerPoint::Function(f)),
+            Some(f) => Ok(PerPoint::Function(Callback::new(ctx, &f))),
             None => Ok(PerPoint::Number(as_number(caller, what, v)?)),
         }
     }
     /// Its value at `p`.
-    fn at(&self, ctx: &NativeCallContext, what: &str, p: PVec) -> RhaiResult<f32> {
+    fn at(&self, what: &str, p: PVec) -> RhaiResult<f32> {
         match self {
             PerPoint::Number(n) => Ok(*n),
             PerPoint::Function(f) => {
-                let v = f.call_within_context::<Dynamic>(ctx, (Dynamic::from(Vec2::new(p.x as f64, p.y as f64)),))?;
+                let v = f.call([Dynamic::from(Vec2::new(p.x as f64, p.y as f64))])?;
                 as_number("hatch", &format!("the {} function's value", what), &v)
             }
         }
@@ -1238,9 +1238,9 @@ impl PerPoint {
 
 /// `path.hatch(spacing[, #{ angle, roughness, bow, inset, fill_rule }])`,
 /// the spacing and each angle a number or a function of the point.
-struct ScriptHatch {
-    spacing: PerPoint,
-    angles: Vec<PerPoint>,
+struct ScriptHatch<'a> {
+    spacing: PerPoint<'a>,
+    angles: Vec<PerPoint<'a>>,
     roughness: f32,
     bow: f32,
     inset: f32,
@@ -1273,10 +1273,10 @@ pub(super) fn holes_option(caller: &str, options: &Map) -> RhaiResult<Option<Str
 
 /// `path.hatch(spacing[, #{ angle, roughness, bow, inset, fill_rule, grid,
 /// holes }])`; see the module docs.
-fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch> {
+fn hatch_options<'a>(ctx: &'a NativeCallContext, spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch<'a>> {
     const CALLER: &str = "hatch";
     check_keys(CALLER, &options, &HATCH_KEYS)?;
-    let spacing = PerPoint::of(CALLER, "the spacing", &spacing)?;
+    let spacing = PerPoint::of(ctx, CALLER, "the spacing", &spacing)?;
     if let PerPoint::Number(spacing) = spacing
         && !(spacing > 0.0) {
             return Err(format!("{}: the spacing must be positive, got {}", CALLER, spacing).into());
@@ -1286,14 +1286,14 @@ fn hatch_options(spacing: Dynamic, options: Map) -> RhaiResult<ScriptHatch> {
         None => vec![PerPoint::Number(std::f32::consts::FRAC_PI_4)],
         Some(angle) if angle.is_array() => {
             let angles = angle.clone().into_array().expect("checked").iter()
-                .map(|a| PerPoint::of(CALLER, "each 'angle'", a))
+                .map(|a| PerPoint::of(ctx, CALLER, "each 'angle'", a))
                 .collect::<RhaiResult<Vec<_>>>()?;
             if angles.is_empty() {
                 return Err(format!("{}: 'angle' needs at least one angle", CALLER).into());
             }
             angles
         }
-        Some(angle) => vec![PerPoint::of(CALLER, "'angle'", angle)?],
+        Some(angle) => vec![PerPoint::of(ctx, CALLER, "'angle'", angle)?],
     };
     if angles.iter().any(|a| matches!(a, PerPoint::Number(a) if !a.is_finite())) {
         return Err("hatch: angles must be finite numbers".into());
@@ -1389,7 +1389,7 @@ fn erase(path: &mut Path, shape: &Path, options: &Map, keep: Keep) -> RhaiResult
 /// unchanged. A layer whose spacing and angle are numbers is straight
 /// lines; one where either is a function follows the field they make
 /// (`flow_hatch`).
-fn hatch(ctx: &NativeCallContext, path: &StrokePath, options: &ScriptHatch, rng: &SharedRng) -> RhaiResult<StrokePath> {
+fn hatch(path: &StrokePath, options: &ScriptHatch, rng: &SharedRng) -> RhaiResult<StrokePath> {
     let mut hatching = StrokePath::new();
     for angle in &options.angles {
         let layer = match (&options.spacing, angle) {
@@ -1410,8 +1410,8 @@ fn hatch(ctx: &NativeCallContext, path: &StrokePath, options: &ScriptHatch, rng:
                 let lines = flow_lines(
                     path,
                     &flow,
-                    &mut |p| spacing.at(ctx, "spacing", p),
-                    &mut |p| angle.at(ctx, "angle", p),
+                    &mut |p| spacing.at("spacing", p),
+                    &mut |p| angle.at("angle", p),
                     &|message| format!("hatch: {}", message).into(),
                 )?;
                 crate::journal::flow_hatch::finish(lines, &flow, &mut *rng.borrow_mut())

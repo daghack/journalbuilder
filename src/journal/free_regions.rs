@@ -102,15 +102,12 @@ impl Grid {
             edge.add_polyline(ring, true, 0.0);
         }
         let half = self.res / 2.0;
-        let mut free = vec![false; self.nx * self.ny];
-        for j in 0..self.ny {
-            for i in 0..self.nx {
-                let p = self.center(i, j);
-                // A hair short of half a cell, so a grid lined up with the area's
-                // edge keeps its outermost cells.
-                free[j * self.nx + i] = region.contains(p) && !edge.blocks(&[p], half * 0.999) && !avoid.blocks(&[p], clearance + half);
-            }
-        }
+        let at = |i: usize, j: usize| self.center(i, j);
+        let mut free: Vec<bool> = (0..self.nx * self.ny).map(|k| region.contains(at(k % self.nx, k / self.nx))).collect();
+        // A hair short of half a cell, so a grid lined up with the area's
+        // edge keeps its outermost cells.
+        edge.block_lattice(&mut free, self.nx, &at, half * 0.999);
+        avoid.block_lattice(&mut free, self.nx, &at, clearance + half);
         free
     }
 

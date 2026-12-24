@@ -2,7 +2,7 @@ use parry2d::bounding_volume;
 use parry2d::math::Vec2;
 use crate::journal::avoid::{shapes_within, AvoidanceTree};
 use crate::journal::canvas::wander::Wander;
-use crate::journal::symbol::{Symbol, SymbolPlacementArgs, WordRules, place_along_path, place_words_along_path};
+use crate::journal::symbol::{Symbol, SymbolPlacementArgs, WordRules, placed_along_path, placed_words_along_path};
 use crate::journal::paths::StrokePath;
 use crate::journal::typeset::Align;
 use rand::{Rng, RngCore};
@@ -282,8 +282,11 @@ impl Region {
 pub struct TextBox<'a> {
     layout: TextBoxLineMode,
     jagged_edge: f32,
-    /// The shape, turned so the lines run along +x.
-    shape: Vec<Vec<Vec2>>,
+    /// The shape, turned so the lines run along +x, its box and the longest
+    /// a line in it can be (see `longest_line`).
+    shape: Vec<Ring>,
+    extent: (Vec2, Vec2),
+    longest_line: f32,
     /// The shape where it is, which glyphs' ink stays inside, if it's
     /// kept to.
     region: Option<Region>,
@@ -309,20 +312,36 @@ const VALIGN_STEPS: usize = 8;
 /// How many halvings close in on how far a line's glyphs can be moved.
 const ALIGN_STEPS: usize = 14;
 
+/// The longest a line can surely be: as wide as the turned shape, from `lo`
+/// to `hi`, run on past its edges, less as far in as a jagged line may
+/// start. A word no longer than that waits for a line it fits (one piece of
+/// a line broken round a hole or a notch can be shorter), and a longer one
+/// is broken.
+fn longest_line((lo, hi): (Vec2, Vec2), options: &TextBoxOptions) -> f32 {
+    let past = options.symbol_scale + options.overhang;
+    // A jagged line starts in from the edge rather than before it.
+    let start = if options.jagged_edge > 0.0 { -options.jagged_edge * options.symbol_scale } else { past };
+    hi.x - lo.x + past + start
+}
+
 impl<'a> TextBox<'a> {
     pub fn new(options: TextBoxOptions<'a>) -> TextBox<'a> {
         let along = Vec2::new(options.angle.cos(), options.angle.sin());
         let across = Vec2::new(-along.y, along.x);
-        let shape = options.shape.iter()
-            .map(|ring| ring.iter().map(|p| Vec2::new(p.dot(along), p.dot(across))).collect())
+        let shape: Vec<Ring> = options.shape.iter()
+            .map(|ring| Ring::new(ring.iter().map(|p| Vec2::new(p.dot(along), p.dot(across))).collect()))
             .collect();
+        let extent = shape.iter().flat_map(|ring| &ring.points)
+            .fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), p| (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y))));
         TextBox {
+            longest_line: longest_line(extent, &options),
             region: options.contain.then(|| Region::new(options.shape.clone()).with_overhang(options.overhang)),
             jagged_edge: options.jagged_edge,
             layout: options.layout,
             avoid: options.avoid,
             padding: options.padding,
             shape,
+            extent,
             along,
             across,
             symbol_scale: options.symbol_scale,
@@ -336,22 +355,9 @@ impl<'a> TextBox<'a> {
         }
     }
 
-    /// The longest a line can surely be: as wide as the turned shape, run
-    /// on past its edges, less as far in as a jagged line may start. A
-    /// word no longer than that waits for a line it fits (one piece of a
-    /// line broken round a hole or a notch can be shorter), and a longer
-    /// one is broken.
-    fn longest_line(&self) -> f32 {
-        let (lo, hi) = self.shape.iter().flatten().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
-        let past = self.symbol_scale + self.overhang;
-        // A jagged line starts in from the edge rather than before it.
-        let start = if self.jagged_edge > 0.0 { -self.jagged_edge * self.symbol_scale } else { past };
-        hi - lo + past + start
-    }
-
     /// The turned shape's top and bottom.
     fn extent(&self) -> (f32, f32) {
-        self.shape.iter().flatten().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)))
+        (self.extent.0.y, self.extent.1.y)
     }
 
     /// Where the turned shape's inside crosses the line at `y`, left to
@@ -362,8 +368,7 @@ impl<'a> TextBox<'a> {
         let mut edges: Vec<f32> = Vec::new();
         for ring in &self.shape {
             let mut crossings: Vec<(f32, i32)> = Vec::new();
-            for (i, &a) in ring.iter().enumerate() {
-                let b = ring[(i + 1) % ring.len()];
+            for (a, b) in ring.edges_between(y, y) {
                 if (a.y > y) != (b.y > y) {
                     crossings.push((a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), if b.y > a.y { 1 } else { -1 }));
                 }
@@ -442,7 +447,7 @@ impl<'a> TextBox<'a> {
     /// span, aligned within it (see `align_loose`). A jagged line starts in
     /// from the left (left, justify), ends in from the right (right), or
     /// either (centre), by one draw a span whatever the align.
-    fn fill_loose_line(&self, symbols: Vec<Symbol>, y_pos: f32, rng: &mut dyn RngCore) -> (Vec<Symbol>, Vec<Symbol>) {
+    fn fill_loose_line(&self, symbols: &[Symbol], y_pos: f32, rng: &mut dyn RngCore) -> Vec<Symbol> {
         let mut stroke = StrokePath::new();
         let jagged = self.jagged_edge * self.symbol_scale;
         let mut ends = Vec::new();
@@ -474,14 +479,21 @@ impl<'a> TextBox<'a> {
             longest_line: None,
             apart_on_bends: false,
         };
-        let (mut placed, rest) = match self.layout {
-            TextBoxLineMode::Flat => place_along_path(symbols, &stroke, &args),
-            TextBoxLineMode::WordsByBlankSymbol(rules) => place_words_along_path(symbols, &stroke, &args, rules),
-        };
+        let mut placed = self.placed_along(symbols, &stroke, &args);
         if let [(from, to)] = ends[..] {
-            self.align_loose(&mut placed, from, to, rest.is_empty());
+            let last = placed.len() == symbols.len();
+            self.align_loose(&mut placed, from, to, last);
         }
-        (placed, rest)
+        placed
+    }
+
+    /// As many of `symbols` as fit along `line`, from the first, as the
+    /// box's text is set.
+    fn placed_along(&self, symbols: &[Symbol], line: &StrokePath, args: &SymbolPlacementArgs) -> Vec<Symbol> {
+        match self.layout {
+            TextBoxLineMode::Flat => placed_along_path(symbols, line, args),
+            TextBoxLineMode::WordsByBlankSymbol(rules) => placed_words_along_path(symbols, line, args, rules),
+        }
     }
 
     /// Move a loose line's glyphs, set from `from`, along it as `align`
@@ -506,7 +518,9 @@ impl<'a> TextBox<'a> {
         }
     }
 
-    pub fn fill_line_with(&self, symbols: Vec<Symbol>, y_pos: f32, rng: &mut dyn RngCore) -> (Vec<Symbol>, Vec<Symbol>) {
+    /// The line at `y_pos`: as many of `symbols` as it holds, from the
+    /// first.
+    fn fill_line_with(&self, symbols: &[Symbol], y_pos: f32, rng: &mut dyn RngCore) -> Vec<Symbol> {
         let Some(region) = &self.region else { return self.fill_loose_line(symbols, y_pos, rng) };
         let spans = self.line_spans(y_pos);
         let args = SymbolPlacementArgs {
@@ -518,11 +532,10 @@ impl<'a> TextBox<'a> {
             angle: None,
             within: Some(region),
             scale_at: None,
-            longest_line: Some(self.longest_line()),
+            longest_line: Some(self.longest_line),
             apart_on_bends: false,
         };
-        let mut placed = Vec::new();
-        let mut to_place = symbols;
+        let mut placed: Vec<Symbol> = Vec::new();
         // Each line runs on a little past the shape's edges (though not
         // into the next span's room), so glyphs' padding can hang over and
         // their ink meet the edge, or reach as far past it as they may.
@@ -537,6 +550,7 @@ impl<'a> TextBox<'a> {
             _ => None,
         };
         for (i, &(left, right)) in spans.iter().enumerate() {
+            let to_place = &symbols[placed.len()..];
             if to_place.is_empty() {
                 break;
             }
@@ -567,18 +581,15 @@ impl<'a> TextBox<'a> {
                     stroke
                 }
             };
-            let (mut run, rest) = match self.layout {
-                TextBoxLineMode::Flat => place_along_path(to_place, &stroke, &args),
-                TextBoxLineMode::WordsByBlankSymbol(rules) => place_words_along_path(to_place, &stroke, &args, rules),
-            };
-            to_place = rest;
+            let mut run = self.placed_along(to_place, &stroke, &args);
             // A jagged line keeps the edge it was given.
             if offset_x == 0.0 {
-                self.align_run(&mut run, to_place.is_empty(), wander.as_ref());
+                let last = run.len() == to_place.len();
+                self.align_run(&mut run, last, wander.as_ref());
             }
             placed.extend(run);
         }
-        (placed, to_place)
+        placed
     }
 
     /// Whether `glyph` fits somewhere on the line at `y_pos` with nothing
@@ -600,7 +611,7 @@ impl<'a> TextBox<'a> {
         self.line_spans(y_pos).iter().any(|&(left, right)| {
             let (start, end) = (self.place(left - self.symbol_scale, y_pos), self.place(right + self.symbol_scale, y_pos));
             let stroke = StrokePath::new().move_to(start.x, start.y).line_to(end.x, end.y);
-            !place_along_path(vec![glyph.clone()], &stroke, &args).0.is_empty()
+            !placed_along_path(std::slice::from_ref(glyph), &stroke, &args).is_empty()
         })
     }
 
@@ -688,35 +699,43 @@ impl<'a> TextBox<'a> {
         self.along * x + self.across * y
     }
 
-    pub fn fill_bounds_with(&self, to_place: Vec<Symbol>, rng: &mut dyn RngCore) -> (Vec<Symbol>, Vec<Symbol>) {
+    /// The box filled with `to_place`: the glyphs placed, and those left
+    /// over.
+    pub fn fill_bounds_with(&self, mut to_place: Vec<Symbol>, rng: &mut dyn RngCore) -> (Vec<Symbol>, Vec<Symbol>) {
+        let placed = self.filled_with(&to_place, rng);
+        let rest = to_place.split_off(placed.len());
+        (placed, rest)
+    }
+
+    /// As many of `to_place` as the box holds, from the first.
+    fn filled_with(&self, to_place: &[Symbol], rng: &mut dyn RngCore) -> Vec<Symbol> {
         let (min_y, max_y) = self.extent();
         // Glyphs reaching past the edge may start above the top.
         let top = min_y - self.overhang;
         if self.region.is_none() || self.valign <= 0.0 {
-            let (placed, rest, _, _) = self.fill_from(top, to_place, rng);
-            return (placed, rest);
+            return self.fill_from(top, to_place, rng).0;
         }
         // Set from the top, then again lower by the share of the room left
         // under the last line valign gives, unless that loses text that
         // fitted from the top.
-        let (placed, rest, first, last) = self.fill_from(top, to_place.clone(), rng);
+        let (placed, first, last) = self.fill_from(top, to_place, rng);
         // A hair short of all of it, so the last line isn't pushed out by
         // rounding.
         let room = self.room_below(&last, max_y - min_y) - 0.01 * self.symbol_scale;
         if room <= 0.0 {
-            return (placed, rest);
+            return placed;
         }
         let shift = room * self.valign.min(1.0);
-        let (lower, lower_rest, _, _) = self.fill_from(first + shift, to_place.clone(), rng);
-        if !rest.is_empty() || lower_rest.is_empty() {
-            return (lower, lower_rest);
+        let (lower, _, _) = self.fill_from(first + shift, to_place, rng);
+        if placed.len() < to_place.len() || lower.len() == to_place.len() {
+            return lower;
         }
         // Lower lines can be shorter: as far down as it all still fits.
-        let (mut low, mut high, mut best) = (0.0, shift, (placed, rest));
+        let (mut low, mut high, mut best) = (0.0, shift, placed);
         for _ in 0..VALIGN_STEPS {
             let mid = (low + high) / 2.0;
-            let (moved, moved_rest, _, _) = self.fill_from(first + mid, to_place.clone(), rng);
-            if moved_rest.is_empty() { (low, best) = (mid, (moved, moved_rest)) } else { high = mid }
+            let (moved, _, _) = self.fill_from(first + mid, to_place, rng);
+            if moved.len() == to_place.len() { (low, best) = (mid, moved) } else { high = mid }
         }
         best
     }
@@ -732,7 +751,7 @@ impl<'a> TextBox<'a> {
                 .map(|p| Vec2::new(p.dot(self.along), p.dot(self.across)))
                 .max_by(|a, b| a.y.total_cmp(&b.y)) else { continue };
             let edge = self.shape.iter()
-                .flat_map(|ring| ring.iter().enumerate().map(move |(i, &a)| (a, ring[(i + 1) % ring.len()])))
+                .flat_map(|ring| Region::edges(&ring.points))
                 .filter(|(a, b)| (a.x > low.x) != (b.x > low.x))
                 .map(|(a, b)| a.y + (low.x - a.x) * (b.y - a.y) / (b.x - a.x))
                 .filter(|&y| y >= low.y)
@@ -744,13 +763,13 @@ impl<'a> TextBox<'a> {
         room.min(most)
     }
 
-    /// Lines from `top` down: what's placed, what isn't, where the first
-    /// line that held anything is, and that last such line.
-    fn fill_from(&self, top: f32, mut to_place: Vec<Symbol>, rng: &mut dyn RngCore) -> (Vec<Symbol>, Vec<Symbol>, f32, Vec<Symbol>) {
+    /// Lines from `top` down: what's placed, where the first line that held
+    /// anything is, and the last such line.
+    fn fill_from(&self, top: f32, symbols: &[Symbol], rng: &mut dyn RngCore) -> (Vec<Symbol>, f32, Vec<Symbol>) {
         let (min_y, max_y) = self.extent();
         let mut current_y = top;
         let height = max_y - min_y + self.overhang;
-        let mut placed_symbols = Vec::new();
+        let mut placed_symbols: Vec<Symbol> = Vec::new();
         let mut last = Vec::new();
         let mut first = top;
         let empty_step = if self.region.is_some() { EMPTY_LINE_STEP * self.symbol_scale } else { self.symbol_scale };
@@ -765,7 +784,9 @@ impl<'a> TextBox<'a> {
         let clear_reach = 2.0 * self.wander + self.line_gap_jitter + self.symbol_scale;
         let mut last_ink: Vec<Vec<Vec2>> = Vec::new();
         while current_y - min_y < height {
-            let (placed_line, not_placed) = self.fill_line_with(to_place.clone(), current_y, rng);
+            let to_place = &symbols[placed_symbols.len()..];
+            let placed_line = self.fill_line_with(to_place, current_y, rng);
+            let not_placed = &to_place[placed_line.len()..];
             // A line that stops at a glyph too tall for it, where it would
             // stop with room to spare (a dotted i after a short m, at a
             // shape's top), goes lower, up to a glyph scale: else the rest
@@ -786,7 +807,6 @@ impl<'a> TextBox<'a> {
                 continue;
             }
             (lowered, cleared) = (0.0, 0.0);
-            to_place = not_placed;
             let max_height = placed_line.iter()
                 .map(|symbol| symbol.hull_aabb().extents().y * self.symbol_scale / 2.0)
                 .fold(0.0, f32::max);
@@ -809,11 +829,11 @@ impl<'a> TextBox<'a> {
             } else {
                 empty_step
             };
-            if to_place.is_empty() {
-               break;
+            if not_placed.is_empty() {
+                break;
             }
         }
-        (placed_symbols, to_place, first, last)
+        (placed_symbols, first, last)
     }
 }
 

@@ -461,8 +461,9 @@ fn up_to_place(subpath: &[PathCmd], at: &At) -> Vec<PathCmd> {
 }
 
 /// How sharply a line through `points` turns, setting off `from` and
-/// arriving `to`: each turn's angle squared, summed.
-fn turning(points: impl IntoIterator<Item = Vec2>, from: Vec2, to: Vec2) -> f32 {
+/// arriving `to`: each turn's angle squared, summed. `None` as soon as
+/// that's `too_much`, which it stays however much more there is.
+fn turning(points: impl IntoIterator<Item = Vec2>, from: Vec2, to: Vec2, too_much: impl Fn(f32) -> bool) -> Option<f32> {
     let mut total = 0.0;
     let mut last: Option<Vec2> = None;
     let mut heading = from;
@@ -472,6 +473,9 @@ fn turning(points: impl IntoIterator<Item = Vec2>, from: Vec2, to: Vec2) -> f32 
             if d != Vec2::ZERO {
                 if heading != Vec2::ZERO {
                     total += heading.angle_to(d).powi(2);
+                    if too_much(total) {
+                        return None;
+                    }
                 }
                 heading = d;
             }
@@ -481,7 +485,7 @@ fn turning(points: impl IntoIterator<Item = Vec2>, from: Vec2, to: Vec2) -> f32 
     if heading != Vec2::ZERO && to != Vec2::ZERO {
         total += heading.angle_to(to).powi(2);
     }
-    total
+    Some(total)
 }
 
 /// The join from `from`, arriving that way, to `to`, setting off that
@@ -538,9 +542,18 @@ fn best_join(stroke: &[PathCmd], next: &[PathCmd], unit: f32, down: Vec2) -> Opt
     let mut best: Option<(f32, usize, usize)> = None;
     for (i, (cut, from)) in back.iter().enumerate() {
         for (j, (into, to)) in ahead.iter().enumerate() {
+            // What's trimmed only grows from here on, and turns only add to
+            // it, so a join that costs too much for either needn't be seen
+            // through.
+            let trim = JOIN_TRIM_COST * (cut + into) / unit;
+            let worse = |cost: f32| best.is_some_and(|(b, ..)| cost >= b - 1e-4);
+            if worse(trim) {
+                break;
+            }
             let join = connector(from, to);
-            let turns = turning((0..=SAMPLES_PER_CMD).map(|k| point_on(from.point, &join, k as f32 / SAMPLES_PER_CMD as f32)), from.heading, to.heading);
-            let cost = turns + JOIN_TRIM_COST * (cut + into) / unit;
+            let points = (0..=SAMPLES_PER_CMD).map(|k| point_on(from.point, &join, k as f32 / SAMPLES_PER_CMD as f32));
+            let Some(turns) = turning(points, from.heading, to.heading, |turns| worse(turns + trim)) else { continue };
+            let cost = turns + trim;
             if best.is_none_or(|(b, ..)| cost < b - 1e-4) {
                 best = Some((cost, i, j));
             }
@@ -1212,6 +1225,13 @@ impl<'a> Placer<'a> {
 /// clear of `args.avoid` and of the glyphs before it, until the path runs
 /// out. Returns the glyphs placed and those left over.
 pub fn place_along_path(mut symbols: Vec<Symbol>, path: &StrokePath, args: &SymbolPlacementArgs) -> (Vec<Symbol>, Vec<Symbol>) {
+    let placed = placed_along_path(&symbols, path, args);
+    let unplaced = symbols.split_off(placed.len());
+    (placed, unplaced)
+}
+
+/// The glyphs `place_along_path` places: as many as fit, from the first.
+pub fn placed_along_path(symbols: &[Symbol], path: &StrokePath, args: &SymbolPlacementArgs) -> Vec<Symbol> {
     let mut placer = Placer::new(args);
     // Each glyph's outline is made when the path comes to it, so a line
     // costs what it holds, not all the text still to place.
@@ -1234,25 +1254,32 @@ pub fn place_along_path(mut symbols: Vec<Symbol>, path: &StrokePath, args: &Symb
         }
         placer.finish_walk(&walk);
     }
-    let unplaced = symbols.split_off(placed.len());
-    (placed, unplaced)
+    placed
 }
 
 /// Like `place_along_path`, but word by word: a word (the glyphs up to a
 /// blank, which goes with it) is kept together on one subpath, the subpaths
 /// being lines. A word longer than a whole line is split over lines; the
 /// rules may break others (see `WordRules`).
-pub fn place_words_along_path(symbols: Vec<Symbol>, path: &StrokePath, args: &SymbolPlacementArgs, rules: WordRules) -> (Vec<Symbol>, Vec<Symbol>) {
+pub fn place_words_along_path(mut symbols: Vec<Symbol>, path: &StrokePath, args: &SymbolPlacementArgs, rules: WordRules) -> (Vec<Symbol>, Vec<Symbol>) {
+    let placed = placed_words_along_path(&symbols, path, args, rules);
+    let unplaced = symbols.split_off(placed.len());
+    (placed, unplaced)
+}
+
+/// The glyphs `place_words_along_path` places: as many as fit, from the
+/// first.
+pub fn placed_words_along_path(symbols: &[Symbol], path: &StrokePath, args: &SymbolPlacementArgs, rules: WordRules) -> Vec<Symbol> {
     let mut placer = Placer::new(args);
     // The next word off the rest, its glyphs' outlines made only when the
     // path comes to it, so a line costs what it holds, not all the text
     // still to place.
-    let mut rest = symbols.into_iter();
-    let next_word = |placer: &Placer, rest: &mut std::vec::IntoIter<Symbol>| {
+    let mut rest = symbols.iter();
+    let next_word = |placer: &Placer, rest: &mut std::slice::Iter<Symbol>| {
         let mut word = Vec::new();
         for symbol in rest.by_ref() {
             let blank = symbol.is_blank();
-            word.push(placer.piece(symbol));
+            word.push(placer.piece(symbol.clone()));
             if blank {
                 break;
             }
@@ -1324,7 +1351,7 @@ pub fn place_words_along_path(symbols: Vec<Symbol>, path: &StrokePath, args: &Sy
         }
         placer.finish_walk(&walk);
     }
-    (placed, current.into_iter().flatten().map(|p| p.symbol).chain(rest).collect())
+    placed
 }
 
 #[cfg(test)]

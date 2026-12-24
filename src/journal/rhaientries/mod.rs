@@ -3,6 +3,7 @@ mod avoid;
 mod blend;
 mod book;
 mod brushes;
+mod callback;
 mod canvas;
 mod content;
 mod damage;

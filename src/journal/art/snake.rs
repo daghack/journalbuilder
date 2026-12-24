@@ -72,20 +72,25 @@ const CANDIDATES: usize = 8;
 /// the tail's tip, round the head and back) only when the body never
 /// overlaps; otherwise it's several open ones.
 pub fn snake_path(head_center: Vec2, head_angle: f32, tail_end: Vec2, length: f32, max_width: f32, seed: u64) -> Result<StrokePath, String> {
-    let (_, body) = fit(head_center.into(), head_angle as f64, tail_end.into(), length as f64, max_width as f64, seed)?;
-    Ok(body.outline())
+    snake(head_center, head_angle, tail_end, length, max_width, seed).map(|(outline, _)| outline)
 }
 
 /// The centre line of the snake `snake_path` draws with the same arguments,
 /// from the back of its head (where the neck is narrowest) to the tip of
 /// its tail: a line to write or draw along its back.
 pub fn snake_spine(head_center: Vec2, head_angle: f32, tail_end: Vec2, length: f32, max_width: f32, seed: u64) -> Result<StrokePath, String> {
+    snake(head_center, head_angle, tail_end, length, max_width, seed).map(|(_, spine)| spine)
+}
+
+/// What `snake_path` and `snake_spine` give, worked out together: finding
+/// how the snake lies takes most of the time, and is the same for both.
+pub fn snake(head_center: Vec2, head_angle: f32, tail_end: Vec2, length: f32, max_width: f32, seed: u64) -> Result<(StrokePath, StrokePath), String> {
     let (spine, body) = fit(head_center.into(), head_angle as f64, tail_end.into(), length as f64, max_width as f64, seed)?;
     let neck = spine.joints()[0].0;
     let points: Vec<V> = std::iter::once(neck)
         .chain(body.sections.iter().filter(|section| section.s > spine.head).map(|section| section.at))
         .collect();
-    Ok(spline(StrokePath::new(), &simplify(&points, 0.005 * body.width, 0.6 * body.width), false))
+    Ok((body.outline(), spline(StrokePath::new(), &simplify(&points, 0.005 * body.width, 0.6 * body.width), false)))
 }
 
 /// The spine and body `snake_path` outlines.

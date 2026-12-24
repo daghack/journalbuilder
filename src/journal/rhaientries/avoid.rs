@@ -40,7 +40,7 @@ use rhai::{Array, Dynamic, Engine, Map};
 
 use super::glyphs::Glyph;
 use super::{Path, Shared, Style, Vec2};
-use crate::journal::avoid::{hull, shapes_within, AvoidanceTree};
+use crate::journal::avoid::{bounded_shapes_within, bounds, hull, AvoidanceTree};
 use crate::journal::canvas::{Canvas as JournalCanvas, StrokeColor};
 use crate::journal::image_paint::ImagePaint;
 use crate::journal::paths::StrokePath;
@@ -129,15 +129,11 @@ fn inked_outline(points: &[PVec], reach: f32) -> Vec<PVec> {
     if reach <= 0.0 {
         return corners;
     }
-    let grown: Vec<PVec> = corners
-        .iter()
-        .flat_map(|&c| {
-            (0..REACH_POINTS).map(move |k| {
-                let angle = k as f32 * std::f32::consts::TAU / REACH_POINTS as f32;
-                c + PVec::new(angle.cos(), angle.sin()) * reach
-            })
-        })
-        .collect();
+    let around: [PVec; REACH_POINTS] = std::array::from_fn(|k| {
+        let angle = k as f32 * std::f32::consts::TAU / REACH_POINTS as f32;
+        PVec::new(angle.cos(), angle.sin()) * reach
+    });
+    let grown: Vec<PVec> = corners.iter().flat_map(|&c| around.map(|to| c + to)).collect();
     hull(&grown)
 }
 
@@ -152,10 +148,16 @@ fn parts_of(outlines: Vec<Vec<PVec>>) -> Vec<Vec<PVec>> {
         }
         i
     }
+    let boxes: Vec<_> = outlines.iter().map(|outline| bounds(outline)).collect();
     for i in 0..outlines.len() {
         for j in i + 1..outlines.len() {
-            if shapes_within(&outlines[i], &outlines[j], 0.0) {
-                let (a, b) = (root(&mut part, i), root(&mut part, j));
+            let ((amin, amax), (bmin, bmax)) = (boxes[i], boxes[j]);
+            if amin.x > bmax.x || amin.y > bmax.y || bmin.x > amax.x || bmin.y > amax.y {
+                continue;
+            }
+            // One part already, however they touch.
+            let (a, b) = (root(&mut part, i), root(&mut part, j));
+            if a != b && bounded_shapes_within((&outlines[i], boxes[i]), (&outlines[j], boxes[j]), 0.0) {
                 part[a] = b;
             }
         }
