@@ -317,23 +317,39 @@ pub fn boolean(a: &StrokePath, b: &StrokePath, op: BoolOp, rule: FillRule) -> St
 /// or shrunk by it if it's negative, and its open subpaths made bands `d`
 /// out to either side: one shape of them all.
 pub fn offset(path: &StrokePath, d: f32, rule: FillRule, join: Join, cap: Cap) -> StrokePath {
-    let closed = StrokePath::from_commands(path.subpaths().into_iter().filter(|p| is_closed(p)).flat_map(|p| p.commands().to_vec()).collect());
-    let mut out: Shapes = if closed.commands().is_empty() || d == 0.0 {
-        shapes(&closed, rule)
-    } else {
-        shapes(&closed, rule).outline_custom(&OutlineStyle::new(d as f64).line_join(join.line_join()), ogc())
-    };
-    if d != 0.0 {
-        for (line, open) in rings(path) {
-            if !open {
-                continue;
-            }
-            let style = StrokeStyle::new(2.0 * d.abs() as f64).line_join(join.line_join()).start_cap(cap.line_cap()).end_cap(cap.line_cap());
-            out.extend(line.stroke_custom(style, false, ogc()));
-        }
+    Offsetter::new(path, rule).by(d, join, cap)
+}
+
+/// A path made ready to be `offset`, by as many distances as it's asked to
+/// be.
+pub struct Offsetter {
+    /// Its closed subpaths' shapes, and its open subpaths.
+    shapes: Shapes,
+    lines: Vec<Vec<Point>>,
+}
+
+impl Offsetter {
+    pub fn new(path: &StrokePath, rule: FillRule) -> Self {
+        let closed = StrokePath::from_commands(path.subpaths().into_iter().filter(|p| is_closed(p)).flat_map(|p| p.commands().to_vec()).collect());
+        Offsetter { shapes: shapes(&closed, rule), lines: rings(path).into_iter().filter(|(_, open)| *open).map(|(line, _)| line).collect() }
     }
-    let all: Vec<Vec<Point>> = out.into_iter().flatten().collect();
-    to_path(simplify(&all, Fill::NonZero))
+
+    /// The path as `offset` gives it.
+    pub fn by(&self, d: f32, join: Join, cap: Cap) -> StrokePath {
+        let mut out: Shapes = if self.shapes.is_empty() || d == 0.0 {
+            self.shapes.clone()
+        } else {
+            self.shapes.outline_custom(&OutlineStyle::new(d as f64).line_join(join.line_join()), ogc())
+        };
+        if d != 0.0 {
+            for line in &self.lines {
+                let style = StrokeStyle::new(2.0 * d.abs() as f64).line_join(join.line_join()).start_cap(cap.line_cap()).end_cap(cap.line_cap());
+                out.extend(line.stroke_custom(style, false, ogc()));
+            }
+        }
+        let all: Vec<Vec<Point>> = out.into_iter().flatten().collect();
+        to_path(simplify(&all, Fill::NonZero))
+    }
 }
 
 /// Whether a subpath ends by closing.

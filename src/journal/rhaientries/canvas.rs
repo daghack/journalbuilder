@@ -13,16 +13,19 @@ use super::random::{split, SharedRng};
 use super::vec::scale_factors;
 use super::symbolic::{canvas_of, Held, Move};
 use super::{check_finite, check_name, Canvas, Page, Path, Style, Vec2};
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::journal::canvas::Canvas as JournalCanvas;
 use crate::journal::canvas::{ColoredStroke, InkRun};
 use super::edits::CommitMark;
 use std::sync::Arc;
 use crate::journal::canvas::Frame;
-use crate::journal::clip::{clip, Keep};
+use crate::journal::clip::{untouched, Cutter, Keep};
 use crate::journal::fill::Fill;
 use crate::journal::hatch::FillRule;
+use crate::journal::path_ops::Offsetter;
 use crate::journal::paths::StrokePath;
 use crate::journal::symbol::{is_fill_part, Symbol};
 
@@ -50,35 +53,67 @@ pub struct CanvasData {
 
 /// A shape strokes are kept out of, each by its own reach (how far its
 /// ink spreads), or by `reach` if given.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct Bare {
     shape: StrokePath,
     rule: FillRule,
     reach: Option<f32>,
-    /// The shape grown by each reach asked for so far.
-    grown: std::cell::RefCell<HashMap<u32, StrokePath>>,
+    /// The least and greatest corners of a box round it.
+    bounds: (PVec, PVec),
+    /// The shape ready to be grown, and grown by each reach asked for so
+    /// far, ready to cut by.
+    ready: Rc<OnceCell<Offsetter>>,
+    grown: Rc<RefCell<HashMap<u32, Rc<Grown>>>>,
+}
+
+struct Grown {
+    shape: StrokePath,
+    cutter: Cutter,
+}
+
+impl std::fmt::Debug for Bare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Bare").field("shape", &self.shape).field("rule", &self.rule).field("reach", &self.reach).finish()
+    }
 }
 
 impl Bare {
     pub(super) fn new(shape: StrokePath, rule: FillRule, reach: Option<f32>) -> Self {
-        Bare { shape, rule, reach, grown: Default::default() }
+        let bounds = corners(&shape);
+        Bare { shape, rule, reach, bounds, ready: Default::default(), grown: Default::default() }
     }
     /// `stroke` cut back out of the shape: a fill's shape less it, as far
     /// out as `reach` if given (a fill's colour has no pen's reach).
     fn clear(&self, stroke: &mut Stroke) {
         let reach = self.reach.unwrap_or_else(|| if stroke.fill.is_some() { 0.0 } else { stroke.style.reach() }).max(0.0);
-        let mut grown = self.grown.borrow_mut();
-        let shape = grown.entry(reach.to_bits()).or_insert_with(|| {
-            crate::journal::path_ops::offset(&self.shape, reach, self.rule, crate::journal::path_ops::Join::Round, crate::journal::path_ops::Cap::Round)
-        });
         if stroke.path.commands().is_empty() {
             return;
         }
+        if stroke.fill.is_none() {
+            // Nowhere near it: nothing's cut, so it needn't be grown.
+            let ((lo, hi), (from, to)) = (corners(&stroke.path), self.bounds);
+            let slack = reach * 1.01 + 0.01 + 2e-3 * (to - from).abs().max_element();
+            if hi.x < from.x - slack || hi.y < from.y - slack || lo.x > to.x + slack || lo.y > to.y + slack {
+                stroke.path = untouched(&stroke.path);
+                return;
+            }
+        }
+        let grown = self.grown.borrow_mut().entry(reach.to_bits()).or_insert_with(|| {
+            let shape = self.ready.get_or_init(|| Offsetter::new(&self.shape, self.rule)).by(reach, crate::journal::path_ops::Join::Round, crate::journal::path_ops::Cap::Round);
+            Rc::new(Grown { cutter: Cutter::new(&shape, FillRule::NonZero), shape })
+        }).clone();
         stroke.path = match stroke.fill {
-            Some(_) => crate::journal::path_ops::boolean(&stroke.path, shape, crate::journal::path_ops::BoolOp::Subtract, FillRule::NonZero),
-            None => clip(&stroke.path, shape, FillRule::NonZero, Keep::Outside),
+            Some(_) => crate::journal::path_ops::boolean(&stroke.path, &grown.shape, crate::journal::path_ops::BoolOp::Subtract, FillRule::NonZero),
+            None => grown.cutter.clip(&stroke.path, Keep::Outside),
         };
     }
+}
+
+/// The least and greatest corners of a box round a path's points.
+fn corners(path: &StrokePath) -> (PVec, PVec) {
+    let mut corners = (PVec::splat(f32::MAX), PVec::splat(f32::MIN));
+    path.for_each_point(|p| corners = (corners.0.min(p), corners.1.max(p)));
+    corners
 }
 
 impl CanvasData {
