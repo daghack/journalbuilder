@@ -24,6 +24,7 @@ embedded-assets = []
 # Brushes keep a map of stroke defaults (brush_size, pressures) in their YAML.
 # Pinned to a commit, so a `cargo update` can't change how journals render.
 darkly = { git = "https://github.com/daghack/darkly.git", rev = "004293e3b41066277fe7ad2c00d38a2be5e54dfe" }
+bytemuck = "1.22"
 flate2 = "1.1"
 # Boolean operations and offsets of paths (path_ops.rs): pure Rust, so it
 # builds for the browser too.

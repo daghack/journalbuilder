@@ -32,9 +32,10 @@ fn prepare_output_dir(dir: &str) -> Result<(), String> {
 const DEFAULT_SUPERSAMPLE: f32 = 3.0;
 
 const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[,N...]]
-                    [--svg] [--scale S] [--supersample K] [--strict-glyphs]
-                    [--parchment] [--pdf] [--stitch N|entry|journal|rows]
-                    [--crop X,Y,W,H] [--sheet COLS] [--run FILE.rhai]
+                    [--svg] [--scale S] [--supersample K]
+                    [--renderer tiles|darkly] [--strict-glyphs] [--parchment]
+                    [--pdf] [--stitch N|entry|journal|rows] [--crop X,Y,W,H]
+                    [--sheet COLS] [--run FILE.rhai]
                     [--answers] [--journals-dir DIR] [--library DIR]
                     [--output-dir DIR]
        journalbuild --check-locks [<journal>] [--journals-dir DIR] [--library DIR]
@@ -58,9 +59,9 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
   --svg               Render each canvas as an SVG ({page}_{canvas}.svg) and
                       that SVG as a PNG, on the CPU, instead of with Darkly:
                       it needs no GPU, and so takes no --parchment, --pdf,
-                      --stitch or --supersample. Stroke widths are geometric
-                      widths there, while in Darkly they scale brush
-                      pressure.
+                      --stitch, --supersample or --renderer. Stroke widths
+                      are geometric widths there, while in Darkly they scale
+                      brush pressure.
   --parchment         Render each page as one image on parchment,
                       darkly_{page}.png, its canvases layered in order: a
                       mottled scroll browning toward its edges. Pages get
@@ -116,6 +117,12 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       off). Smooths thin, aliased strokes, at the cost of
                       memory, which grows with K squared. Stops short of K
                       where a render would pass 8192 pixels across or down.
+  --renderer R        What draws the strokes: tiles (the default), many at
+                      once, in tiles of the page; or darkly, Darkly's own
+                      engine, a stroke at a time, which is much slower. They
+                      come out the same, but for strokes that read the page
+                      as they're drawn (Smudge, Blur, Liquify, watercolours)
+                      and leave its edge, which can differ faintly.
   --journals-dir DIR  Directory containing journals (default: the
                       repository's journals/, then webapp/journals/, the
                       web editor's built-in ones).
@@ -151,6 +158,7 @@ struct Args {
     svg: bool,
     scale: f32,
     supersample: f32,
+    tiles: bool,
     output_dir: Option<String>,
     parchment: bool,
     pdf: bool,
@@ -183,6 +191,7 @@ fn parse_args() -> Result<Args, String> {
     // a render at 6x, 3x has a fifth of the error of 1.2x, for 1.5x the render
     // time (2x has twice the error of 3x, at 0.8x the time; 4x half, at 1.3x).
     let mut supersample = None;
+    let mut tiles = None;
     // Defaults are found from the repository, not the working directory.
     let mut journals_dirs: Vec<String> = DEFAULT_JOURNALS_DIRS.iter().map(|dir| dir.to_string()).collect();
     let mut library_dir = DEFAULT_LIBRARY_DIR.to_string();
@@ -210,6 +219,14 @@ fn parse_args() -> Result<Args, String> {
                 let value = args.next().ok_or("--supersample needs a value, e.g. --supersample 2")?;
                 supersample = Some(value.parse::<f32>().ok().filter(|k| *k >= 1.0)
                     .ok_or(format!("invalid supersample '{}'; expected a number >= 1, e.g. 1.5", value))?);
+            }
+            "--renderer" => {
+                let value = args.next().ok_or("--renderer needs a renderer, tiles or darkly")?;
+                tiles = Some(match value.as_str() {
+                    "tiles" => true,
+                    "darkly" => false,
+                    _ => return Err(format!("--renderer takes tiles or darkly, got '{}'", value)),
+                });
             }
             "--parchment" => parchment = true,
             "--stitch" => {
@@ -276,11 +293,11 @@ fn parse_args() -> Result<Args, String> {
     if sheet.is_some() && (pdf || stitch.is_some()) {
         return Err("--sheet makes one image of the pages, so it takes no --pdf or --stitch".to_string());
     }
-    if svg && (parchment || pdf || stitch.is_some() || supersample.is_some()) {
-        return Err("--svg renders without Darkly, so it takes no --parchment, --pdf, --stitch or --supersample".to_string());
+    if svg && (parchment || pdf || stitch.is_some() || supersample.is_some() || tiles.is_some()) {
+        return Err("--svg renders without Darkly, so it takes no --parchment, --pdf, --stitch, --supersample or --renderer".to_string());
     }
     let supersample = supersample.unwrap_or(DEFAULT_SUPERSAMPLE);
-    Ok(Args { strict_glyphs, answers, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, output_dir, parchment, pdf, stitch, crop, sheet, run })
+    Ok(Args { strict_glyphs, answers, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, tiles: tiles.unwrap_or(true), output_dir, parchment, pdf, stitch, crop, sheet, run })
 }
 
 fn main() {
@@ -458,7 +475,7 @@ fn render_entry(args: &Args, journal: &Journal, script: &Script, made: Built, ou
         std::fs::write(&path, markdown).map_err(|e| format!("couldn't write {}: {}", path, e))?;
         println!("Wrote {}", path);
     }
-    let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment };
+    let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment, tiles: args.tiles };
     if let Some(columns) = args.sheet {
         let images: Vec<image::RgbaImage> = pages.iter().filter_map(|page| match renderer {
             Renderer::Svg => publish::page_svg_image(page, args.scale),

@@ -73,12 +73,14 @@ fn strokes_reach_past_the_tallest_page() {
         journal_entry.add(new_page(#{ size: vec2(40.0, 8150.0) }).add(canvas));
     "#)]);
     let out = dir.join("out");
-    let run = Command::new(BIN).arg(&journal).args(["--supersample", "1", "--output-dir"]).arg(&out).output().unwrap();
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    let image = image::open(out.join("tall/darkly_page_0_0.png")).unwrap().to_rgba8();
-    assert_eq!(image.dimensions(), (40, 8150));
-    for y in [0, 4000, 8149] {
-        assert!((0..40).any(|x| image.get_pixel(x, y)[3] > 200), "ink at {}", y);
+    for renderer in [&[][..], &["--renderer", "darkly"]] {
+        let run = Command::new(BIN).arg(&journal).args(renderer).args(["--supersample", "1", "--output-dir"]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{:?}: {}", renderer, String::from_utf8_lossy(&run.stderr));
+        let image = image::open(out.join("tall/darkly_page_0_0.png")).unwrap().to_rgba8();
+        assert_eq!(image.dimensions(), (40, 8150));
+        for y in [0, 4000, 8149] {
+            assert!((0..40).any(|x| image.get_pixel(x, y)[3] > 200), "{:?}: ink at {}", renderer, y);
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

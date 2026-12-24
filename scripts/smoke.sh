@@ -4,10 +4,11 @@
 #   1. Runs `cargo test`, which evaluates every entry of every journal.
 #   2. Runs every lock and chain file's examples with `journalbuild
 #      --check-locks`: the library's, and each journal's own.
-#   3. Renders the small fixture in tests/smoke_journals at full scale, one
-#      page of it supersampled, and all of it on parchment and as a PDF at
-#      reduced scale, and every page of webapp/journals/showcase at reduced scale
-#      (one image a page, as many as it rendered).
+#   3. Renders the small fixture in tests/smoke_journals at full scale, with
+#      each renderer, one page of it supersampled, and all of it on parchment
+#      and as a PDF at reduced scale, and every page of
+#      webapp/journals/showcase at reduced scale (one image a page, as many
+#      as it rendered).
 #   4. Renders page 0 of every entry of every other journal, in journals/
 #      and webapp/journals/, at reduced scale, Darkly output only.
 #      Steps 3 and 4 need a GPU and are skipped without one (journalbuild
@@ -128,6 +129,9 @@ else
 render fixture smoke/darkly_page_0_0.png smoke/darkly_page_1_0.png smoke/darkly_page_1_1.png smoke/darkly_lock_maze.png smoke/darkly_art_0.png \
 	smoke/darkly_art_0_0_0.png smoke/darkly_art_1_1_0.png smoke/darkly_book_0_0.png smoke/darkly_book_1_0.png \
 	-- smoke --journals-dir tests/smoke_journals --strict-glyphs
+# Strokes drawn one at a time by Darkly's engine, not in tiles.
+render fixture-darkly smoke/darkly_page_0_0.png smoke/darkly_art_0.png \
+	-- smoke --journals-dir tests/smoke_journals --renderer darkly
 render fixture-supersampled smoke/darkly_page_0_0.png \
 	-- smoke --journals-dir tests/smoke_journals --page 0 --supersample 2
 # Pages on parchment: one image per page, split and typeset pages included.

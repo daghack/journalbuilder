@@ -38,6 +38,7 @@ pub mod markup;
 pub mod typeset;
 pub mod rhaientries;
 pub mod darkly;
+mod tiles;
 
 pub use paths::StrokePath;
 
