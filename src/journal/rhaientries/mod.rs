@@ -34,6 +34,7 @@ mod random;
 mod regions;
 mod resources;
 mod ribbons;
+mod slots;
 mod sources;
 mod style;
 mod text;
@@ -62,13 +63,13 @@ pub mod lock_inspection {
 }
 pub use canvas::{CanvasData, Stroke};
 pub use edits::{report as commit_report, CanvasEdit, CommitReport, Committed, Edits, EDITS_VERSION};
-pub use entry::{Entry, Page};
+pub use entry::{Entry, FinishedPage, Page};
 pub use style::{BrushStyle, HandwritingStyle, Style};
 pub use vec::Vec2;
 use entry::check_name;
 use path::TextSource;
 
-use rhai::{Dynamic, Engine, EvalAltResult, Scope};
+use rhai::{Dynamic, Engine, EvalAltResult, Position, Scope};
 
 /// What rhai functions return: a value, or an error for the script.
 pub(super) type RhaiResult<T> = Result<T, Box<EvalAltResult>>;
@@ -181,7 +182,7 @@ pub fn rhai_engine() -> Engine {
 
 pub struct JournalEngine {
     engine: Engine,
-    warnings: Rc<RefCell<Vec<String>>>,
+    warnings: Warnings,
     /// Every chain run, for the answer key (`--answers`).
     answers: locks::answers::Answers,
     /// The visual editor's edits, and the canvases committed to it.
@@ -192,6 +193,24 @@ pub struct JournalEngine {
     text_styles: Rc<TextStyleLibrary>,
     symbol_sets: Rc<symbol_sets::SymbolSetLibrary>,
     brushes: Rc<BrushLibrary>,
+}
+
+/// The warnings an engine's scripts have given, and where each goes as it's
+/// given: stderr, unless `JournalEngine::on_warn` says.
+#[derive(Clone, Default)]
+struct Warnings {
+    given: Rc<RefCell<Vec<String>>>,
+    to: Rc<RefCell<Option<Box<dyn Fn(&str)>>>>,
+}
+
+impl Warnings {
+    fn warn(&self, warning: String) {
+        match &*self.to.borrow() {
+            Some(to) => to(&warning),
+            None => eprintln!("warning: {}", warning),
+        }
+        self.given.borrow_mut().push(warning);
+    }
 }
 
 /// A JSON object (or null) as a rhai map.
@@ -295,17 +314,16 @@ impl JournalEngine {
         });
 
         // warn("...") reports a problem without stopping the script: it goes
-        // to stderr, marked with the script line, like journalbuild's own
-        // warnings.
-        let warnings: Rc<RefCell<Vec<String>>> = Rc::default();
+        // to stderr (or where `on_warn` says), marked with the script line,
+        // like journalbuild's own warnings.
+        let warnings = Warnings::default();
         let script_warnings = warnings.clone();
         engine.register_fn("warn", move |ctx: rhai::NativeCallContext, message: &str| {
             let warning = match ctx.call_position().line() {
                 Some(line) => format!("{} (line {})", message, line),
                 None => message.to_string(),
             };
-            eprintln!("warning: {}", warning);
-            script_warnings.borrow_mut().push(warning);
+            script_warnings.warn(warning);
         });
 
         // Characters drawn with the fallback glyph so far:
@@ -356,10 +374,7 @@ impl JournalEngine {
         symbol_sets::register(&mut engine, symbol_sets.clone());
         symbolic::register(&mut engine, symbol_sets.clone());
         let edit_warnings = warnings.clone();
-        edits::register(&mut engine, editor.clone(), symbol_sets.clone(), move |warning| {
-            eprintln!("warning: {}", warning);
-            edit_warnings.borrow_mut().push(warning);
-        });
+        edits::register(&mut engine, editor.clone(), symbol_sets.clone(), move |warning| edit_warnings.warn(warning));
         content::register(&mut engine, resources.clone());
         images::register(&mut engine, resources.clone());
         prep::setup(&mut engine);
@@ -403,7 +418,7 @@ impl JournalEngine {
     }
     /// Everything scripts have passed to `warn` so far.
     pub fn warnings(&self) -> Vec<String> {
-        self.warnings.borrow().clone()
+        self.warnings.given.borrow().clone()
     }
     /// The answer key to every chain run so far, as markdown: what each
     /// was given and shows, and its deduction locks' solutions. `None`
@@ -413,8 +428,12 @@ impl JournalEngine {
     }
     /// Report a problem as `warn` does, without a script line.
     pub fn warn(&self, warning: String) {
-        eprintln!("warning: {}", warning);
-        self.warnings.borrow_mut().push(warning);
+        self.warnings.warn(warning);
+    }
+    /// Call `f` with each warning as it's given, rather than writing it to
+    /// stderr.
+    pub fn on_warn(&mut self, f: impl Fn(&str) + 'static) {
+        *self.warnings.to.borrow_mut() = Some(Box::new(f));
     }
     /// Apply `edits` to the canvases scripts commit to the visual editor.
     pub fn set_edits(&mut self, edits: Edits) {
@@ -625,6 +644,17 @@ impl JournalEngine {
         self.engine.on_print(move |text| f(text));
         self.engine.on_debug(move |text, _, _| debug(text));
     }
+    /// Call `f` with what the script passes to `debug`, after where it was
+    /// ("3:5 | text"), as it's printed when neither this nor `on_print` is
+    /// called.
+    pub fn on_debug(&mut self, f: impl Fn(&str) + 'static) {
+        self.engine.on_debug(move |text, source, position| f(&match (source, position) {
+            (Some(source), Position::NONE) => format!("{} | {}", source, text),
+            (Some(source), position) => format!("{} @ {:?} | {}", source, position, text),
+            (None, Position::NONE) => text.to_string(),
+            (None, position) => format!("{:?} | {}", position, text),
+        }));
+    }
     /// Call `f` as a script runs, with how many operations it's done so
     /// far: to show that it's working.
     pub fn on_progress(&mut self, f: impl Fn(u64) + 'static) {
@@ -698,12 +728,12 @@ mod tests {
             journal_entry.add(new_page());
         "#, BRUSH)).unwrap();
         let (_, page) = entry.selected_pages(None).next().unwrap();
-        let (svg, [x, y, w, h]) = publish::page_svg(page, "page_0").unwrap();
+        let (svg, [x, y, w, h]) = publish::page_svg(&page.finished(0)).unwrap();
         assert_eq!(svg.matches("<svg").count(), 3, "{}", svg);
         assert_eq!(svg.matches("<path").count(), 2, "{}", svg);
         assert!(x <= 0.0 && y <= 0.0 && x + w >= 30.0 && y + h >= 20.0, "{:?}", [x, y, w, h]);
         let (_, empty) = entry.selected_pages(None).nth(1).unwrap();
-        assert!(publish::page_svg(empty, "page_1").is_none());
+        assert!(publish::page_svg(&empty.finished(1)).is_none());
     }
 
     #[test]
@@ -958,7 +988,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
 
         let dir = std::env::temp_dir().join(format!("journal_names_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        publish::svgs(&entry, dir.to_str().unwrap(), 0.1, Some(&[1])).expect("publish should succeed");
+        publish::svgs(&entry.finished(Some(&[1])), dir.to_str().unwrap(), 0.1).expect("publish should succeed");
         assert!(dir.join("maze_ring.png").is_file() && dir.join("maze_1.png").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1109,7 +1139,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
 
         let dir = std::env::temp_dir().join(format!("journal_split_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        publish::svgs(&entry, dir.to_str().unwrap(), 0.75, None).expect("publish should succeed");
+        publish::svgs(&entry.finished(None), dir.to_str().unwrap(), 0.75).expect("publish should succeed");
         let whole = png_pixels(&dir.join("big_0.png"));
         let tiles: Vec<image::RgbaImage> = (0..6).map(|i| png_pixels(&dir.join(format!("big_{}_{}_0.png", i / 3, i % 3)))).collect();
         // Side by side, in order, they make the whole canvas's render.
@@ -1198,7 +1228,7 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
         assert_eq!((line.render_extents().x, line.render_extents().y), (1.0, 100.0));
         let dir = std::env::temp_dir().join(format!("journal_degenerate_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        publish::svgs(&entry, dir.to_str().unwrap(), 1.0, None).expect("publish should succeed");
+        publish::svgs(&entry.finished(None), dir.to_str().unwrap(), 1.0).expect("publish should succeed");
         assert!(dir.join("page_0_0.png").is_file() && !dir.join("page_0_1.png").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }

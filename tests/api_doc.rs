@@ -218,8 +218,8 @@ fn examples_draw_what_their_images_show() {
 fn render(prelude: &str, code: &str, name: &str) -> Result<String, String> {
     let script = format!("{}\n{}\njournal_entry.add(new_page(#{{ name: \"{}\", margin: 16, svg_style: () }}).add(page));\n", prelude, code, name);
     let entry = engine().build_entry_str(&script)?;
-    let (_, page) = entry.selected_pages(None).next().ok_or("it made no page")?;
-    let mut renders = page_svg_renders(page, 0, 1.0);
+    let (index, page) = entry.selected_pages(None).next().ok_or("it made no page")?;
+    let mut renders = page_svg_renders(&page.finished(index), 1.0);
     if renders.len() != 1 {
         return Err(format!("it should draw one canvas, page, but drew {}", renders.len()));
     }

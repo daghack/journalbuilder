@@ -255,7 +255,7 @@ pub fn evaluate(source: &str, edits: Option<String>) -> Result<JsValue, JsError>
     let entry = match entry {
         Ok(entry) => {
             evaluation.pages = entry.selected_pages(None)
-                .map(|(index, page)| PageView { index, label: page.label(index), view: publish::page_view(page), size: page.fixed_size() })
+                .map(|(index, page)| PageView { index, label: page.label(index), view: publish::page_view(&page.finished(index)), size: page.fixed_size() })
                 .collect();
             Some(entry)
         }
@@ -276,7 +276,7 @@ pub fn evaluate(source: &str, edits: Option<String>) -> Result<JsValue, JsError>
 pub fn page_svg(index: usize) -> Option<String> {
     EVALUATED.with_borrow(|entry| {
         let (_, page) = entry.as_ref()?.selected_pages(None).nth(index)?;
-        publish::page_svg(page, &page.label(index)).map(|(svg, _)| svg)
+        publish::page_svg(&page.finished(index)).map(|(svg, _)| svg)
     })
 }
 
@@ -292,8 +292,8 @@ fn file_pairs(files: Option<String>) -> Result<Vec<(String, String)>, String> {
 
 /// An entry's pages as SVG, as JSON: `{ pages: [{ svg, view }] }`.
 fn pages_json(entry: &Entry) -> Value {
-    let pages: Vec<Value> = entry.selected_pages(None).map(|(index, page)| {
-        json!({ "svg": publish::page_svg(page, &page.label(index)).map(|(svg, _)| svg), "view": publish::page_view(page) })
+    let pages: Vec<Value> = entry.finished(None).iter().map(|page| {
+        json!({ "svg": publish::page_svg(page).map(|(svg, _)| svg), "view": publish::page_view(page) })
     }).collect();
     json!({ "pages": pages })
 }
@@ -312,7 +312,10 @@ pub fn preview_svg(source: &str, files: Option<String>) -> String {
     let (entry, evaluation) = run_with(source, resources(&extra), None);
     let (svg, view, error) = match entry {
         Ok(entry) => match entry.selected_pages(None).next() {
-            Some((index, page)) => (publish::page_svg(page, &page.label(index)).map(|(svg, _)| svg), publish::page_view(page), None),
+            Some((index, page)) => {
+                let page = page.finished(index);
+                (publish::page_svg(&page).map(|(svg, _)| svg), publish::page_view(&page), None)
+            }
             None => (None, None, None),
         },
         Err(error) => (None, None, Some(error)),
@@ -749,7 +752,8 @@ impl RenderOptions {
             return Err(JsError::new(&format!("scale must be more than 0 and at most 4, got {}", options.scale)));
         }
         let stitch = options.stitch.map(|stitch| stitch.parse()).transpose().map_err(|e: String| JsError::new(&e))?;
-        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment }, stitch))
+        // (Drawing in tiles hasn't been tried in a browser yet.)
+        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment, tiles: false }, stitch))
     }
 }
 
@@ -812,10 +816,10 @@ async fn each_page_image(engine: &mut darkly::DarklyEngine, entries: &[Rc<Entry>
     let mut previous: Option<(usize, String, publish::StartedPage)> = None;
     let pages = entries.iter().enumerate().flat_map(|(e, entry)| entry.selected_pages(None).map(move |(i, page)| (e, i, page)));
     for (n, (e, i, page)) in pages.enumerate() {
-        let label = page.label(i);
+        let page = page.finished(i);
         let mut page_progress = |done: f32| report(progress, &[n as f64, total as f64, done as f64]);
-        let started = publish::page_started(page, &label, engine, render, &mut page_progress).await.map_err(|e| JsError::new(&e))?;
-        if let Some((e, label, before)) = previous.replace((e, label, started))
+        let started = publish::page_started(&page, engine, render, &mut page_progress).await.map_err(|e| JsError::new(&e))?;
+        if let Some((e, label, before)) = previous.replace((e, page.label, started))
             && let Some(image) = before.image(engine).await.map_err(|e| JsError::new(&e))? {
             each(e, &label, image)?;
         }
@@ -849,7 +853,7 @@ impl Renderer {
             let entry = state.entry(&source, edits)?;
             let page = entry.selected_pages(None).nth(index).map(|(_, page)| page)
                 .ok_or_else(|| JsError::new(&format!("there's no page {}; the journal has {}", index, entry.page_count())))?;
-            let image = publish::page_image_async(page, &page.label(index), &mut state.engine, &render, &mut |done| report(&progress, &[done as f64])).await
+            let image = publish::page_image_async(&page.finished(index), &mut state.engine, &render, &mut |done| report(&progress, &[done as f64])).await
                 .map_err(|e| JsError::new(&e))?;
             match image {
                 None => Ok(JsValue::UNDEFINED),

@@ -87,6 +87,37 @@ impl Entry {
         self.pages.iter().enumerate()
             .filter(move |(i, _)| only.is_none_or(|pages| pages.contains(i)))
     }
+    /// Those pages, finished (see `Page::finished`).
+    pub fn finished(&self, only: Option<&[usize]>) -> Vec<FinishedPage> {
+        self.selected_pages(only).map(|(i, page)| page.finished(i)).collect()
+    }
+}
+
+/// A page as it's rendered: all that takes, and nothing that's the
+/// script's, so a page can be rendered on another thread than its script
+/// ran on.
+#[derive(Debug, Clone)]
+pub struct FinishedPage {
+    /// Its name in output (see `Page::label`).
+    pub label: String,
+    /// Its canvases, with their names in output (see
+    /// `Page::rendered_canvases`).
+    pub canvases: Vec<(String, JournalCanvas)>,
+    /// How its SVG output is styled; `None` for plain strokes.
+    pub svg_style: Option<SvgStyle>,
+    /// What's happened to it, in order.
+    pub effects: Vec<Effect>,
+    /// What it's drawn on, when it's rendered on paper; `None` for
+    /// parchment.
+    pub paper: Option<Paper>,
+}
+
+impl FinishedPage {
+    /// The whole page's region, in canvas units, whatever tile of it this
+    /// is. `None` if there's nothing to render.
+    pub fn region(&self) -> Option<Aabb> {
+        self.canvases.iter().map(|(_, canvas)| canvas.region()).reduce(|a, b| a.merged(&b))
+    }
 }
 
 /// Names become file names, so they're limited to letters, digits, `_`,
@@ -176,10 +207,6 @@ impl Page {
         self.effects.push(effect);
         self.clone()
     }
-    /// What's happened to it, in order.
-    pub fn effects(&self) -> &[Effect] {
-        &self.effects
-    }
     pub fn canvases(&self) -> &Vec<CanvasData> {
         &self.canvases
     }
@@ -189,14 +216,15 @@ impl Page {
         self.canvases.iter().enumerate()
             .filter_map(|(i, canvas)| self.render_canvas(canvas).map(|rendered| (canvas.label(i), rendered)))
     }
-    /// The whole page's region, in canvas units, whatever tile of it this
-    /// is. `None` if there's nothing to render.
-    pub fn region(&self) -> Option<Aabb> {
-        self.rendered_canvases().map(|(_, canvas)| canvas.region()).reduce(|a, b| a.merged(&b))
-    }
-    /// How the page's SVG output is styled; `None` for plain strokes.
-    pub fn svg_style(&self) -> Option<&SvgStyle> {
-        self.svg_style.as_ref()
+    /// The page as it's rendered, being page `index` of its entry.
+    pub fn finished(&self, index: usize) -> FinishedPage {
+        FinishedPage {
+            label: self.label(index),
+            canvases: self.rendered_canvases().collect(),
+            svg_style: self.svg_style.clone(),
+            effects: self.effects.clone(),
+            paper: self.paper,
+        }
     }
     /// `canvas` as it's rendered: padded by its margin, or a tile's frame.
     /// `None` if there's nothing to render.
@@ -275,11 +303,6 @@ impl Page {
         }
         self.margin = Some(value);
         Ok(())
-    }
-    /// What it's drawn on, when it's rendered on paper; `None` for
-    /// parchment.
-    pub fn paper(&self) -> Option<Paper> {
-        self.paper
     }
     fn get_paper(&mut self) -> Dynamic {
         self.paper.map_or(Dynamic::UNIT, |paper| Dynamic::from(paper.name().to_string()))

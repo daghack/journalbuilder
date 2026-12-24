@@ -18,10 +18,7 @@ applied at the call; the web editor writes it and drops edits for
 names no longer committed. `journal.json`'s `linked_content` names content
 kept outside the journal (folders and files on disk), read when asked for
 and in front of the journal's own. Anything any journal might use goes in the library; what only one
-journal uses goes in that journal. In the library's `lib/` files, a variable a
-closure captures starts with an underscore (`_seed`): rhai reads a
-captured variable named like a script function as the function, and a
-library closure runs beside whatever functions the journal defines. `journalbuild NAME [--entry E]`
+journal uses goes in that journal. `journalbuild NAME [--entry E]`
 renders into `NAME_output/ENTRY/`.
 
 Journals Claude makes go in `journals/claude_generated`, an entry each,

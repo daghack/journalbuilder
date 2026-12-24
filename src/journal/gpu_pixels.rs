@@ -13,21 +13,77 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use image::RgbaImage;
-use parry2d::math::Vec2;
 
 use crate::journal::compose::Placed;
-use crate::journal::darkly::DarklyEngine;
+use crate::journal::darkly::{DarklyEngine, View};
 use crate::journal::parchment::{self, Sheet};
-use crate::journal::gradient::{Along, Gradient, GradientKind};
+use crate::journal::gradient::{Gradient, GradientKind, PackedAlong};
 
-/// How a pass is coloured: its gradient, how its pixels map to canvas units
-/// (`page_origin + (pixel + offset) / ratio`), and its strokes' points.
-pub struct Colorize<'a> {
+/// How a pass is coloured: its gradient, how its render sees the canvas, and
+/// its strokes' points, if a pixel's colour depends on the nearest.
+pub(crate) struct Colorize<'a> {
     pub gradient: &'a Gradient,
-    pub page_origin: Vec2,
-    pub offset: (f32, f32),
-    pub ratio: Vec2,
-    pub along: Option<&'a Along>,
+    pub view: View,
+    pub along: Option<PackedAlong>,
+}
+
+/// What `gpu_colour.wgsl` reads to colour a pass: its `LayerParams`, its
+/// gradient's stops, and its strokes' points by the cell.
+pub(crate) struct Colouring {
+    pub params: [u32; 32],
+    pub stops: Vec<f32>,
+    pub cells: Vec<u32>,
+    pub points: Vec<f32>,
+}
+
+impl Colouring {
+    /// For a pass of a render of `size`, coloured by `colour` if given, laid
+    /// over the passes before it unless it's the `first`.
+    pub fn new(size: (u32, u32), first: bool, colour: Option<Colorize>) -> Colouring {
+        let mut stops: Vec<f32> = Vec::new();
+        let (mut mode, mut transformed, mut use_points) = (0u32, 0u32, 0u32);
+        let (mut inv, mut g, mut rows, mut cell) = ([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], [0.0f32; 4], [0u32; 4], 1.0f32);
+        let (mut origin_offset, mut ratio) = ([0.0f32; 4], [1.0f32; 2]);
+        let (mut cells, mut points) = (Vec::new(), Vec::new());
+        if let Some(c) = colour {
+            for (at, rgba) in &c.gradient.stops {
+                stops.extend([*at, 0.0, 0.0, 0.0]);
+                stops.extend(rgba);
+            }
+            mode = match c.gradient.kind {
+                GradientKind::Along | GradientKind::Vertical => 1,
+                GradientKind::Linear { from, to } => {
+                    g = [from.x, from.y, to.x, to.y];
+                    2
+                }
+                GradientKind::Radial { center, radius } => {
+                    g = [center.x, center.y, radius, 0.0];
+                    3
+                }
+            };
+            if !c.gradient.transform.is_identity()
+                && let Some(back) = c.gradient.transform.inverse() {
+                transformed = 1;
+                inv = back.0;
+            }
+            let View { page_origin, offset, ratio: per_unit, .. } = c.view;
+            origin_offset = [page_origin.x, page_origin.y, offset.0, offset.1];
+            ratio = [per_unit.x, per_unit.y];
+            if let Some(along) = c.along {
+                use_points = 1;
+                cell = along.cell;
+                rows = [along.first_row as u32, along.rows, 0, 0];
+                cells = along.cells;
+                points = along.points;
+            }
+        }
+        let mut params = [0; 32];
+        params[..8].copy_from_slice(&[size.0, size.1, first as u32, mode, (stops.len() / 8) as u32, transformed, use_points, 0]);
+        let numbers = [origin_offset, [ratio[0], ratio[1], cell, 0.0], [inv[0], inv[1], inv[2], inv[3]], [inv[4], inv[5], 0.0, 0.0], g];
+        params[8..28].iter_mut().zip(numbers.iter().flatten()).for_each(|(p, n)| *p = n.to_bits());
+        params[28..].copy_from_slice(&rows);
+        Colouring { params, stops, cells, points }
+    }
 }
 
 /// Filtering down from a supersampled render (see `darkly::downsample`):
@@ -74,8 +130,8 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
         };
         let p = Arc::new(Pipelines {
             device: device.clone(),
-            layer: pipeline("journal-layer", include_str!("gpu_pixels.wgsl"), "layer_main"),
-            place: pipeline("journal-place", include_str!("gpu_pixels.wgsl"), "place_main"),
+            layer: pipeline("journal-layer", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "layer_main"),
+            place: pipeline("journal-place", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "place_main"),
             down: pipeline("journal-downsample", include_str!("gpu_downsample.wgsl"), "downsample_main"),
             sheet: pipeline("journal-parchment", include_str!("gpu_parchment.wgsl"), "sheet_main"),
         });
@@ -138,65 +194,19 @@ impl Layers {
 
     /// Composite the engine's document (one pass's layer) and lay it over
     /// the passes before it, coloured by `colour` if given.
-    pub fn add(&mut self, engine: &mut DarklyEngine, colour: Option<&Colorize>) {
+    pub(crate) fn add(&mut self, engine: &mut DarklyEngine, colour: Option<Colorize>) {
         let texture = engine.composite_now();
         assert_eq!(texture.format(), wgpu::TextureFormat::Rgba8Unorm, "Darkly composites to RGBA8");
         assert_eq!((texture.width(), texture.height()), self.size, "the composite is the canvas's size");
         let (device, queue) = engine.wgpu();
         let pipes = pipelines(device);
 
-        let mut stops: Vec<f32> = Vec::new();
-        let (mut mode, mut transformed, mut use_points) = (0u32, 0u32, 0u32);
-        let (mut inv, mut g, mut grid, mut cell) = ([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], [0.0f32; 4], [0i32; 4], 1.0f32);
-        let (mut origin_offset, mut ratio) = ([0.0f32; 4], [1.0f32; 2]);
-        let mut starts: Vec<u32> = vec![0, 0];
-        let mut points: Vec<f32> = Vec::new();
-        if let Some(c) = colour {
-            for (at, rgba) in &c.gradient.stops {
-                stops.extend([*at, 0.0, 0.0, 0.0]);
-                stops.extend(rgba);
-            }
-            mode = match c.gradient.kind {
-                GradientKind::Along | GradientKind::Vertical => 1,
-                GradientKind::Linear { from, to } => {
-                    g = [from.x, from.y, to.x, to.y];
-                    2
-                }
-                GradientKind::Radial { center, radius } => {
-                    g = [center.x, center.y, radius, 0.0];
-                    3
-                }
-            };
-            if !c.gradient.transform.is_identity()
-                && let Some(back) = c.gradient.transform.inverse() {
-                transformed = 1;
-                inv = back.0;
-            }
-            origin_offset = [c.page_origin.x, c.page_origin.y, c.offset.0, c.offset.1];
-            ratio = [c.ratio.x, c.ratio.y];
-            if let Some(along) = c.along {
-                use_points = 1;
-                let packed = along.packed();
-                cell = packed.cell;
-                grid = [packed.origin.0, packed.origin.1, packed.size.0 as i32, packed.size.1 as i32];
-                starts = packed.starts;
-                points = packed.points;
-            }
-        }
-        let first = std::mem::replace(&mut self.first, false) as u32;
-        let mut params: Vec<u32> = vec![self.size.0, self.size.1, first, mode, (stops.len() / 8) as u32, transformed, use_points, 0];
-        params.extend(words(&origin_offset));
-        params.extend(words(&[ratio[0], ratio[1], cell, 0.0]));
-        params.extend(words(&inv[..4]));
-        params.extend(words(&[inv[4], inv[5], 0.0, 0.0]));
-        params.extend(words(&g));
-        params.extend(grid.map(|v| v as u32));
-
-        let to_bytes = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let first = std::mem::replace(&mut self.first, false);
+        let Colouring { params, stops, cells, points } = Colouring::new(self.size, first, colour);
         let params = uniform(device, "journal-layer-params", &params);
-        let stops = storage(device, "journal-stops", &to_bytes(&stops));
-        let starts = storage(device, "journal-cells", &starts.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
-        let points = storage(device, "journal-points", &to_bytes(&points));
+        let stops = storage(device, "journal-stops", bytemuck::cast_slice(&stops));
+        let cells = storage(device, "journal-cells", bytemuck::cast_slice(&cells));
+        let points = storage(device, "journal-points", bytemuck::cast_slice(&points));
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("journal-layer"),
@@ -206,7 +216,7 @@ impl Layers {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
                 wgpu::BindGroupEntry { binding: 2, resource: self.acc.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: stops.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: starts.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: cells.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 5, resource: points.as_entire_binding() },
             ],
         });
@@ -218,6 +228,14 @@ impl Layers {
             pass.dispatch_workgroups(self.size.0.div_ceil(16), self.size.1.div_ceil(16), 1);
         }
         queue.submit([encoder.finish()]);
+    }
+
+    /// The pixels put together so far, a `u32` each, for more to be laid over
+    /// on the GPU (`tiles`). (Before the first they're clear, as wgpu makes
+    /// every buffer.)
+    pub(crate) fn under(&mut self) -> &wgpu::Buffer {
+        self.first = false;
+        &self.acc
     }
 
     /// Lay `image` (pixels worked out on the CPU, such as a fill's) over the

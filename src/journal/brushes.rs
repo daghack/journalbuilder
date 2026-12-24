@@ -40,6 +40,8 @@ pub struct BrushGraph {
     /// The inputs a style set (`NODE.PORT`, as the file names its nodes,
     /// to a number), applied to the file's.
     inputs: Vec<(String, f64)>,
+    /// Whether its marks go on widening as pressure passes 1.
+    widens_past_full: bool,
     /// How SVG output draws it: its file's `svg:LOOK` tag.
     look: SvgLook,
     /// The style settings its file starts a brush style in it with
@@ -117,6 +119,12 @@ impl BrushGraph {
         &self.inputs
     }
 
+    /// Whether its marks go on widening as pressure passes 1, a pen's
+    /// full pressure. The ink itself gets no stronger there in any brush.
+    pub fn widens_past_full(&self) -> bool {
+        self.widens_past_full
+    }
+
     /// How SVG output draws it.
     pub fn svg_look(&self) -> SvgLook {
         self.look
@@ -156,8 +164,9 @@ impl BrushGraph {
                 _ => None,
             })
             .collect();
+        let widens_past_full = widens_past_full(&graph);
         let graph = serde_json::to_string(&graph).map_err(|e| format!("its graph can't be written out: {}", e))?;
-        Ok(BrushGraph { name, source: yaml.to_string(), graph, fixed_noise, scaled: Mutex::new(Vec::new()), inputs: inputs.to_vec(), look, defaults })
+        Ok(BrushGraph { name, source: yaml.to_string(), graph, fixed_noise, widens_past_full, scaled: Mutex::new(Vec::new()), inputs: inputs.to_vec(), look, defaults })
     }
 
     /// What it's called.
@@ -192,6 +201,29 @@ impl BrushGraph {
         scaled.push((scale.to_bits(), graph.clone()));
         graph
     }
+}
+
+/// Whether the pen's pressure reaches the size of a brush's marks as it is,
+/// or through nodes that go on past 1: every one but a curve, which only
+/// runs from 0 to 1.
+fn widens_past_full(graph: &Graph<BrushWireType>) -> bool {
+    let mut reached: Vec<(&NodeId, &str)> = graph.nodes().iter()
+        .filter(|(_, node)| node.type_id == "pen_input")
+        .map(|(id, _)| (id, "pressure"))
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((id, output)) = reached.pop() {
+        for wire in graph.connections.iter().filter(|c| c.from.node == *id && (output == "*" || c.from.port == output)) {
+            if wire.to.port == "size" {
+                return true;
+            }
+            let node = &graph.nodes()[&wire.to.node];
+            if node.type_id != "curve" && seen.insert(&wire.to.node) {
+                reached.push((&wire.to.node, "*"));
+            }
+        }
+    }
+    false
 }
 
 /// Set input `key` (`NODE.PORT`) of a brush file's node to `value`, as its
@@ -310,6 +342,19 @@ mod tests {
         let names: Vec<&str> = builtins().keys().map(String::as_str).collect();
         assert!(names.contains(&"Ink Pen") && names.contains(&"Rough Watercolor"), "{:?}", names);
         assert_eq!(builtin("Ink Pen").unwrap().name(), "Ink Pen");
+    }
+
+    #[test]
+    fn marks_widen_past_full_pressure_unless_a_curve_or_nothing_sets_them() {
+        assert!(builtin("Ink Pen").unwrap().widens_past_full(), "pressure is its size");
+        assert!(!builtin("Calligraphy").unwrap().widens_past_full(), "its size isn't pressure's");
+        let through = |node: &str, input: &str, output: &str| {
+            let yaml = format!("nodes:\n  brush_settings: {{ type: brush_settings }}\n  pen_input: {{ type: pen_input }}\n  via: {{ type: {} }}\n  paint: {{ type: paint }}\n\
+                connections:\n- pen_input.position -> paint.position\n- pen_input.pressure -> via.{}\n- via.{} -> paint.size\n", node, input, output);
+            BrushGraph::parse(&yaml, "test").unwrap().widens_past_full()
+        };
+        assert!(through("multiply", "a", "result"));
+        assert!(!through("curve", "input", "output"));
     }
 
     #[test]

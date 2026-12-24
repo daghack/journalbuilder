@@ -1,5 +1,7 @@
 //! `journalbuild` as it's run: an entry that fails doesn't stop the others
 //! rendering, and the run says which failed and why, and exits non-zero.
+//! Entries' scripts run side by side, but it reads as if they'd gone in
+//! order.
 
 use std::path::Path;
 use std::process::Command;
@@ -50,6 +52,90 @@ fn an_entry_that_fails_doesnt_stop_the_others() {
     assert!(summary.contains("throws") && summary.contains("deliberately failing"), "{}", summary);
     assert!(summary.contains("syntax") && summary.contains("Syntax error"), "{}", summary);
     assert!(stderr.contains("Rendered 2 pages") && stderr.contains("(first, last)"), "{}", stderr);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Darkly grows a layer past its canvas for a stroke that reaches past it,
+/// past what a GPU takes unless it's asked for more.
+#[test]
+fn strokes_reach_past_the_tallest_page() {
+    if !Command::new(BIN).arg("--check-gpu").output().unwrap().status.success() {
+        eprintln!("skipping: no GPU for Darkly");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("scribe-journalbuild-tall-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let journal = dir.join("tall");
+    write_journal(&journal, &[("tall", r#"
+        let canvas = new_canvas();
+        canvas.add(new_polyline([vec2(20.0, -300.0), vec2(20.0, 8400.0)]), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 4.0 }), new_handwriting_style()));
+        journal_entry.add(new_page(#{ size: vec2(40.0, 8150.0) }).add(canvas));
+    "#)]);
+    let out = dir.join("out");
+    for renderer in [&[][..], &["--renderer", "darkly"]] {
+        let run = Command::new(BIN).arg(&journal).args(renderer).args(["--supersample", "1", "--output-dir"]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{:?}: {}", renderer, String::from_utf8_lossy(&run.stderr));
+        let image = image::open(out.join("tall/darkly_page_0_0.png")).unwrap().to_rgba8();
+        assert_eq!(image.dimensions(), (40, 8150));
+        for y in [0, 4000, 8149] {
+            assert!((0..40).any(|x| image.get_pixel(x, y)[3] > 200), "{:?}: ink at {}", renderer, y);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn entries_run_side_by_side_but_speak_in_order() {
+    let dir = std::env::temp_dir().join(format!("scribe-journalbuild-order-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let journal = dir.join("ordered");
+    // The first takes the longest, so the others are done before it.
+    let says = |name: &str, turns: u32| format!(r#"
+        print("{name} starts");
+        let sum = 0;
+        for i in 0..{turns} {{ sum += i % 7; }}
+        warn("{name} warns");
+        debug("{name} ends");
+        {DRAWS}"#);
+    let names: Vec<String> = (0..24).map(|i| format!("entry_{}", i)).collect();
+    let mut entries: Vec<(&str, String)> = names.iter().enumerate().map(|(i, name)| (name.as_str(), says(name, if i == 0 { 2_000_000 } else { 10 }))).collect();
+    entries[3].1 = "print(\"entry_3 starts\"); warn(\"entry_3 warns\"); throw \"deliberately failing\";".to_string();
+    entries[5].1 = "print(\"entry_5 starts\");".to_string();
+    let entries: Vec<(&str, &str)> = entries.iter().map(|(name, source)| (*name, source.as_str())).collect();
+    write_journal(&journal, &entries);
+
+    let out = dir.join("out");
+    let run = Command::new(BIN).arg(&journal).args(["--svg", "--scale", "0.1", "--output-dir"]).arg(&out).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+    assert!(!run.status.success(), "should fail: {}", stderr);
+
+    let mut printed = Vec::new();
+    let mut warned = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        printed.push(format!("{} starts", name));
+        match i {
+            3 => warned.extend(["warning: entry_3 warns (line 1)".to_string(), "error: entry_3: deliberately failing".to_string()]),
+            5 => warned.push("error: entry_5 produced no pages".to_string()),
+            _ => {
+                warned.push(format!("warning: {} warns (line 5)", name));
+                printed.push(format!("6:9 | \"{} ends\"", name));
+            }
+        }
+        assert_eq!(out.join(name).join("page_0_0.svg").is_file(), i != 3 && i != 5, "{}'s render: {}", name, stderr);
+    }
+    assert_eq!(stdout.lines().collect::<Vec<_>>(), printed);
+    let said: Vec<&str> = stderr.lines().take(warned.len()).collect();
+    for (said, expected) in said.iter().zip(&warned) {
+        // Errors name the script's file.
+        let (kind, rest) = expected.split_once(": ").unwrap();
+        let matches = if kind == "warning" { said == expected } else {
+            let name = &rest[..7];
+            said.starts_with("error: ") && said.contains(&format!("entries/{}.rhai", name)) && said.contains(rest[7..].trim_start_matches(": "))
+        };
+        assert!(matches, "expected {:?}, got {:?}", expected, said);
+    }
+    assert!(stderr.contains("2 of 24 entries failed") && stderr.contains("Rendered 22 pages"), "{}", stderr);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

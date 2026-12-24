@@ -218,8 +218,6 @@ fn looking_glass(_centre, _rx, _ry, ink, o) {
 	if o.crest ?? true {
 		let _top = _centre - vec2(0, _ry + _w);
 		let scrolls = new_path();
-		// (flip, not side: a closure run where a function named side is in
-		// reach, as shapes::side is, reads side as the function.)
 		for _flip in [-1.0, 1.0] {
 			scrolls.append(new_polyline((0..=28).map(|j| {
 				let t = j / 28.0;

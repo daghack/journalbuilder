@@ -108,30 +108,6 @@ impl Along {
         Along { cell, cells }
     }
 
-    /// The points as a grid of cells covering them, for searching on the
-    /// GPU as `near` does: each cell's points in a run of their own, in the
-    /// order `near` meets them.
-    pub fn packed(&self) -> PackedAlong {
-        let mut keys = self.cells.keys();
-        let Some(&first) = keys.next() else {
-            return PackedAlong { cell: self.cell, origin: (0, 0), size: (0, 0), starts: vec![0, 0], points: Vec::new() };
-        };
-        let (min, max) = keys.fold((first, first), |(min, max), &(x, y)| ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y))));
-        let size = ((max.0 - min.0 + 1) as u32, (max.1 - min.1 + 1) as u32);
-        let mut starts = Vec::with_capacity(size.0 as usize * size.1 as usize + 1);
-        let mut points = Vec::new();
-        for y in min.1..=max.1 {
-            for x in min.0..=max.0 {
-                starts.push((points.len() / 8) as u32);
-                for (p, t, shift) in self.cells.get(&(x, y)).into_iter().flatten() {
-                    points.extend([p.x, p.y, *t, 0.0, shift[0], shift[1], shift[2], 0.0]);
-                }
-            }
-        }
-        starts.push((points.len() / 8) as u32);
-        PackedAlong { cell: self.cell, origin: min, size, starts, points }
-    }
-
     fn key(p: Vec2, cell: f32) -> (i32, i32) {
         ((p.x / cell).floor() as i32, (p.y / cell).floor() as i32)
     }
@@ -167,16 +143,66 @@ impl Along {
     }
 }
 
-/// An `Along` laid out for the GPU (see `Along::packed`): its cell size,
-/// the first cell and how many across and down, where each cell's points
-/// start (one past the last cell's at the end), and the points, eight
-/// numbers each: x, y, t, 0, then the shift and 0.
+/// An `Along` laid out for searching on the GPU as `near` does: its cell
+/// size, its first row of cells and how many, then for each row its first
+/// cell, how many cells, and where in `cells` their entries begin, and
+/// those entries, where each cell's points start (and one more a row, where
+/// the last cell's end). A row's cells run from its first point's to its
+/// last's, so one long stroke doesn't take a whole page of them. Then the
+/// points, each cell's in the order `near` meets them, eight numbers each:
+/// x, y, t, 0, then the shift and 0.
 pub struct PackedAlong {
     pub cell: f32,
-    pub origin: (i32, i32),
-    pub size: (u32, u32),
-    pub starts: Vec<u32>,
+    pub first_row: i32,
+    pub rows: u32,
+    pub cells: Vec<u32>,
     pub points: Vec<f32>,
+}
+
+impl PackedAlong {
+    /// As `Along::new`.
+    pub fn new(points: &[(Vec2, f32, Shift)], reach: f32) -> Self {
+        let cell = reach.max(4.0);
+        let keys: Vec<(i32, i32)> = points.iter().map(|(p, _, _)| Along::key(*p, cell)).collect();
+        let Some((first_row, last_row)) = keys.iter().map(|(_, y)| (*y, *y)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+            return PackedAlong { cell, first_row: 0, rows: 0, cells: Vec::new(), points: Vec::new() };
+        };
+        let rows = (last_row - first_row + 1) as usize;
+        let mut spans = vec![(i32::MAX, i32::MIN); rows];
+        for (x, y) in &keys {
+            let span = &mut spans[(y - first_row) as usize];
+            *span = (span.0.min(*x), span.1.max(*x));
+        }
+        let mut cells = Vec::with_capacity(rows * 3);
+        let mut next = rows as u32 * 3;
+        for (first, last) in spans {
+            let (first, across) = if last < first { (0, 0) } else { (first, (last - first + 1) as u32) };
+            cells.extend([first as u32, across, next]);
+            next += across + 1;
+        }
+        // How many points each cell has, then where they start.
+        cells.resize(next as usize, 0);
+        let entry = |cells: &[u32], (x, y): (i32, i32)| {
+            let row = (y - first_row) as usize * 3;
+            cells[row + 2] as usize + (x - cells[row] as i32) as usize
+        };
+        for key in &keys {
+            let at = entry(&cells, *key);
+            cells[at] += 1;
+        }
+        let mut start = 0;
+        for count in &mut cells[rows * 3..] {
+            start += std::mem::replace(count, start);
+        }
+        let mut packed = vec![0.0; points.len() * 8];
+        let mut placed = cells.clone();
+        for (key, (p, t, shift)) in keys.iter().zip(points) {
+            let at = &mut placed[entry(&cells, *key)];
+            packed[*at as usize * 8..][..8].copy_from_slice(&[p.x, p.y, *t, 0.0, shift[0], shift[1], shift[2], 0.0]);
+            *at += 1;
+        }
+        PackedAlong { cell, first_row, rows: rows as u32, cells, points: packed }
+    }
 }
 
 /// Colour a render of strokes drawn in white with `gradient`, in place:
@@ -247,6 +273,37 @@ mod tests {
         assert_eq!(along.near(Vec2::new(30.2, 3.0)).1, [30.0, 0.0, 0.0], "the nearest point's jitter");
         assert!((along.near(Vec2::new(99.0, -2.0)).0 - 0.99).abs() < 1e-6);
         assert_eq!(Along::new(Vec::new(), 6.0).near(Vec2::ZERO), (0.0, [0.0; 3]));
+    }
+
+    #[test]
+    fn packed_points_are_in_the_cells_they_would_be_and_in_order() {
+        // Two strokes crossing each other, and a stray point far off.
+        let mut points: Vec<(Vec2, f32, Shift)> = (0..400).map(|i| (Vec2::new(i as f32 * 0.9 - 50.0, i as f32 * 0.4), i as f32 / 400.0, [1.0, 0.0, 0.0])).collect();
+        points.extend((0..300).map(|i| (Vec2::new(200.0 - i as f32 * 0.7, i as f32 - 40.0), i as f32 / 300.0, [2.0, 0.5, 0.0])));
+        points.push((Vec2::new(-300.0, 900.0), 0.25, [3.0, 0.0, 0.0]));
+        let (along, packed) = (Along::new(points.clone(), 9.0), PackedAlong::new(&points, 9.0));
+        let mut found = 0;
+        for y in -10..110 {
+            for x in -40..50 {
+                let row = y - packed.first_row;
+                let mut here = Vec::new();
+                if (0..packed.rows as i32).contains(&row) {
+                    let [first, across, at] = packed.cells[row as usize * 3..][..3] else { unreachable!() };
+                    let i = x - first as i32;
+                    if (0..across as i32).contains(&i) {
+                        let at = (at as i32 + i) as usize;
+                        here = packed.points[packed.cells[at] as usize * 8..packed.cells[at + 1] as usize * 8].to_vec();
+                    }
+                }
+                let expected: Vec<f32> = along.cells.get(&(x, y)).into_iter().flatten()
+                    .flat_map(|(p, t, shift)| [p.x, p.y, *t, 0.0, shift[0], shift[1], shift[2], 0.0]).collect();
+                assert_eq!(here, expected, "cell {x}, {y}");
+                found += expected.len() / 8;
+            }
+        }
+        assert_eq!(found, points.len());
+        assert!(packed.cells.len() < 1000, "no cells for the empty page between");
+        assert_eq!(PackedAlong::new(&[], 9.0).rows, 0);
     }
 
     #[test]
