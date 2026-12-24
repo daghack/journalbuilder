@@ -56,6 +56,33 @@ fn an_entry_that_fails_doesnt_stop_the_others() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Darkly grows a layer past its canvas for a stroke that reaches past it,
+/// past what a GPU takes unless it's asked for more.
+#[test]
+fn strokes_reach_past_the_tallest_page() {
+    if !Command::new(BIN).arg("--check-gpu").output().unwrap().status.success() {
+        eprintln!("skipping: no GPU for Darkly");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("scribe-journalbuild-tall-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let journal = dir.join("tall");
+    write_journal(&journal, &[("tall", r#"
+        let canvas = new_canvas();
+        canvas.add(new_polyline([vec2(20.0, -300.0), vec2(20.0, 8400.0)]), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 4.0 }), new_handwriting_style()));
+        journal_entry.add(new_page(#{ size: vec2(40.0, 8150.0) }).add(canvas));
+    "#)]);
+    let out = dir.join("out");
+    let run = Command::new(BIN).arg(&journal).args(["--supersample", "1", "--output-dir"]).arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let image = image::open(out.join("tall/darkly_page_0_0.png")).unwrap().to_rgba8();
+    assert_eq!(image.dimensions(), (40, 8150));
+    for y in [0, 4000, 8149] {
+        assert!((0..40).any(|x| image.get_pixel(x, y)[3] > 200), "ink at {}", y);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn entries_run_side_by_side_but_speak_in_order() {
     let dir = std::env::temp_dir().join(format!("scribe-journalbuild-order-{}", std::process::id()));

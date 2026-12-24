@@ -40,7 +40,12 @@ pub async fn new_engine_async(width: u32, height: u32) -> Result<DarklyEngine, S
     let instance = wgpu::Instance::new(instance_desc);
     let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await
         .map_err(|e| format!("Request for adapter failed: {}", e))?;
-    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await
+    // Darkly grows a layer past its canvas for strokes that reach past it,
+    // to 16,384 pixels, which most GPUs take; wgpu stops at 8,192 unless
+    // it's asked for more.
+    let max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d;
+    let limits = wgpu::Limits { max_texture_dimension_2d, ..Default::default() };
+    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits: limits, ..Default::default() }).await
         .map_err(|e| format!("Request for device failed: {}", e))?;
     #[cfg(target_arch = "wasm32")]
     browser::watch(&device, &queue);
@@ -556,12 +561,12 @@ impl Pen<'_> {
         }
         let pressure_min = brush.min_pressure;
         let pressure_range = brush.max_pressure - brush.min_pressure;
-        // Darkly caps pressure at 1, so pooling and variation past it stop
-        // making strokes heavier.
+        // Past pressure 1, ink gets no stronger, so pooling and variation
+        // do nothing there unless the brush's marks go on widening.
         let peak_pressure = brush.max_pressure * brush.heaviest();
-        if peak_pressure > 1.0 && self.warned_saturation.insert((brush.name().to_string(), peak_pressure.to_bits())) {
+        if peak_pressure > 1.0 && !brush.graph.widens_past_full() && self.warned_saturation.insert((brush.name().to_string(), peak_pressure.to_bits())) {
             eprintln!(
-                "warning: strokes with brush '{}' (pressure {}-{}, pooled and varied up to {:.2}x) reach pressure {:.2}; Darkly caps pressure at 1, so their heaviest parts look the same",
+                "warning: strokes with brush '{}' (pressure {}-{}, pooled and varied up to {:.2}x) reach pressure {:.2}, but this brush gets no heavier past 1, so their heaviest parts look the same",
                 brush.name(), brush.min_pressure, brush.max_pressure, brush.heaviest(), peak_pressure,
             );
         }
