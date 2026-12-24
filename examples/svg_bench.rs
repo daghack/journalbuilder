@@ -74,10 +74,10 @@ fn run_entry(journal: &Journal, name: &str, all_pages: bool, scale: f32, hashes:
     let entry = timed(&mut times.0[1], || journal.build_entry(&mut engine, name))?;
     let pages = selected(&entry, all_pages);
     let previews: Vec<_> = timed(&mut times.0[2], || {
-        entry.selected_pages(Some(&pages)).map(|(i, page)| page_svg(page, &page.label(i))).collect()
+        entry.finished(Some(&pages)).iter().map(page_svg).collect()
     });
     let renders: Vec<_> = timed(&mut times.0[3], || {
-        entry.selected_pages(Some(&pages)).flat_map(|(i, page)| page_svg_renders(page, i, scale)).collect()
+        entry.finished(Some(&pages)).iter().flat_map(|page| page_svg_renders(page, scale)).collect()
     });
     if let Some(hashes) = hashes {
         let hash = |bytes: &[u8]| {

@@ -605,10 +605,10 @@ mod tests {
             c.commit_to_editor("box");
             journal_entry.add(new_page().add(new_canvas().add(new_line(vec2(0, 0), vec2(5, 5)), pen).add(c)));"#, BOX);
         let (entry, _) = run(NONE, &script);
-        let (svg, _) = crate::journal::publish::page_svg(&entry.pages[0], "page_0").unwrap();
+        let (svg, _) = crate::journal::publish::page_svg(&entry.pages[0].finished(0)).unwrap();
         assert_eq!(svg.matches("<g data-commit=\"box\">").count(), 1, "{}", svg);
         let (plain, _) = run(NONE, &script.replace("c.commit_to_editor(\"box\");", ""));
-        assert!(!crate::journal::publish::page_svg(&plain.pages[0], "page_0").unwrap().0.contains("data-commit"));
+        assert!(!crate::journal::publish::page_svg(&plain.pages[0].finished(0)).unwrap().0.contains("data-commit"));
     }
 
     #[test]

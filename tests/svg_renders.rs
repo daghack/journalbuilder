@@ -76,8 +76,8 @@ fn check_entry(journal: &Journal, name: &str, only: Option<&[usize]>) -> Result<
 
     let mut rendered = BTreeSet::new();
     let mut failures = Vec::new();
-    for (i, page) in entry.selected_pages(only) {
-        for (name, _svg, png) in page_svg_renders(page, i, SCALE) {
+    for page in entry.finished(only) {
+        for (name, _svg, png) in page_svg_renders(&page, SCALE) {
             let file = format!("{}.png", name);
             let expected_path = expected_dir.join(&file);
             rendered.insert(file.clone());

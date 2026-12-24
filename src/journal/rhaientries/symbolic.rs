@@ -625,8 +625,8 @@ mod tests {
         }
         let (a, b) = (&before.pages[0].canvases()[0], &after.pages[0].canvases()[0]);
         assert_eq!(a.strokes.len(), b.strokes.len());
-        let svg = crate::journal::publish::page_svg(&after.pages[0], "page_0").unwrap().0;
-        assert_eq!(svg, crate::journal::publish::page_svg(&before.pages[0], "page_0").unwrap().0, "its ink and marks too");
+        let svg = crate::journal::publish::page_svg(&after.pages[0].finished(0)).unwrap().0;
+        assert_eq!(svg, crate::journal::publish::page_svg(&before.pages[0].finished(0)).unwrap().0, "its ink and marks too");
     }
 
     #[test]

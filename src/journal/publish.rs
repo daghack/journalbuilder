@@ -16,9 +16,7 @@ use super::darkly;
 use super::pdf::PdfWriter;
 #[cfg(not(target_arch = "wasm32"))]
 use super::progress::Progress;
-#[cfg(not(target_arch = "wasm32"))]
-use super::rhaientries::Entry;
-use super::rhaientries::Page;
+use super::rhaientries::FinishedPage;
 use super::stable_hash;
 
 /// How Darkly renders are made.
@@ -93,18 +91,11 @@ fn write_error(path: &str, e: impl std::fmt::Display) -> String {
     format!("couldn't write {}: {}", path, e)
 }
 
-/// Progress through the pages that will be written.
+/// A Darkly render of each canvas of `pages`,
+/// `darkly_{page}_{canvas}.png`.
 #[cfg(not(target_arch = "wasm32"))]
-fn pages_progress(entry: &Entry, what: &str, only: Option<&[usize]>) -> Progress {
-    Progress::new(what, entry.selected_pages(only).count())
-}
-
-/// A Darkly render of each canvas, `darkly_{page}_{canvas}.png`, of every
-/// page or those in `only`. Empty canvases are skipped (journalbuild warns
-/// about them).
-#[cfg(not(target_arch = "wasm32"))]
-pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: &Render, only: Option<&[usize]>) -> Result<(), String> {
-    let mut progress = pages_progress(entry, "Rendering", only);
+pub fn canvas_images(pages: &[FinishedPage], engine: &mut DarklyEngine, dir: &str, render: &Render) -> Result<(), String> {
+    let mut progress = Progress::new("Rendering", pages.len());
     // Each canvas comes back from the GPU, and is saved, while the next
     // one's strokes are drawn.
     // With anything having happened to the page, where the canvas's pixels
@@ -122,13 +113,13 @@ pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render
         }
         image.save(&filename).map_err(|e| write_error(&filename, e))
     };
-    for (i, page) in entry.selected_pages(only) {
-        let region = if page.effects().is_empty() { None } else { page.region() };
-        for (n, (label, canvas)) in page.rendered_canvases().enumerate() {
-            progress.start(&format!("{} {}", page.label(i), label));
-            let filename = format!("{}/darkly_{}_{}.png", dir, page.label(i), label);
-            let rendered = darkly::block_on(darkly::render_started(&canvas, engine, render.scale, render.supersample, &mut |_| {}))?;
-            let damaged = region.map(|region| (canvas.render_origin(render.scale), n, page.effects(), region));
+    for page in pages {
+        let region = if page.effects.is_empty() { None } else { page.region() };
+        for (n, (label, canvas)) in page.canvases.iter().enumerate() {
+            progress.start(&format!("{} {}", page.label, label));
+            let filename = format!("{}/darkly_{}_{}.png", dir, page.label, label);
+            let rendered = darkly::block_on(darkly::render_started(canvas, engine, render.scale, render.supersample, &mut |_| {}))?;
+            let damaged = region.map(|region| (canvas.render_origin(render.scale), n, &page.effects[..], region));
             if let Some(before) = previous.replace((filename, rendered, damaged)) {
                 save(before)?;
             }
@@ -141,18 +132,17 @@ pub fn canvas_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render
     Ok(())
 }
 
-/// Each selected page's image (see `page_image`) handed in turn to `each`
-/// with the page's label: a page's image comes back from the GPU while the
-/// next page's strokes are drawn.
+/// Each page's image (see `page_image`) handed in turn to `each` with the
+/// page's label: a page's image comes back from the GPU while the next
+/// page's strokes are drawn.
 #[cfg(not(target_arch = "wasm32"))]
-fn each_page_image(entry: &Entry, engine: &mut DarklyEngine, render: &Render, only: Option<&[usize]>, mut each: impl FnMut(String, Option<RgbaImage>) -> Result<(), String>) -> Result<(), String> {
-    let mut progress = pages_progress(entry, "Rendering", only);
-    let mut previous: Option<(String, StartedPage)> = None;
-    for (i, page) in entry.selected_pages(only) {
-        let label = page.label(i);
-        progress.start(&label);
-        let started = darkly::block_on(page_started(page, &label, engine, render, &mut |_| {}))?;
-        if let Some((label, before)) = previous.replace((label, started)) {
+fn each_page_image(pages: &[FinishedPage], engine: &mut DarklyEngine, render: &Render, mut each: impl FnMut(&str, Option<RgbaImage>) -> Result<(), String>) -> Result<(), String> {
+    let mut progress = Progress::new("Rendering", pages.len());
+    let mut previous: Option<(&str, StartedPage)> = None;
+    for page in pages {
+        progress.start(&page.label);
+        let started = darkly::block_on(page_started(page, engine, render, &mut |_| {}))?;
+        if let Some((label, before)) = previous.replace((&page.label, started)) {
             each(label, darkly::block_on(before.image(engine))?)?;
         }
         progress.step();
@@ -169,14 +159,14 @@ fn each_page_image(entry: &Entry, engine: &mut DarklyEngine, render: &Render, on
 /// (see `stitch_label`). A stitch that joins entries isn't written: the
 /// pages' images are returned for it (see `joined`), and otherwise none are.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: &Render, only: Option<&[usize]>, stitch: Option<Stitch>) -> Result<Vec<RgbaImage>, String> {
+pub fn page_images(pages: &[FinishedPage], engine: &mut DarklyEngine, dir: &str, render: &Render, stitch: Option<Stitch>) -> Result<Vec<RgbaImage>, String> {
     let mut images = Vec::new();
-    each_page_image(entry, engine, render, only, |label, image| {
+    each_page_image(pages, engine, render, |label, image| {
         if let Some(image) = image {
             let filename = format!("{}/darkly_{}.png", dir, label);
             image.save(&filename).map_err(|e| write_error(&filename, e))?;
             if stitch.is_some() {
-                images.push((label, image));
+                images.push((label.to_string(), image));
             }
         }
         Ok(())
@@ -202,9 +192,9 @@ pub fn page_images(entry: &Entry, engine: &mut DarklyEngine, dir: &str, render: 
 /// Each selected page's image (see `page_image`), none written: for a
 /// stitch that joins entries (see `joined`) to be put in a PDF.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn drawn_pages(entry: &Entry, engine: &mut DarklyEngine, render: &Render, only: Option<&[usize]>) -> Result<Vec<RgbaImage>, String> {
+pub fn drawn_pages(pages: &[FinishedPage], engine: &mut DarklyEngine, render: &Render) -> Result<Vec<RgbaImage>, String> {
     let mut images = Vec::new();
-    each_page_image(entry, engine, render, only, |_, image| {
+    each_page_image(pages, engine, render, |_, image| {
         images.extend(image);
         Ok(())
     })?;
@@ -284,10 +274,10 @@ pub fn sheet(images: &[RgbaImage], columns: usize, gap: u32) -> RgbaImage {
 /// `svgs` makes them at `scale`) layered where they are. `None` if nothing
 /// is drawn.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn page_svg_image(page: &Page, index: usize, scale: f32) -> Option<RgbaImage> {
-    let layers: Vec<Placed> = SvgRender::of_page(page, index, scale).into_par_iter().map(|render| {
+pub fn page_svg_image(page: &FinishedPage, scale: f32) -> Option<RgbaImage> {
+    let layers: Vec<Placed> = SvgRender::of_page(page, scale).into_par_iter().map(|render| {
         let [x, y, _, _] = render.canvas.svg_view_box(render.scale);
-        let (_, png) = render.canvas.to_svg_and_png(render.scale, render.style.as_ref(), render.seed);
+        let (_, png) = render.canvas.to_svg_and_png(render.scale, render.style, render.seed);
         let image = image::load_from_memory(&png).expect("our own PNG reads back").to_rgba8();
         Placed { image, at: ((x * render.scale).round() as i64, (y * render.scale).round() as i64) }
     }).collect();
@@ -335,10 +325,10 @@ pub fn add_pdf_page<W: std::io::Write + std::io::Seek>(pdf: &mut PdfWriter<W>, i
 /// a page (see `Stitcher`). A page's size is its size in canvas units at
 /// `UNITS_PER_INCH`, whatever the scale.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn pdf(entry: &Entry, engine: &mut DarklyEngine, path: &str, title: &str, render: &Render, only: Option<&[usize]>, stitch: Option<Stitch>) -> Result<(), String> {
+pub fn pdf(pages: &[FinishedPage], engine: &mut DarklyEngine, path: &str, title: &str, render: &Render, stitch: Option<Stitch>) -> Result<(), String> {
     let mut pdf = PdfWriter::create(path).map_err(|e| write_error(path, e))?;
     let mut stitcher = Stitcher::new(stitch);
-    each_page_image(entry, engine, render, only, |_, image| {
+    each_page_image(pages, engine, render, |_, image| {
         if let Some(sheet) = image.and_then(|image| stitcher.push(image)) {
             add_pdf_page(&mut pdf, &sheet, render.scale).map_err(|e| write_error(path, e))?;
         }
@@ -353,25 +343,24 @@ pub fn pdf(entry: &Entry, engine: &mut DarklyEngine, path: &str, title: &str, re
     pdf.finish(title).map(|_| ()).map_err(|e| write_error(path, e))
 }
 
-/// A page rendered with Darkly as one image, `label` being its name in
-/// output: its canvases layered in order, each where it is on the page, on
-/// its paper (parchment, unless `page.paper` says) if the render is on it. On parchment, a page that isn't a tile (or
+/// A page rendered with Darkly as one image: its canvases layered in
+/// order, each where it is on the page, on its paper (parchment, unless `page.paper` says) if the render is on it. On parchment, a page that isn't a tile (or
 /// typeset) gets a border of paper round its strokes; each tile of a split
 /// page is a sheet of its own, like a big drawing spread over several
 /// pages. On parchment, light inks are drawn dark so they show (see
 /// `StrokeColor::as_ink_on_paper`; fills keep their colours), and ink soaks in a little unevenly
 /// (see `parchment::soak`). `None` if nothing is drawn.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn page_image(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render) -> Option<RgbaImage> {
-    darkly::block_on(page_image_async(page, label, engine, render, &mut |_| {}))
+pub fn page_image(page: &FinishedPage, engine: &mut DarklyEngine, render: &Render) -> Option<RgbaImage> {
+    darkly::block_on(page_image_async(page, engine, render, &mut |_| {}))
         .unwrap_or_else(|e| panic!("{}", e))
 }
 
 /// `page_image`, giving the GPU time as it goes (see
 /// `darkly::render_async`), with `progress` called with how far through the
 /// page it is, from 0 to 1. Fails if the GPU does.
-pub async fn page_image_async(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<Option<RgbaImage>, String> {
-    let started = page_started(page, label, engine, render, progress).await?;
+pub async fn page_image_async(page: &FinishedPage, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<Option<RgbaImage>, String> {
+    let started = page_started(page, engine, render, progress).await?;
     let image = started.image(engine).await?;
     progress(1.0);
     Ok(image)
@@ -394,16 +383,16 @@ pub struct StartedPage {
 /// `page_image_async` up to its strokes being drawn: the rest comes back
 /// from the GPU while the CPU draws the next page's (`StartedPage::image`).
 /// `progress` stops short of 1.
-pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<StartedPage, String> {
+pub async fn page_started(page: &FinishedPage, engine: &mut DarklyEngine, render: &Render, progress: &mut dyn FnMut(f32)) -> Result<StartedPage, String> {
     let scale = render.scale;
     let mut started = Vec::new();
     let mut frame = None;
     let mut region = Aabb::new_invalid();
-    let canvases: Vec<_> = page.rendered_canvases().collect();
-    let count = canvases.len();
-    for (n, (_, mut canvas)) in canvases.into_iter().enumerate() {
+    let count = page.canvases.len();
+    for (n, (_, canvas)) in page.canvases.iter().enumerate() {
+        let mut canvas = std::borrow::Cow::Borrowed(canvas);
         if render.parchment {
-            canvas.recolor(StrokeColor::as_ink_on_paper);
+            canvas.to_mut().recolor(StrokeColor::as_ink_on_paper);
         }
         frame = frame.or(canvas.frame().copied());
         region.merge(&canvas.region());
@@ -411,7 +400,7 @@ pub async fn page_started(page: &Page, label: &str, engine: &mut DarklyEngine, r
         let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
-    Ok(StartedPage { canvases: started, frame, label: label.to_string(), scale, parchment: render.parchment, paper: page.paper().unwrap_or_default(), effects: page.effects().to_vec(), region })
+    Ok(StartedPage { canvases: started, frame, label: page.label.clone(), scale, parchment: render.parchment, paper: page.paper.unwrap_or_default(), effects: page.effects.clone(), region })
 }
 
 impl StartedPage {
@@ -475,14 +464,13 @@ const PAGE_SVG_SCALE: f32 = 2.0;
 /// A page as one SVG in canvas units, `[x, y, width, height]` of them
 /// showing (`page_view`): its canvases' SVGs (as `svgs` makes them)
 /// layered in order, each where it is on the page, with numbers to two
-/// decimal places to keep it small. `label` is the page's. `None` if
-/// nothing is drawn.
-pub fn page_svg(page: &Page, label: &str) -> Option<(String, [f32; 4])> {
+/// decimal places to keep it small. `None` if nothing is drawn.
+pub fn page_svg(page: &FinishedPage) -> Option<(String, [f32; 4])> {
     let mut layers = String::new();
     let mut page_view = None;
-    for (canvas_label, canvas) in page.rendered_canvases() {
-        let seed = canvas_svg_seed(&canvas, &format!("{}_{}", label, canvas_label));
-        let (group, view) = canvas.to_svg_view(page.svg_style(), seed, PAGE_SVG_SCALE);
+    for (canvas_label, canvas) in &page.canvases {
+        let seed = canvas_svg_seed(canvas, &format!("{}_{}", page.label, canvas_label));
+        let (group, view) = canvas.to_svg_view(page.svg_style.as_ref(), seed, PAGE_SVG_SCALE);
         let [x, y, w, h] = view;
         layers.push_str(&trim_decimals(&format!("<svg x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" viewBox=\"{x} {y} {w} {h}\">"), 2));
         layers.push_str(&group);
@@ -498,8 +486,8 @@ pub fn page_svg(page: &Page, label: &str) -> Option<(String, [f32; 4])> {
 }
 
 /// The box of canvas units `page_svg` shows, without drawing it.
-pub fn page_view(page: &Page) -> Option<[f32; 4]> {
-    page.rendered_canvases().fold(None, |view, (_, canvas)| Some(union(view, canvas.svg_view_box(PAGE_SVG_SCALE))))
+pub fn page_view(page: &FinishedPage) -> Option<[f32; 4]> {
+    page.canvases.iter().fold(None, |view, (_, canvas)| Some(union(view, canvas.svg_view_box(PAGE_SVG_SCALE))))
 }
 
 /// The box `[x, y, width, height]` round `a` (if there is one) and `b`.
@@ -526,14 +514,13 @@ fn canvas_svg_seed(canvas: &super::canvas::Canvas, name: &str) -> u64 {
 /// style's width is the stroke's geometric width; in Darkly it scales the
 /// brush's pressure instead (see `new_style`).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn svgs(entry: &Entry, dir: &str, scale: f32, only: Option<&[usize]>) -> Result<(), String> {
-    let progress = std::sync::Mutex::new(pages_progress(entry, "SVGs", only));
-    let renders: Vec<SvgRender> = entry.selected_pages(only).flat_map(|(i, page)| SvgRender::of_page(page, i, scale)).collect();
+pub fn svgs(pages: &[FinishedPage], dir: &str, scale: f32) -> Result<(), String> {
+    let renders: Vec<SvgRender> = pages.iter().flat_map(|page| SvgRender::of_page(page, scale)).collect();
     // Canvases don't depend on each other, so they're rendered at once. The
     // bar counts canvases rather than pages then.
-    progress.lock().expect("no render panics holding it").resize(renders.len());
+    let progress = std::sync::Mutex::new(Progress::new("SVGs", renders.len()));
     renders.into_par_iter().try_for_each(|render| {
-        let (svg, png) = render.canvas.to_svg_and_png(render.scale, render.style.as_ref(), render.seed);
+        let (svg, png) = render.canvas.to_svg_and_png(render.scale, render.style, render.seed);
         let (svg_file, png_file) = (format!("{}/{}.svg", dir, render.name), format!("{}/{}.png", dir, render.name));
         std::fs::write(&svg_file, svg).map_err(|e| write_error(&svg_file, e))?;
         std::fs::write(&png_file, png).map_err(|e| write_error(&png_file, e))?;
@@ -544,32 +531,32 @@ pub fn svgs(entry: &Entry, dir: &str, scale: f32, only: Option<&[usize]>) -> Res
     })
 }
 
-/// A canvas's SVG render to make: all it takes, none of it the script's.
-struct SvgRender {
+/// A canvas's SVG render to make.
+struct SvgRender<'a> {
     name: String,
-    canvas: super::canvas::Canvas,
+    canvas: &'a super::canvas::Canvas,
     scale: f32,
-    style: Option<super::canvas::SvgStyle>,
+    style: Option<&'a super::canvas::SvgStyle>,
     seed: u64,
 }
 
-impl SvgRender {
-    /// The canvases of page `index`, as `svgs` renders them.
-    fn of_page(page: &Page, index: usize, scale: f32) -> Vec<SvgRender> {
-        page.rendered_canvases().map(|(label, canvas)| {
-            let name = format!("{}_{}", page.label(index), label);
-            let seed = canvas_svg_seed(&canvas, &name);
-            SvgRender { name, canvas, scale: 2.0 * scale, style: page.svg_style().cloned(), seed }
+impl SvgRender<'_> {
+    /// The canvases of a page, as `svgs` renders them.
+    fn of_page(page: &FinishedPage, scale: f32) -> Vec<SvgRender<'_>> {
+        page.canvases.iter().map(|(label, canvas)| {
+            let name = format!("{}_{}", page.label, label);
+            let seed = canvas_svg_seed(canvas, &name);
+            SvgRender { name, canvas, scale: 2.0 * scale, style: page.svg_style.as_ref(), seed }
         }).collect()
     }
 }
 
-/// The SVG renders of page `index`'s canvases as `svgs` writes them: each
-/// one's file name (`{page}_{canvas}`), SVG and PNG. Needs no GPU, so
-/// tests compare these (tests/svg_renders.rs).
-pub fn page_svg_renders(page: &Page, index: usize, scale: f32) -> Vec<(String, String, Vec<u8>)> {
-    SvgRender::of_page(page, index, scale).into_par_iter().map(|render| {
-        let (svg, png) = render.canvas.to_svg_and_png(render.scale, render.style.as_ref(), render.seed);
+/// The SVG renders of a page's canvases as `svgs` writes them: each one's
+/// file name (`{page}_{canvas}`), SVG and PNG. Needs no GPU, so tests
+/// compare these (tests/svg_renders.rs).
+pub fn page_svg_renders(page: &FinishedPage, scale: f32) -> Vec<(String, String, Vec<u8>)> {
+    SvgRender::of_page(page, scale).into_par_iter().map(|render| {
+        let (svg, png) = render.canvas.to_svg_and_png(render.scale, render.style, render.seed);
         (render.name, svg, png)
     }).collect()
 }

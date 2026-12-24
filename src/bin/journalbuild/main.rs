@@ -1,10 +1,12 @@
 use scribe::journal::rhaientries::{Journal, LockLibrary, Resources, DEFAULT_JOURNALS_DIRS, DEFAULT_LIBRARY_DIR};
-use scribe::journal::{fonts, darkly, publish};
+use scribe::journal::{darkly, publish};
 use scribe::journal::pdf::PdfWriter;
-use scribe::journal::progress::{clock, Progress};
-use std::cell::RefCell;
-
+use scribe::journal::progress::clock;
+use scripts::{Built, Script};
+use std::path::PathBuf;
 use std::rc::Rc;
+
+mod scripts;
 
 /// Create the output directory, or clear out the renders (`.png`, `.svg`
 /// and `.pdf` files) of earlier runs, so renamed or removed pages don't
@@ -23,18 +25,6 @@ fn prepare_output_dir(dir: &str) -> Result<(), String> {
     }
     if cleared > 0 {
         println!("Cleared {} earlier render(s) from {}", cleared, dir);
-    }
-    Ok(())
-}
-
-/// Report characters drawn with the fallback glyph; with `strict`, stop
-/// before rendering instead.
-fn check_missing_glyphs(symd: &fonts::FontBook, strict: bool) -> Result<(), String> {
-    if let Some(report) = symd.missing_glyph_report() {
-        if strict {
-            return Err(format!("{} (failing because of --strict-glyphs)", report));
-        }
-        eprintln!("warning: {}", report);
     }
     Ok(())
 }
@@ -343,20 +333,16 @@ fn run(args: &Args) -> Result<(), String> {
     for path in journal.own_resources(library.clone()).overrides() {
         eprintln!("note: {}'s {} stands in for the library's", journal_name, path);
     }
-    let entries = match &args.entries {
-        _ if args.run.is_some() => {
-            let path = std::path::Path::new(args.run.as_deref().unwrap_or_default());
-            vec![path.file_stem().map(|s| s.to_string_lossy().into_owned()).ok_or_else(|| format!("--run {}: not a script's path", path.display()))?]
+    let scripts: Vec<Script> = if let Some(run) = &args.run {
+        let path = PathBuf::from(run);
+        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).ok_or_else(|| format!("--run {}: not a script's path", path.display()))?;
+        vec![Script { name, path }]
+    } else {
+        let entries = args.entries.as_ref().unwrap_or(&journal.manifest.entries);
+        if let Some(entry) = entries.iter().find(|entry| !journal.manifest.entries.contains(entry)) {
+            return Err(format!("{} has no entry '{}'; entries: {}", journal_name, entry, journal.manifest.entries.join(", ")));
         }
-        None => journal.manifest.entries.clone(),
-        Some(entries) => {
-            for entry in entries {
-                if !journal.manifest.entries.contains(entry) {
-                    return Err(format!("{} has no entry '{}'; entries: {}", journal_name, entry, journal.manifest.entries.join(", ")));
-                }
-            }
-            entries.clone()
-        }
+        entries.iter().map(|name| Script { name: name.clone(), path: journal.entry_path(name) }).collect()
     };
     // By default, NAME_output in the current directory, each entry's
     // directory emptied first.
@@ -380,26 +366,26 @@ fn run(args: &Args) -> Result<(), String> {
             let _ = std::fs::remove_file(format!("{}.{}", joined, ext));
         }
     }
-    for entry_name in &entries {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            build_entry(args, &journal, &library, entry_name, &format!("{}/{}", output_dir, entry_name), default_output, &mut renderer)
-        })).unwrap_or_else(|panic| Err(format!("{} crashed the build: {}", journal.entry_path(entry_name).display(), panic_message(&*panic))));
+    scripts::run_each(args, &journal.dir, &scripts, |script, made| {
+        let result = made.and_then(|made| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            render_entry(args, &journal, script, made, &format!("{}/{}", output_dir, script.name), default_output, &mut renderer)
+        })).unwrap_or_else(|panic| Err(format!("{} crashed the build: {}", script.path.display(), panic_message(&*panic)))));
         match result {
             Ok((pages, drawn)) => {
                 rendered += pages;
                 images.push(drawn);
-                built.push(entry_name.as_str());
+                built.push(script.name.clone());
             }
             // The others still render, and the run fails at the end, listing
             // these. Said now too, as the rest may take a while.
             Err(err) => {
-                if entries.len() > 1 {
+                if scripts.len() > 1 {
                     eprintln!("error: {}", err);
                 }
-                failures.push(format!("  {}: {}", entry_name, err));
+                failures.push(format!("  {}: {}", script.name, err));
             }
         }
-    }
+    });
     if let Some(stitch) = args.stitch.filter(|stitch| stitch.joins_entries()) {
         write_joined(args, stitch, images, &joined, &journal.manifest.title)?;
         if !failures.is_empty() {
@@ -410,7 +396,7 @@ fn run(args: &Args) -> Result<(), String> {
         eprintln!("Rendered {} page{} of {} ({}) to {} in {}", rendered, if rendered == 1 { "" } else { "s" }, journal_name, built.join(", "), output_dir, clock(started.elapsed()));
     }
     if !failures.is_empty() {
-        return Err(format!("{} of {} entries failed, so weren't rendered:\n{}", failures.len(), entries.len(), failures.join("\n")));
+        return Err(format!("{} of {} entries failed, so weren't rendered:\n{}", failures.len(), scripts.len(), failures.join("\n")));
     }
     Ok(())
 }
@@ -447,86 +433,36 @@ enum Renderer {
     Darkly(darkly::DarklyEngine),
 }
 
-/// Build entry `entry_name` and render it into `output_dir`, returning how
-/// many pages it rendered, and with a stitch that joins entries, their
-/// images.
-fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: &str, output_dir: &str, default_output: bool, renderer: &mut Renderer) -> Result<(usize, Vec<image::RgbaImage>), String> {
-    // Each entry runs in an engine of its own: entries share resources,
-    // not code.
-    let mut engine = journal.engine(library.clone())?;
-    let symd = engine.glyphsets().clone();
-    let entry_path = match &args.run {
-        Some(script) => script.clone(),
-        None => journal.entry_path(entry_name).display().to_string(),
-    };
-    // A spinner while the script runs, which can take a while.
-    let running = Rc::new(RefCell::new(Progress::new(&format!("Running {}", entry_name), 0)));
-    let spinner = running.clone();
-    engine.on_progress(move |ops| {
-        if ops % 256 == 0 {
-            spinner.borrow_mut().tick("");
-        }
-    });
-    let entry = match &args.run {
-        Some(script) => {
-            let source = std::fs::read_to_string(script).map_err(|e| format!("couldn't read {}: {}", script, e))?;
-            engine.build_entry(&source).map_err(|err| match err.line {
-                Some(line) => format!("{}:{}: {}", script, line, err.message),
-                None => format!("{}: {}", script, err.message),
-            })
-        }
-        None => journal.build_entry(&mut engine, entry_name),
-    };
-    running.borrow_mut().finish();
-    let mut entry = entry?;
-    if let Some([x, y, w, h]) = args.crop {
-        entry.crop(parry2d::math::Vec2::new(x, y), parry2d::math::Vec2::new(x + w, y + h));
+/// Render what an entry's script made into `output_dir`, returning how many
+/// pages it rendered, and with a stitch that joins entries, their images.
+fn render_entry(args: &Args, journal: &Journal, script: &Script, made: Built, output_dir: &str, default_output: bool, renderer: &mut Renderer) -> Result<(usize, Vec<image::RgbaImage>), String> {
+    let Built { pages, answers } = made;
+    if pages.is_empty() {
+        println!("ok   {} ran, and added no pages", script.path.display());
+        return Ok((0, Vec::new()));
     }
-    check_missing_glyphs(&symd, args.strict_glyphs)?;
-    if entry.page_count() == 0 {
-        if args.run.is_some() {
-            println!("ok   {} ran, and added no pages", entry_path);
-            return Ok((0, Vec::new()));
-        }
-        return Err(format!("{} produced no pages; add them with journal_entry.add(page)", entry_path));
-    }
-    let empty = entry.empty_canvases();
-    if !empty.is_empty() {
-        eprintln!("warning: skipping {} empty canvas(es) in {}, with nothing drawn on them: {}", empty.len(), entry_name, empty.join(", "));
-    }
-    let pages: Option<Vec<usize>> = match &args.pages {
-        None => None,
-        Some(pages) => Some(pages.iter().map(|page| entry.page_index(page))
-            .collect::<Result<_, _>>()
-            .map_err(|err| format!("{} (in {})", err, entry_name))?),
-    };
-    if default_output && pages.is_none() {
-        match std::fs::remove_dir_all(output_dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("couldn't clear {}: {}", output_dir, e)),
-            _ => {}
-        }
-    }
-    if pages.is_some() {
+    if args.pages.is_some() {
         // Rendering a subset: keep the other pages' existing output.
         std::fs::create_dir_all(output_dir).map_err(|e| format!("couldn't create {}: {}", output_dir, e))?;
     } else {
+        if default_output {
+            match std::fs::remove_dir_all(output_dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("couldn't clear {}: {}", output_dir, e)),
+                _ => {}
+            }
+        }
         prepare_output_dir(output_dir)?;
     }
-    if args.answers {
-        if let Some(markdown) = engine.answers_markdown() {
-            let path = format!("{}/answers.md", output_dir);
-            std::fs::write(&path, markdown).map_err(|e| format!("couldn't write {}: {}", path, e))?;
-            println!("Wrote {}", path);
-        }
+    if let Some(markdown) = answers {
+        let path = format!("{}/answers.md", output_dir);
+        std::fs::write(&path, markdown).map_err(|e| format!("couldn't write {}: {}", path, e))?;
+        println!("Wrote {}", path);
     }
-    let only = pages.as_deref();
+    let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment };
     if let Some(columns) = args.sheet {
-        let images: Vec<image::RgbaImage> = entry.selected_pages(only).filter_map(|(i, page)| match renderer {
-            Renderer::Svg => publish::page_svg_image(page, i, args.scale),
-            Renderer::Darkly(engine) => {
-                let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment };
-                publish::page_image(page, &page.label(i), engine, &render)
-            }
+        let images: Vec<image::RgbaImage> = pages.iter().filter_map(|page| match renderer {
+            Renderer::Svg => publish::page_svg_image(page, args.scale),
+            Renderer::Darkly(engine) => publish::page_image(page, engine, &render),
         }).collect();
         let gap = (24.0 * args.scale).round() as u32;
         let path = format!("{}/sheet.png", output_dir);
@@ -536,26 +472,25 @@ fn build_entry(args: &Args, journal: &Journal, library: &Resources, entry_name: 
     }
     let mut images = Vec::new();
     match renderer {
-        Renderer::Svg => publish::svgs(&entry, output_dir, args.scale, only)?,
+        Renderer::Svg => publish::svgs(&pages, output_dir, args.scale)?,
         Renderer::Darkly(engine) => {
-            let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment };
             if args.pdf && args.stitch.is_some_and(publish::Stitch::joins_entries) {
-                images = publish::drawn_pages(&entry, engine, &render, only)?;
+                images = publish::drawn_pages(&pages, engine, &render)?;
                 // Nothing of the entry's own is written, unless its answers.
                 let _ = std::fs::remove_dir(output_dir);
             } else if args.pdf {
-                let path = format!("{}/{}.pdf", output_dir, entry_name);
-                let title = format!("{}: {}", journal.manifest.title, entry_name);
-                publish::pdf(&entry, engine, &path, &title, &render, only, args.stitch)?;
+                let path = format!("{}/{}.pdf", output_dir, script.name);
+                let title = format!("{}: {}", journal.manifest.title, script.name);
+                publish::pdf(&pages, engine, &path, &title, &render, args.stitch)?;
                 println!("Wrote {}", path);
             } else if render.parchment || args.stitch.is_some() {
-                images = publish::page_images(&entry, engine, output_dir, &render, only, args.stitch)?;
+                images = publish::page_images(&pages, engine, output_dir, &render, args.stitch)?;
             } else {
-                publish::canvas_images(&entry, engine, output_dir, &render, only)?;
+                publish::canvas_images(&pages, engine, output_dir, &render)?;
             }
         }
     }
-    Ok((only.map_or(entry.page_count(), |pages| pages.len()), images))
+    Ok((pages.len(), images))
 }
 
 /// Run every lock file's examples, then every chain file's, listing each
