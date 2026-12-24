@@ -13,25 +13,25 @@
 //!   `f(a, #{})`, unless the script defines one taking one fewer itself.
 //!   A lib's functions can be, from outside it too: `wake::halo(c, r)`.
 //!
-//! And one thing rhai does that's an error here: **a closure's captured
-//! variable named like a function.** rhai reads a variable that has no
-//! slot of its own, as a closure's captured ones haven't, as a script
-//! function of the same name if one is in reach, so `let pick = 7;
-//! |x| pick + x` reads `pick` as the function `pick` wherever one is, and
-//! fails far from the cause with "Function not found: + (Fn, i64)". A
-//! closure doing that in the file that makes it fails to compile, naming
-//! the variable; one called where a lib's function has the name fails
-//! when it uses the function as a value (`hint`).
+//! And one thing rhai does that's an error here: **a closure's variable
+//! named like a function defined before it.** After `fn pick(x) { ... }`,
+//! rhai takes the `pick` in `let pick = 7; |x| pick + x` for the function,
+//! and fails far from the cause with "Function not found: + (Fn, i64)". So
+//! a closure doing that fails to compile, naming the variable. Functions
+//! defined after it, or in files it's called from, make no difference: what
+//! a closure captures is read as itself (`slots`).
 
 use rhai::{ASTNode, Dynamic, Engine, EvalAltResult, EvalContext, Expr, FnAccess, FnPtr, Position, Stmt, AST};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use super::slots;
+
 /// The last parameter names that mark a function's trailing options map.
 const OPTIONS_PARAMS: &[&str] = &["o", "opts", "options"];
 
 /// How rhai names the functions closures are made of.
-const ANONYMOUS: &str = "anon$";
+pub(super) const ANONYMOUS: &str = "anon$";
 
 /// rhai's own keywords called like functions, which aren't in the
 /// engine's function list.
@@ -69,9 +69,8 @@ pub fn setup(engine: &mut Engine) {
     engine.on_missing_function(hint);
 }
 
-/// A failed call given a script function as a value where none can be
-/// (an operator's operand, a property or index read): a variable named
-/// like the function, captured by a closure run where the function is.
+/// A failed call given a script function as a value where none can be (an
+/// operator's operand, a property or index read): say which function.
 fn hint(name: &str, args: &mut [&mut Dynamic], _method: bool, _ctx: EvalContext) -> Result<Option<Dynamic>, Box<EvalAltResult>> {
     let valueless = !rhai::is_valid_identifier(name) || name.starts_with("get$") || name.starts_with("set$") || name.starts_with("index$");
     if !valueless {
@@ -82,8 +81,7 @@ fn hint(name: &str, args: &mut [&mut Dynamic], _method: bool, _ctx: EvalContext)
             && !f.fn_name().starts_with(ANONYMOUS) && !f.is_curried() {
             let function = f.fn_name();
             return Err(format!(
-                "`{}` here is the function {}, not a value: a closure's captured variable named like a function reads as the function \
-                 wherever the closure runs (this one, in a lib that has {}?), so rename the variable",
+                "`{}` here is the function {}, not a value: call it, {}(...), or if a variable's meant, there's none of that name here",
                 function, function, function).into());
         }
     }
@@ -156,7 +154,7 @@ pub fn compile(engine: &Engine, source: &str) -> Result<AST, Box<EvalAltResult>>
         engine.compile(text)?
     };
     check_captures(&ast)?;
-    Ok(ast)
+    Ok(slots::fill(ast))
 }
 
 /// `source` with `.call` after the identifiers starting at each of
@@ -240,9 +238,8 @@ struct Body {
     /// whether they're a declared one found by name (past the 255 that
     /// have slots).
     by_name: Vec<(String, Position, bool)>,
-    /// Closures made, by their function's name, where, and how many of
-    /// its parameters are variables it captures.
-    closures: Vec<(String, Position, usize)>,
+    /// Closures made, by their function's name, and where.
+    closures: Vec<(String, Position)>,
 }
 
 fn before(a: Position, b: Position) -> bool {
@@ -260,7 +257,6 @@ fn closure_name(value: &Dynamic) -> Option<String> {
 
 fn body_of<'a>(stmts: impl Iterator<Item = &'a Stmt>) -> Body {
     let mut body = Body::default();
-    let mut captures: HashMap<String, usize> = HashMap::new();
     let mut path = Vec::new();
     for stmt in stmts {
         stmt.walk(&mut path, &mut |nodes: &[ASTNode]| {
@@ -273,16 +269,9 @@ fn body_of<'a>(stmts: impl Iterator<Item = &'a Stmt>) -> Body {
                     }
                 }
                 Some(ASTNode::Expr(Expr::Variable(x, None, pos))) if x.2.is_empty() => body.by_name.push((x.1.to_string(), *pos, x.0.is_some())),
-                // A closure that captures is curried with what it captures.
-                Some(ASTNode::Expr(Expr::FnCall(x, _))) if x.name == "curry" => {
-                    if let Some(Expr::DynamicConstant(value, _)) = x.args.first()
-                        && let Some(name) = closure_name(value) {
-                        captures.insert(name, x.args.len() - 1);
-                    }
-                }
                 Some(ASTNode::Expr(Expr::DynamicConstant(value, pos))) => {
                     if let Some(name) = closure_name(value) {
-                        body.closures.push((name, *pos, 0));
+                        body.closures.push((name, *pos));
                     }
                 }
                 _ => {}
@@ -291,15 +280,12 @@ fn body_of<'a>(stmts: impl Iterator<Item = &'a Stmt>) -> Body {
         });
         path.clear();
     }
-    for closure in &mut body.closures {
-        closure.2 = captures.get(&closure.0).copied().unwrap_or(0);
-    }
     body
 }
 
 /// Fail if a variable will read as a function of its name (see the module
-/// comment): a closure's, captured or meant to be, or one of the many
-/// past the 255 that have slots.
+/// comment): one a closure would have captured if the function weren't
+/// defined first, or one of the many past the 255 that have slots.
 fn check_captures(ast: &AST) -> Result<(), Box<EvalAltResult>> {
     let functions: HashSet<String> = ast.iter_fn_def().filter(|f| !f.name.starts_with(ANONYMOUS)).map(|f| f.name.to_string()).collect();
     if functions.is_empty() {
@@ -307,8 +293,8 @@ fn check_captures(ast: &AST) -> Result<(), Box<EvalAltResult>> {
     }
     let fail = |var: &str, pos: Position| -> Box<EvalAltResult> {
         EvalAltResult::ErrorRuntime(format!(
-            "`{}` here is a variable, but a function is named {} too, and rhai reads a closure's variable (or one past the first 255) \
-             as the function of its name: rename the variable",
+            "`{}` here is a variable, but a function defined before it is named {} too, and rhai reads a closure's variable (or one \
+             past the first 255) as the function: rename the variable",
             var, var).into(), pos).into()
     };
     let closures: HashMap<String, _> = ast.iter_fn_def().filter(|f| f.name.starts_with(ANONYMOUS)).map(|f| (f.name.to_string(), f.clone())).collect();
@@ -322,7 +308,7 @@ fn check_captures(ast: &AST) -> Result<(), Box<EvalAltResult>> {
         if let Some((var, pos, _)) = body.by_name.iter().find(|(var, _, declared)| *declared && functions.contains(var)) {
             return Err(fail(var, *pos));
         }
-        for (name, at, captured) in &body.closures {
+        for (name, at) in &body.closures {
             let Some(f) = closures.get(name) else { continue };
             if !seen.insert((name.clone(), at.line(), at.position())) {
                 continue;
@@ -330,17 +316,15 @@ fn check_captures(ast: &AST) -> Result<(), Box<EvalAltResult>> {
             // What the closure could see where it's made.
             let mut visible = outside.clone();
             visible.extend(body.declared.iter().filter(|(_, pos)| before(*pos, *at)).map(|(n, _)| n.clone()));
-            let captured: HashSet<String> = f.params.iter().take(*captured).map(|p| p.to_string()).collect();
             let params: HashSet<String> = f.params.iter().map(|p| p.to_string()).collect();
             let inner = body_of(f.body.iter());
             for (var, pos, _) in &inner.by_name {
                 if !functions.contains(var) {
                     continue;
                 }
-                // Captured, or left uncaptured because the function was
-                // defined first though the variable's in reach.
+                // Neither a parameter, as what's captured is, nor its own.
                 let local = inner.declared.iter().any(|(n, p)| n == var && before(*p, *pos));
-                if captured.contains(var) || (!params.contains(var) && !local && visible.contains(var)) {
+                if !params.contains(var) && !local && visible.contains(var) {
                     return Err(fail(var, *pos));
                 }
             }
@@ -390,13 +374,12 @@ mod tests {
     }
 
     #[test]
-    fn a_closures_variable_named_like_a_function_fails_naming_it() {
-        // Defined first, the function keeps rhai from capturing it; after,
-        // it's captured and still read as the function.
-        for script in ["fn pick(x) { x } let pick = 7; let f = |x| pick + x; f(1)", "let pick = 7; let f = |x| pick + x; fn pick(x) { x } f(1)"] {
-            let err = run(script).unwrap_err();
-            assert!(err.contains("`pick`") && err.contains("rename the variable") && err.contains("line 1"), "{}", err);
-        }
+    fn a_closures_variable_named_like_a_function_before_it_fails_naming_it() {
+        // Defined first, the function keeps rhai from capturing it.
+        let err = run("fn pick(x) { x } let pick = 7; let f = |x| pick + x; f(1)").unwrap_err();
+        assert!(err.contains("`pick`") && err.contains("rename the variable") && err.contains("line 1"), "{}", err);
+        // After, it's captured, and read as itself.
+        assert_eq!(run("let pick = 7; let f = |x| pick + x; fn pick(x) { x } f(1)").unwrap().as_int().unwrap(), 8);
         // Its own parameters and locals are fine, and so is a function read
         // as a value.
         assert_eq!(run("fn pick(x) { x } let f = |pick| pick + 1; f(1)").unwrap().as_int().unwrap(), 2);
@@ -406,8 +389,6 @@ mod tests {
 
     #[test]
     fn a_function_used_as_a_value_says_why() {
-        // As when a closure from elsewhere captures `pick` and runs where a
-        // function pick is.
         let err = run("fn pick(x) { x } let f = Fn(\"pick\"); f + 1").unwrap_err();
         assert!(err.contains("`pick` here is the function pick"), "{}", err);
     }

@@ -34,6 +34,7 @@ mod random;
 mod regions;
 mod resources;
 mod ribbons;
+mod slots;
 mod sources;
 mod style;
 mod text;
