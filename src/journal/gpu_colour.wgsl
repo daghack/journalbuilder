@@ -6,7 +6,8 @@
 // What includes this declares `p`, the pass's `LayerParams`, and what its
 // gradient is read from (`Colouring`): `stop(i)`, two per stop: (position,
 // _, _, _), then its colour; `cell(i)`, `PackedAlong::cells`; and
-// `point(i)`, two per point: (x, y, t, _), then (its stroke's shift, _).
+// `point(i)`, two per point: (x, y, _, _), then the colour of what it's
+// nearest, or for a gradient across the canvas, (its stroke's shift, _).
 
 struct LayerParams {
     // size.x, size.y, first pass, mode (0 none, 1 per stroke, 2 linear, 3 radial)
@@ -22,7 +23,7 @@ struct LayerParams {
     inv2: vec4<f32>,
     // linear: from, to; radial: centre, radius
     g: vec4<f32>,
-    // the points' cells: first row, rows, _, _
+    // the points' cells: first row, rows, rings to search, _
     grid: vec4<i32>,
 };
 
@@ -141,31 +142,42 @@ fn cell_points(at: vec2<i32>) -> vec2<u32> {
     return vec2<u32>(cell(k), cell(k + 1u));
 }
 
-// `Along::near`: the nearest point's t and shift, searching rings of cells
-// outwards until nothing in the next could be nearer.
-fn near(q: vec2<f32>) -> vec4<f32> {
+// How far a cell is from a point, at its nearest.
+fn cell_distance(at: vec2<i32>, q: vec2<f32>) -> f32 {
+    let across = p.ratio_cell.z;
+    let corner = vec2<f32>(at) * across;
+    return length(max(max(corner - q, q - corner - across), vec2<f32>(0.0)));
+}
+
+// `Along::near`: the nearest point's number, or -1 if there's none near,
+// searching rings of cells outwards until nothing in the next could be
+// nearer.
+fn near(q: vec2<f32>) -> i32 {
     let across = p.ratio_cell.z;
     let c = vec2<i32>(floor(q / across));
     var best_d = 0.0;
-    var best = vec4<f32>(0.0);
-    var found = false;
-    for (var ring = 0; ring < 6; ring += 1) {
-        if (found && best_d < (f32(ring) - 1.0) * across) {
+    var best = -1;
+    for (var ring = 0; ring < p.grid.z; ring += 1) {
+        if (best >= 0 && best_d < (f32(ring) - 1.0) * across) {
             break;
         }
         for (var dx = -ring; dx <= ring; dx += 1) {
             for (var dy = -ring; dy <= ring; dy += 1) {
                 if (abs(dx) != ring && abs(dy) != ring) {
+                    // Past the ones inside the ring.
+                    dy = ring - 1;
                     continue;
                 }
-                let here = cell_points(c + vec2<i32>(dx, dy));
+                let at = c + vec2<i32>(dx, dy);
+                if (best >= 0 && cell_distance(at, q) > best_d + 0.01) {
+                    continue;
+                }
+                let here = cell_points(at);
                 for (var i = here.x; i < here.y; i += 1u) {
-                    let pt = point(2u * i);
-                    let d = distance(pt.xy, q);
-                    if (!found || d < best_d) {
-                        found = true;
+                    let d = distance(point(2u * i).xy, q);
+                    if (best < 0 || d < best_d) {
                         best_d = d;
-                        best = vec4<f32>(pt.z, point(2u * i + 1u).xyz);
+                        best = i32(i);
                     }
                 }
             }
@@ -174,43 +186,55 @@ fn near(q: vec2<f32>) -> vec4<f32> {
     return best;
 }
 
-// `gradient::colorize` for one pixel that has ink.
-fn colorize(px: vec4<f32>, x: u32, y: u32) -> vec4<u32> {
-    let centre = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5);
-    var t = 0.0;
-    var shift = vec3<f32>(0.0);
-    if (p.b.z != 0u) {
-        let n = near(centre);
-        t = n.x;
-        shift = n.yzw;
-    }
-    let mode = p.a.w;
-    if (mode >= 2u) {
-        var q = p.origin_offset.xy + vec2<f32>(
-            (centre.x + p.origin_offset.z) / p.ratio_cell.x,
-            (centre.y + p.origin_offset.w) / p.ratio_cell.y,
+// How far through a gradient laid across the canvas somewhere in the render
+// is.
+fn across_canvas(centre: vec2<f32>) -> f32 {
+    var q = p.origin_offset.xy + vec2<f32>(
+        (centre.x + p.origin_offset.z) / p.ratio_cell.x,
+        (centre.y + p.origin_offset.w) / p.ratio_cell.y,
+    );
+    if (p.b.y != 0u) {
+        q = vec2<f32>(
+            p.inv.x * q.x + p.inv.z * q.y + p.inv2.x,
+            p.inv.y * q.x + p.inv.w * q.y + p.inv2.y,
         );
-        if (p.b.y != 0u) {
-            q = vec2<f32>(
-                p.inv.x * q.x + p.inv.z * q.y + p.inv2.x,
-                p.inv.y * q.x + p.inv.w * q.y + p.inv2.y,
-            );
-        }
-        if (mode == 2u) {
-            let d = p.g.zw - p.g.xy;
-            let r = q - p.g.xy;
-            t = (r.x * d.x + r.y * d.y) / max(d.x * d.x + d.y * d.y, 1e-12);
-        } else {
-            t = distance(q, p.g.xy) / max(p.g.z, 1e-6);
-        }
     }
-    let colour = shifted(gradient_at(t), shift);
+    if (p.a.w == 2u) {
+        let d = p.g.zw - p.g.xy;
+        let r = q - p.g.xy;
+        return (r.x * d.x + r.y * d.y) / max(d.x * d.x + d.y * d.y, 1e-12);
+    }
+    return distance(q, p.g.xy) / max(p.g.z, 1e-6);
+}
+
+// `gradient::colorize` for one pixel that has ink, whose nearest point is
+// `nearest`, or -1 for none.
+fn coloured_from(px: vec4<f32>, nearest: i32, centre: vec2<f32>) -> vec4<u32> {
+    var held = vec4<f32>(0.0);
+    if (nearest >= 0) {
+        held = point(2u * u32(nearest) + 1u);
+    }
+    var colour = held;
+    if (p.a.w >= 2u) {
+        colour = shifted(gradient_at(across_canvas(centre)), held.xyz);
+    } else if (nearest < 0) {
+        colour = gradient_at(0.0);
+    }
     return vec4<u32>(
         to_byte(px.x * colour.x),
         to_byte(px.y * colour.y),
         to_byte(px.z * colour.z),
         to_byte(px.w * colour.w),
     );
+}
+
+fn colorize(px: vec4<f32>, x: u32, y: u32) -> vec4<u32> {
+    let centre = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5);
+    var nearest = -1;
+    if (p.b.z != 0u) {
+        nearest = near(centre);
+    }
+    return coloured_from(px, nearest, centre);
 }
 
 // `compose::over`, in straight alpha.

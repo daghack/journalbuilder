@@ -984,13 +984,6 @@ pub struct CurveSample {
 
 pub type CurveLength = f32;
 pub type PriorDistance = f32;
-pub type CurveSampleInfo = (Vec<CurveSample>, CurveLength);
-pub fn curve_samples(cmd: &PathCmd, start: Vec2, current: Vec2, sample_count: usize) -> CurveSampleInfo {
-    let mut samples = Vec::with_capacity(sample_count + 3);
-    let length = Sampler::new(sample_count).sample(cmd, start, current, 0.0, &mut samples);
-    (samples, length)
-}
-
 /// Samples curves evenly in `t`: where a curve is at each, and its normal
 /// there, from where it is a step either side. Made once for all of a path's
 /// curves, as they're all sampled at the same places.
@@ -1001,6 +994,10 @@ struct Sampler {
     /// Where the curve is at each of those.
     xs: Vec<f32>,
     ys: Vec<f32>,
+    /// Which way it runs at each sample, and how far it's come since a step
+    /// back.
+    tangents: Vec<Vec2>,
+    steps: Vec<f32>,
 }
 
 impl Sampler {
@@ -1008,7 +1005,8 @@ impl Sampler {
         let delta_t = 1.0 / (sample_count + 2) as f32;
         let inner = |step: f32| (1..sample_count + 2).map(move |i| i as f32 * delta_t + step);
         let ts: Vec<f32> = (1..sample_count + 2).map(|i| i as f32 * delta_t).chain(inner(-delta_t)).chain(inner(delta_t)).collect();
-        Sampler { xs: vec![0.0; ts.len()], ys: vec![0.0; ts.len()], ts }
+        let n = sample_count + 1;
+        Sampler { xs: vec![0.0; ts.len()], ys: vec![0.0; ts.len()], tangents: vec![Vec2::ZERO; n], steps: vec![0.0; n], ts }
     }
 
     /// Add the samples of `cmd` to `samples`, their distances `along` further
@@ -1041,27 +1039,33 @@ impl Sampler {
         };
         coordinate(&mut self.xs, &self.ts, |p| p.x);
         coordinate(&mut self.ys, &self.ts, |p| p.y);
-        let n = self.ts.len() / 3;
-        let at = |k: usize| Vec2::new(self.xs[k], self.ys[k]);
+        // Several at once, as the compiler sees to it.
+        let n = self.steps.len();
+        let ((xs, back_xs), on_xs) = (self.xs[..2 * n].split_at(n), &self.xs[2 * n..][..n]);
+        let ((ys, back_ys), on_ys) = (self.ys[..2 * n].split_at(n), &self.ys[2 * n..][..n]);
+        for (k, tangent) in self.tangents.iter_mut().enumerate() {
+            *tangent = (Vec2::new(on_xs[k], on_ys[k]) - Vec2::new(back_xs[k], back_ys[k])).normalize();
+        }
+        for (k, step) in self.steps.iter_mut().enumerate() {
+            *step = Vec2::new(back_xs[k], back_ys[k]).distance(Vec2::new(xs[k], ys[k]));
+        }
         let first = samples.len();
         let mut distance = 0.0;
         // The first sample takes its normal from those after it, so it's put
         // in at the end.
         samples.push(CurveSample { point: Vec2::ZERO, normal: Vec2::ZERO, distance: along, t: 0.0 });
-        for k in 0..n {
-            let (point, left_point, right_point) = (at(k), at(n + k), at(2 * n + k));
-            let tangent = (right_point - left_point).normalize();
+        samples.extend((0..n).map(|k| {
+            let tangent = self.tangents[k];
             let normal = if tangent.x.is_nan() || tangent.y.is_nan() {
                 Vec2::new(0.0, 1.0)
             } else {
                 Vec2::new(-tangent.y, tangent.x)
             };
-            let added_distance = left_point.distance(point);
-            if added_distance.is_finite() {
-                distance += added_distance;
+            if self.steps[k].is_finite() {
+                distance += self.steps[k];
             }
-            samples.push(CurveSample { point, normal, distance: distance + along, t: self.ts[k] });
-        }
+            CurveSample { point: Vec2::new(xs[k], ys[k]), normal, distance: distance + along, t: self.ts[k] }
+        }));
         // add the sample for 0 and 1, extrapolating the normals from the first and second sample for 0 and the last and second to last for 1
         let curve = |t: f32| cmd.interpolate(start, current, t).expect("a curve is somewhere at every t");
         let made = &samples[first..];
@@ -1160,6 +1164,7 @@ impl SubstrokeStepper {
         let mut current_point = Vec2::new(0.0, 0.0);
         let mut start_point = None;
         let mut covered_distance = 0.0;
+        let mut sampler = Sampler::new(sample_count);
         for cmd in &substroke.commands {
             if let PathCmd::MoveTo(x, y) = cmd {
                 current_point = Vec2::new(*x, *y);
@@ -1167,10 +1172,10 @@ impl SubstrokeStepper {
                 continue;
             }
             let start = start_point.unwrap_or(current_point);
-            let curve_sampling = curve_samples(cmd, start, current_point, sample_count);
-            let aug_samples_info = (curve_sampling.0, curve_sampling.1,  covered_distance);
-            covered_distance += aug_samples_info.1;
-            samples.push(aug_samples_info);
+            let mut curve = Vec::with_capacity(sample_count + 3);
+            let length = sampler.sample(cmd, start, current_point, 0.0, &mut curve);
+            samples.push((curve, length, covered_distance));
+            covered_distance += length;
             current_point = cmd.ending_point().unwrap_or(current_point)
         }
         SubstrokeStepper {

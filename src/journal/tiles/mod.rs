@@ -1,22 +1,35 @@
-//! Strokes drawn in tiles, on the GPU: what `Darkly`'s engine draws, to the
-//! pixel, without a job on the GPU for each stroke or a pass over the page
-//! for each gradient.
+//! Strokes drawn in tiles, on the GPU: what `Darkly`'s engine draws, without
+//! a job on the GPU for each stroke or a pass over the page for each
+//! gradient.
 //!
 //! The page is cut into squares of `TILE` pixels. The CPU works out where
 //! every stroke's dabs go (`brush`, `dabs`), and from them what each tile
 //! has to draw, in order (`schedule`); the GPU then draws a whole batch of
-//! strokes in a few jobs, each tile going through its own strokes with the
-//! brush's shader, compiled by Darkly from its graph (`draw`). A pass of
-//! strokes with a gradient is drawn in white and coloured pixel by pixel,
-//! as ever, but only in the tiles it reaches, as they're drawn.
+//! strokes in a few jobs, each tile going through its own strokes (`draw`).
+//! A pass of strokes with a gradient is drawn in white and coloured pixel by
+//! pixel, as ever, but only in the tiles it reaches, as they're drawn.
 //!
-//! Brushes that read the page as they're drawn (Smudge, Liquify, the
-//! watercolours) can't be drawn like this. Darkly draws their strokes one at
-//! a time, on the ink the tiles have (`singly`).
+//! There are two ways to draw a tile. The exact way runs the brush's own
+//! shader, compiled by Darkly from its graph, and comes out as Darkly's
+//! engine does to the pixel. The quick way (`quick`) has shaders of its own
+//! for the brushes most strokes are drawn with, which take the same dabs
+//! many at a time (`runs`): many times as fast, and so near that it takes a
+//! comparison of the pixels to tell. Any other brush is drawn the exact way.
+//!
+//! Strokes of brushes that go by the ink they're drawn on (the
+//! watercolours, Liquify) are drawn the quick way in groups: any number that
+//! are clear of each other together, once those they go by are done. What
+//! the quick way hasn't learnt of those (Smudge, Blur) Darkly draws, a
+//! stroke at a time, on the ink the tiles have (`singly`).
+//!
+//! Fills are drawn in tiles too (`fills`), among the strokes.
 
 mod brush;
 mod dabs;
 mod draw;
+mod fills;
+mod quick;
+mod runs;
 mod schedule;
 mod singly;
 
@@ -27,7 +40,7 @@ use std::sync::{Arc, Mutex};
 use parry2d::math::Vec2;
 use rayon::prelude::*;
 
-use brush::TileBrush;
+use brush::Law;
 use dabs::{Ready, Row, Scene};
 use draw::{Batch, Loaded, Painter};
 use schedule::{schedule, Passes, Start};
@@ -40,8 +53,10 @@ use super::darkly::{self, DarklyEngine, PassColour, Trace, View};
 use super::gpu_pixels::{Colorize, Colouring, Layers};
 use super::gradient::PackedAlong;
 
-/// Pixels along a tile's side: a workgroup holds 256.
-const TILE: u32 = 16;
+/// Pixels along a tile's side. (The shaders have it too.) Drawn exactly, a
+/// tile is three workgroups of 24 pixels by 8, and the quick way one of 8
+/// cells by 8, each of 3 pixels by 3.
+const TILE: u32 = 24;
 
 /// Rows of tiles sorted by a thread at a time.
 const BAND: u32 = 4;
@@ -82,8 +97,12 @@ pub(super) struct Tiles {
     view: View,
     size: (u32, u32),
     dpi: f32,
+    /// Whether to draw the quick way, in brushes that have one.
+    quick: bool,
     /// The canvas's brushes, where its strokes hold them.
     brushes: HashMap<*const BrushGraph, (Arc<BrushGraph>, Option<Way>)>,
+    /// How its fills are drawn, once there's been one.
+    fills: Option<Way>,
 }
 
 impl Drop for Tiles {
@@ -111,6 +130,8 @@ struct Drawing<'a> {
     closed: u32,
     waiting: Vec<bool>,
     open: Points,
+    /// Whether any of its brushes go by the ink that's waiting.
+    reads: bool,
 }
 
 impl Drawing<'_> {
@@ -122,11 +143,12 @@ impl Drawing<'_> {
         let rows: Vec<Row> = ready.iter().zip(&starts)
             .flat_map(|(ready, start)| ready.rows.iter().map(|row| Row { uniforms: row.uniforms + start.uniforms[row.brush as usize], ..*row }))
             .collect();
-        let mut waits = self.waiting.iter().any(|w| *w);
+        let mut waits = self.waiting.iter().any(|w| *w) || ready.iter().any(|r| !r.readers.is_empty());
         let across = self.size.0.div_ceil(TILE);
-        let Drawing { brushes, colours, view, size, waiting, open, .. } = self;
+        let laws: Vec<Law> = self.brushes.iter().map(|b| b.law()).collect();
+        let Drawing { brushes, colours, view, size, waiting, open, reads, .. } = self;
         let (schedule, colourings) = rayon::join(
-            || schedule(ready, &starts, &rows, brushes.len() as u32, Passes { waiting, first, closed }, across),
+            || schedule(ready, &starts, &rows, &laws, Passes { waiting, first, closed, clears: *reads }, across),
             || {
                 let mut points: Vec<Points> = (first..closed.max(first + 1)).map(|_| Vec::new()).collect();
                 points[0] = std::mem::take(open);
@@ -140,8 +162,10 @@ impl Drawing<'_> {
                     *open = points.remove(0);
                 }
                 points.into_par_iter().zip(&colours[first as usize..closed as usize]).map(|(points, colour)| {
-                    let along = colour.near.map(|reach| PackedAlong::new(&points, reach));
-                    Colouring::new(*size, false, colour.gradient.map(|gradient| Colorize { gradient, view: *view, along }))
+                    Colouring::new(*size, false, colour.gradient.map(|gradient| {
+                        let along = colour.near.map(|reach| PackedAlong::new(&points, reach, gradient));
+                        Colorize { gradient, view: *view, along }
+                    }))
                 }).collect::<Vec<_>>()
             },
         );
@@ -162,19 +186,23 @@ impl Drawing<'_> {
 }
 
 impl Tiles {
-    /// For a render of the engine's canvas size.
-    pub fn new(engine: &DarklyEngine, view: View) -> Tiles {
+    /// For a render of the engine's canvas size, drawn the quick way where
+    /// there is one, if `quick`.
+    pub fn new(engine: &DarklyEngine, view: View, quick: bool) -> Tiles {
         let (device, queue) = engine.wgpu();
         let painter = PAINTER.take().filter(|p| p.is_on(device)).unwrap_or_else(|| Painter::new(device, queue));
-        Tiles { painter: Some(painter), view, size: engine.canvas_dimensions(), dpi: engine.document_dpi(), brushes: HashMap::new() }
+        Tiles { painter: Some(painter), view, size: engine.canvas_dimensions(), dpi: engine.document_dpi(), quick, brushes: HashMap::new(), fills: None }
     }
 
-    /// How a stroke's drawn, or `None` if only Darkly's whole engine can.
+    /// How a stroke's drawn, or `None` if it can't be here.
     fn way(&mut self, stroke: &ColoredStroke) -> Option<&Way> {
-        let graph = &darkly::stroke_brush(stroke).graph;
         let painter = self.painter.as_mut().expect("held until it's dropped");
+        if stroke.fill.is_some() {
+            return (self.quick && fills::takes(stroke)).then(|| &*self.fills.get_or_insert_with(|| Way::Tiles(painter.fills())));
+        }
+        let graph = &darkly::stroke_brush(stroke).graph;
         self.brushes.entry(Arc::as_ptr(graph)).or_insert_with(|| {
-            let way = painter.load(graph, self.view.brush_scale, self.dpi).map(Way::Tiles)
+            let way = painter.load(graph, self.view.brush_scale, self.dpi, self.quick).map(Way::Tiles)
                 .or_else(|| AnyBrush::new(&graph.graph_at(self.view.brush_scale), self.dpi).map(|brush| Way::Singly(Arc::new(brush))));
             (graph.clone(), way)
         }).1.as_ref()
@@ -182,7 +210,7 @@ impl Tiles {
 
     /// Whether this can draw a pass.
     pub fn takes(&mut self, pass: &[(&ColoredStroke, u32)]) -> bool {
-        pass.iter().all(|(stroke, _)| stroke.fill.is_none() && self.way(stroke).is_some())
+        pass.iter().all(|(stroke, _)| self.way(stroke).is_some())
     }
 
     /// Draw passes it takes, one over another, over those before them, with
@@ -220,25 +248,22 @@ impl Tiles {
         }
         let colours: Vec<_> = passes.iter().map(|pass| PassColour::new(pass, view.brush_scale)).collect();
         let painter = self.painter.as_mut().expect("held until it's dropped");
-        painter.compile(&brushes);
-        let tile_brushes: Vec<&TileBrush> = brushes.iter().map(|b| &b.brush).collect();
+        painter.compile(&brushes, colours.iter().any(|c| c.gradient.is_some()));
         let scene = Scene {
-            brushes: &tile_brushes,
+            brushes: &brushes.iter().map(|b| (b.brush.as_ref(), b.is_quick())).collect::<Vec<_>>(),
             gradients: &colours.iter().map(|c| c.gradient.filter(|_| c.near.is_some())).collect::<Vec<_>>(),
             white: &colours.iter().map(|c| c.gradient.is_some()).collect::<Vec<_>>(),
             view,
             size,
-        };
-        let rooms = Mutex::new(Vec::new());
-        let place = |strokes: &[Stroke]| {
-            let mut room = rooms.lock().unwrap().pop().unwrap_or_else(|| scene.room());
-            let ready = scene.place(&mut room, strokes);
-            rooms.lock().unwrap().push(room);
-            (ready, strokes.len())
+            rooms: Mutex::default(),
         };
 
+        let reads = brushes.iter().any(|b| b.law().reads());
+        if reads {
+            painter.clear_waiting(size);
+        }
         let tiles = (size.0.div_ceil(TILE) * size.1.div_ceil(TILE)) as usize;
-        let mut drawing = Drawing { painter, brushes: &brushes, colours: &colours, view, size, page: layers.under(), closed: 0, waiting: vec![false; tiles], open: Vec::new() };
+        let mut drawing = Drawing { painter, brushes: &brushes, colours: &colours, view, size, page: layers.under(), closed: 0, waiting: vec![false; tiles], open: Vec::new(), reads };
         let mut done = 0;
         for (i, run) in runs.iter().enumerate() {
             match run {
@@ -249,19 +274,20 @@ impl Tiles {
                         Some(Run::Singly(pass, _)) => *pass,
                         None => passes.len() as u32,
                     };
-                    // Strokes placed, and not drawn yet.
+                    // Strokes placed, and not drawn yet, each part with how
+                    // many of them end in it.
                     let mut queue: VecDeque<(Ready, usize)> = VecDeque::new();
                     let (mut placed, mut drawn) = (0, 0);
                     while drawn < strokes.len() {
                         while placed < strokes.len() && queue.iter().map(|(ready, _)| ready.bytes()).sum::<usize>() < BATCH_BYTES {
                             let group = &strokes[placed..strokes.len().min(placed + GROUP)];
-                            queue.extend(group.par_chunks(CHUNK).map(place).collect::<Vec<_>>());
+                            queue.extend(group.par_chunks(CHUNK).map(|strokes| scene.place(strokes)).collect::<Vec<_>>().into_iter().flatten());
                             placed += group.len();
                         }
                         let (mut ready, mut bytes) = (Vec::new(), 0);
-                        while bytes < BATCH_BYTES && let Some((next, strokes)) = queue.pop_front() {
+                        while bytes < BATCH_BYTES && let Some((next, ended)) = queue.pop_front() {
                             bytes += next.bytes();
-                            drawn += strokes;
+                            drawn += ended;
                             ready.push(next);
                         }
                         if !drawing.batch(&ready, strokes.get(drawn).map_or(after, |stroke| stroke.pass)) {

@@ -7,59 +7,122 @@ use std::sync::Arc;
 use darkly::brush::wgsl::{pack_intrinsic_uniforms, CompiledBrush, IntrinsicUniforms, INTRINSIC_UNIFORMS_SIZE};
 use darkly::gpu::baked_source_cache::BakedSourceCache;
 use darkly::gpu::texture_registry::TextureRegistry;
+use wgpu::util::DeviceExt;
 
-use super::brush::TileBrush;
+use super::brush::{Law, TileBrush};
 use super::dabs::{Ready, Row};
+use super::fills;
+use super::quick::{Outline, Quick};
+use super::runs::Run;
 use super::schedule::Schedule;
 use super::singly::{Easel, Sized};
 use crate::journal::brushes::BrushGraph;
 use crate::journal::darkly::Trace;
 use crate::journal::gpu_pixels::Colouring;
 
-/// Workgroups in a row of a dispatch.
+/// Tiles in a row of a dispatch.
 const ACROSS: u32 = 256;
 
 /// The most brushes to keep between canvases.
 const BRUSHES: usize = 200;
 
-/// A brush that can be drawn in tiles, and the shader that draws it.
+/// A brush that can be drawn in tiles, or fills, and what draws it.
 pub struct Loaded {
-    pub brush: TileBrush,
-    shader: String,
+    /// The brush, or `None` for fills, which have none.
+    pub brush: Option<TileBrush>,
+    shaders: Shaders,
     /// Its images and baked noise, if it has any.
     textures: Option<(Arc<wgpu::BindGroupLayout>, wgpu::BindGroup)>,
 }
 
-/// How many bytes a stroke's uniforms take in a buffer of them.
+enum Shaders {
+    /// Darkly's own.
+    Exact(String),
+    /// Those of the quick way, and its tip's outline, if that isn't round.
+    Quick(Quick, Option<wgpu::Buffer>),
+    /// The one for fills, and what the paper's like.
+    Fills(wgpu::Buffer),
+}
+
+impl Loaded {
+    pub fn is_quick(&self) -> bool {
+        matches!(self.shaders, Shaders::Quick(..))
+    }
+
+    pub fn law(&self) -> Law {
+        self.brush.as_ref().map_or(Law::Paint { buildup: 1.0 }, |brush| brush.law)
+    }
+
+    /// How many bytes each of its dabs takes in a buffer of them, or each
+    /// run of them, or what else it's drawn from.
+    fn record_size(&self) -> usize {
+        match &self.brush {
+            None => fills::RECORD,
+            Some(_) if self.is_quick() => size_of::<Run>(),
+            Some(brush) => brush.compiled.dab_record_size,
+        }
+    }
+
+    /// How many bytes a stroke's uniforms take in a buffer of them, and how
+    /// many of those are Darkly's own, before the brush's.
+    fn uniforms_size(&self) -> (usize, usize) {
+        self.brush.as_ref().map_or((fills::UNIFORMS, 0), |brush| (uniforms_size(&brush.compiled), INTRINSIC_UNIFORMS_SIZE))
+    }
+
+    /// What draws a job, and how many workgroups a tile (or anything else
+    /// it's for) takes: one that `looks` at the ink there is, or draws it
+    /// where some passes are to be `coloured`, or none are.
+    fn shader(&self, looks: bool, coloured: bool) -> (&str, u32) {
+        match &self.shaders {
+            Shaders::Exact(shader) => (shader, 3),
+            Shaders::Quick(quick, _) if looks => (quick.looks.as_deref().expect("it goes by the ink"), quick.look_groups),
+            Shaders::Quick(quick, _) => (if coloured { &quick.painted } else { &quick.plain }, quick.groups),
+            Shaders::Fills(_) => (fills::SHADER, 3),
+        }
+    }
+}
+
+/// How many bytes a brush's strokes' uniforms each take in a buffer of them.
 fn uniforms_size(brush: &CompiledBrush) -> usize {
     (INTRINSIC_UNIFORMS_SIZE + brush.uniform_size).next_multiple_of(16)
 }
 
-/// A brush's shader from Darkly, which draws one dab over the texture its
-/// stroke is drawn on, made to draw tiles instead (`draw.wgsl`): a stroke's
-/// uniforms are read from a buffer of many, its ink is kept in variables
-/// rather than textures, and there's no selection. `None` if it isn't put
-/// together as this knows it.
-fn shader(brush: &TileBrush) -> Option<String> {
+/// A brush's shader from Darkly up to `end`, its strokes' uniforms read from
+/// a buffer of many, and bound to nothing else of Darkly's but its images
+/// (and `dabs`). `None` if it isn't put together as this knows it.
+pub fn darklys(brush: &TileBrush, end: &str, dabs: &str) -> Option<String> {
     let compiled = &brush.compiled;
-    let darklys = compiled.stroke_wgsl.split("@compute").next()?;
+    let (text, _) = compiled.stroke_wgsl.split_once(end)?;
     let mut found = 0;
     let mut out = String::new();
-    for line in darklys.lines() {
+    for line in text.lines() {
         if line == "@group(0) @binding(0) var<uniform> u: Uniforms;" {
             found += 1;
             out += &format!("struct StrokeUniforms {{ @size({}) v: Uniforms }};\n", uniforms_size(compiled));
             out += "@group(0) @binding(0) var<storage, read> stroke_uniforms: array<StrokeUniforms>;\nvar<private> u: Uniforms;";
         } else if line == "@group(1) @binding(0) var<storage, read> dabs: array<DabRecord>;" {
             found += 1;
-            out += line;
-        } else if !line.starts_with("@group(") || line.starts_with("@group(3)") {
+            out += dabs;
+        } else if !line.starts_with("@group(") || line.starts_with("@group(3)") && !line.contains(" wc_") {
             out += line;
         }
         out += "\n";
     }
+    (found == 2).then_some(out)
+}
+
+/// A brush's shader from Darkly, which draws one dab over the texture its
+/// stroke is drawn on, made to draw tiles instead (`draw.wgsl`): its ink is
+/// kept in variables rather than textures, and there's no selection. `None`
+/// if it isn't put together as this knows it.
+fn shader(brush: &TileBrush) -> Option<String> {
+    if brush.law.reads() {
+        return None;
+    }
+    let compiled = &brush.compiled;
+    let mut out = darklys(brush, "@compute", "@group(1) @binding(0) var<storage, read> dabs: array<DabRecord>;")?;
     let selection = "textureSampleLevel(sel_tex, sel_smp, plane_to_selection_uv(target_pos, canvas_origin, canvas_size), 0.0).r";
-    if found != 2 || !out.contains(selection) || compiled.channels.len() > 1 {
+    if !out.contains(selection) || compiled.channels.len() > 1 {
         return None;
     }
     out = out.replace(selection, "1.0");
@@ -133,10 +196,11 @@ pub struct Batch<'a> {
     pub rows: &'a [Row],
     pub schedule: &'a Schedule,
     /// The first pass here, and how each from it on that ends here is
-    /// coloured.
+    /// coloured, if it's to be.
     pub first_pass: u32,
     pub passes: &'a [Colouring],
-    /// Whether any tile's ink waits for this from before, or after it.
+    /// Whether any tile's ink waits for this from before, or after it, or
+    /// for some of it.
     pub waits: bool,
     /// The render and its size.
     pub page: &'a wgpu::Buffer,
@@ -150,18 +214,27 @@ pub struct Painter {
     limits: wgpu::Limits,
     textures: Option<(TextureRegistry, BakedSourceCache)>,
     /// The brushes it's been given, each at a scale (see
-    /// `BrushGraph::graph_at`).
-    brushes: Vec<(Arc<BrushGraph>, u32, Option<Arc<Loaded>>)>,
+    /// `BrushGraph::graph_at`), and drawn the quick way or not.
+    brushes: Vec<(Arc<BrushGraph>, u32, bool, Option<Arc<Loaded>>)>,
+    /// The outlines of their tips.
+    outlines: Vec<(Outline, wgpu::Buffer)>,
+    /// And what draws fills.
+    fills: Option<Arc<Loaded>>,
     pipelines: HashMap<String, wgpu::ComputePipeline>,
-    /// A buffer to read, and what every brush's jobs have.
+    /// A buffer to read, two, and what every brush's jobs have.
     one: wgpu::BindGroupLayout,
+    two: wgpu::BindGroupLayout,
     shared: wgpu::BindGroupLayout,
     jobs: Held,
     data: Held,
     dabs: Held,
     uniforms: Held,
     waiting: Held,
+    found: Held,
+    /// What's bound in place of `waiting` when nothing does, and of a tip's
+    /// outline when it's round.
     nothing: Held,
+    round: Held,
     easel: Option<Easel>,
 }
 
@@ -181,15 +254,20 @@ impl Painter {
             limits: device.limits(),
             textures: None,
             brushes: Vec::new(),
+            outlines: Vec::new(),
+            fills: None,
             pipelines: HashMap::new(),
             one: layout("tiles-one", &[entry(0, read, false)]),
-            shared: layout("tiles-shared", &[entry(0, wgpu::BufferBindingType::Uniform, true), entry(1, read, false), entry(2, write, false), entry(3, write, false)]),
+            two: layout("tiles-two", &[entry(0, read, false), entry(1, read, false)]),
+            shared: layout("tiles-shared", &[entry(0, wgpu::BufferBindingType::Uniform, true), entry(1, read, false), entry(2, write, false), entry(3, write, false), entry(4, write, false)]),
             jobs: Held::new("tiles-jobs", wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             data: Held::new("tiles-data", storage),
             dabs: Held::new("tiles-dabs", storage),
             uniforms: Held::new("tiles-uniforms", storage),
             waiting: Held::new("tiles-waiting", storage),
+            found: Held::new("tiles-found", storage),
             nothing: Held::new("tiles-nothing", storage),
+            round: Held::new("tiles-round", storage),
             easel: None,
             device: device.clone(),
             queue: queue.clone(),
@@ -200,38 +278,83 @@ impl Painter {
         self.device == *device
     }
 
-    /// The brush of `graph` at a scale, in a document of `dpi`, or `None` if
-    /// it can't be drawn in tiles.
-    pub fn load(&mut self, graph: &Arc<BrushGraph>, scale: f32, dpi: f32) -> Option<Arc<Loaded>> {
-        let known = self.brushes.iter().find(|(g, s, _)| *s == scale.to_bits() && (Arc::ptr_eq(g, graph) || **g == **graph));
-        if let Some((_, _, loaded)) = known {
+    /// The brush of `graph` at a scale, in a document of `dpi`, drawn the
+    /// quick way if `quick` and it has one, or `None` if it can't be drawn in
+    /// tiles.
+    pub fn load(&mut self, graph: &Arc<BrushGraph>, scale: f32, dpi: f32, quick: bool) -> Option<Arc<Loaded>> {
+        let known = self.brushes.iter().find(|(g, s, q, _)| *s == scale.to_bits() && *q == quick && (Arc::ptr_eq(g, graph) || **g == **graph));
+        if let Some((.., loaded)) = known {
             return loaded.clone();
         }
         let loaded = TileBrush::new(&graph.graph_at(scale), dpi).and_then(|brush| {
-            let shader = shader(&brush)?;
+            let shaders = match quick.then(|| Quick::new(&brush)).flatten() {
+                Some(quick) => {
+                    let outline = quick.outline.map(|outline| self.outline(outline));
+                    Shaders::Quick(quick, outline)
+                }
+                None => Shaders::Exact(shader(&brush)?),
+            };
             let sources = &brush.compiled.graph_sources;
             let textures = (!sources.is_empty()).then(|| {
                 let (textures, baked) = self.textures.get_or_insert_with(|| (TextureRegistry::new(&self.device, &self.queue), BakedSourceCache::new()));
                 textures.make_bind_group(&self.device, &self.queue, baked, sources, &[])
             });
-            Some(Arc::new(Loaded { brush, shader, textures }))
+            Some(Arc::new(Loaded { brush: Some(brush), shaders, textures }))
         });
         if self.brushes.len() >= BRUSHES {
             self.brushes.clear();
+            self.outlines.clear();
             self.pipelines.clear();
         }
-        self.brushes.push((graph.clone(), scale.to_bits(), loaded.clone()));
+        self.brushes.push((graph.clone(), scale.to_bits(), quick, loaded.clone()));
         loaded
     }
 
+    /// A buffer of a tip's outline (`Outline::baked`).
+    fn outline(&mut self, outline: Outline) -> wgpu::Buffer {
+        if let Some((_, buffer)) = self.outlines.iter().find(|(known, _)| *known == outline) {
+            return buffer.clone();
+        }
+        let buffer = self.holding("tiles-outline", &outline.baked());
+        self.outlines.push((outline, buffer.clone()));
+        buffer
+    }
+
+    fn holding(&self, label: &str, words: &[u32]) -> wgpu::Buffer {
+        self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents: bytemuck::cast_slice(words),
+            usage: wgpu::BufferUsages::STORAGE,
+        })
+    }
+
+    /// What draws fills.
+    pub fn fills(&mut self) -> Arc<Loaded> {
+        if let Some(fills) = &self.fills {
+            return fills.clone();
+        }
+        let shaders = Shaders::Fills(self.holding("tiles-paper", &fills::paper()));
+        self.fills.insert(Arc::new(Loaded { brush: None, shaders, textures: None })).clone()
+    }
+
     /// Get brushes' pipelines ready, all at the same time where there are
-    /// threads to.
-    pub fn compile(&mut self, brushes: &[Arc<Loaded>]) {
-        let mut missing: Vec<(&str, Vec<Option<&wgpu::BindGroupLayout>>)> = brushes.iter()
-            .map(|b| (b.shader.as_str(), [&self.one, &self.one, &self.shared].into_iter().chain(b.textures.iter().map(|(layout, _)| &**layout)).map(Some).collect()))
-            .chain([(CLOSE, vec![None, None, Some(&self.shared)])]).collect();
+    /// threads to: those that colour their strokes too, if any passes are
+    /// `coloured`.
+    pub fn compile(&mut self, brushes: &[Arc<Loaded>], coloured: bool) {
+        type Groups<'a> = Vec<Option<&'a wgpu::BindGroupLayout>>;
+        let mut missing: Vec<(&str, Groups)> = brushes.iter().flat_map(|b| {
+            let groups = |own| [&self.one, own, &self.shared].into_iter().chain(b.textures.iter().map(|(layout, _)| &**layout)).map(Some).collect::<Groups>();
+            match &b.shaders {
+                Shaders::Quick(quick, _) => [Some(&quick.plain), Some(&quick.painted).filter(|_| coloured), quick.looks.as_ref()].into_iter().flatten()
+                    .map(|shader| (shader.as_str(), groups(&self.two))).collect::<Vec<_>>(),
+                Shaders::Exact(shader) => vec![(shader.as_str(), groups(&self.one))],
+                Shaders::Fills(_) => vec![(fills::SHADER, groups(&self.two))],
+            }
+        }).chain([(CLOSE, vec![None, None, Some(&self.shared)])]).collect();
+        missing.sort_by_key(|(shader, _)| *shader);
+        missing.dedup_by_key(|(shader, _)| *shader);
         missing.retain(|(shader, _)| !self.pipelines.contains_key(*shader));
-        let compile = |(shader, groups): &(&str, Vec<Option<&wgpu::BindGroupLayout>>)| {
+        let compile = |(shader, groups): &(&str, Groups)| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("tiles"),
                 source: wgpu::ShaderSource::Wgsl((*shader).into()),
@@ -255,6 +378,14 @@ impl Painter {
         #[cfg(target_arch = "wasm32")]
         let made: Vec<_> = missing.iter().map(compile).collect();
         self.pipelines.extend(made);
+    }
+
+    /// Have no ink left waiting from anything drawn before, for a render of
+    /// `size`.
+    pub fn clear_waiting(&mut self, size: (u32, u32)) {
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tiles") });
+        encoder.clear_buffer(self.waiting.of(&self.device, size.0 as u64 * size.1 as u64 * 4), 0, None);
+        self.queue.submit([encoder.finish()]);
     }
 
     /// Draw strokes one at a time on the ink of a pass that's waiting, in
@@ -295,7 +426,7 @@ impl Painter {
             pass[32..].copy_from_slice(&[after(c.stops.len()), after(c.cells.len()), after(c.points.len()), 0]);
             pass
         }).collect();
-        let strokes: Vec<[u32; 4]> = rows.iter().map(|row| [row.uniforms, row.pass - batch.first_pass, row.wash.to_bits(), row.build.to_bits()]).collect();
+        let strokes: Vec<[u32; 4]> = rows.iter().map(|row| [row.uniforms, row.pass - batch.first_pass, row.laid[0].to_bits(), row.laid[1].to_bits()]).collect();
         let data_bytes = next as u64 * 16;
 
         // Each brush's dabs and uniforms, in a part of a buffer of its own.
@@ -310,10 +441,12 @@ impl Painter {
                 (start, bytes)
             };
             let (dabs, uniforms) = batch.ready.iter().map(|r| &r.shares[b]).fold((0, 0), |(d, u), share| (d + share.dabs, u + share.rows));
-            [part(&mut dab_bytes, dabs, loaded.brush.compiled.dab_record_size), part(&mut uniform_bytes, uniforms, uniforms_size(&loaded.brush.compiled))]
+            [part(&mut dab_bytes, dabs, loaded.record_size()), part(&mut uniform_bytes, uniforms, loaded.uniforms_size().0)]
         })).collect();
-        let widest = parts.iter().flatten().flatten().map(|(_, bytes)| *bytes).max().unwrap_or(0).max(data_bytes);
-        if widest > limits.max_storage_buffer_binding_size || data_bytes.max(dab_bytes).max(uniform_bytes) > limits.max_buffer_size {
+        let found_bytes = batch.schedule.found as u64 * 4;
+        let widest = parts.iter().flatten().flatten().map(|(_, bytes)| *bytes).max().unwrap_or(0).max(data_bytes).max(found_bytes);
+        let most = batch.schedule.jobs.iter().map(|job| job.tiles.div_ceil(ACROSS)).max().unwrap_or(0);
+        if widest > limits.max_storage_buffer_binding_size || data_bytes.max(dab_bytes).max(uniform_bytes) > limits.max_buffer_size || most > limits.max_compute_workgroups_per_dimension {
             return false;
         }
 
@@ -353,15 +486,15 @@ impl Painter {
         let uniforms = write(&mut self.uniforms, uniform_bytes, &mut |view| {
             for (b, part) in parts.iter().enumerate() {
                 let Some([_, (at, bytes)]) = *part else { continue };
-                let stride = uniforms_size(&batch.brushes[b].brush.compiled);
+                let (stride, head) = batch.brushes[b].uniforms_size();
                 let mut all = vec![0u8; bytes as usize];
                 let mut rows = all.chunks_exact_mut(stride);
                 for share in batch.ready.iter().map(|r| &r.shares[b]).filter(|share| share.rows > 0) {
                     let each = share.uniforms.len() / share.rows as usize;
                     for i in 0..share.rows as usize {
                         let row = rows.next().expect("a row for each");
-                        row[..INTRINSIC_UNIFORMS_SIZE].copy_from_slice(&intrinsic);
-                        row[INTRINSIC_UNIFORMS_SIZE..][..each].copy_from_slice(&share.uniforms[i * each..][..each]);
+                        row[..head].copy_from_slice(&intrinsic[..head]);
+                        row[head..][..each].copy_from_slice(&share.uniforms[i * each..][..each]);
                     }
                 }
                 view.slice(at as usize..(at + bytes) as usize).copy_from_slice(&all);
@@ -386,15 +519,27 @@ impl Painter {
             let entries: Vec<_> = resources.iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource: resource.clone() }).collect();
             self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("tiles"), layout, entries: &entries })
         };
-        let shared = group(&self.shared, &[part(&jobs, (0, 32)), part(&data, (0, data_bytes.max(16))), waiting.as_entire_binding(), batch.page.as_entire_binding()]);
-        let own: Vec<_> = parts.iter().map(|part_| part_.map(|[d, u]| [group(&self.one, &[part(&uniforms, u)]), group(&self.one, &[part(&dabs, d)])])).collect();
+        let found = self.found.of(gpu.0, found_bytes.max(16));
+        let shared = group(&self.shared, &[part(&jobs, (0, 32)), part(&data, (0, data_bytes.max(16))), waiting.as_entire_binding(), batch.page.as_entire_binding(), found.as_entire_binding()]);
+        let round = self.round.of(gpu.0, 16);
+        let own: Vec<_> = parts.iter().zip(batch.brushes).map(|(part_, loaded)| part_.map(|[d, u]| {
+            let dabs = match &loaded.shaders {
+                Shaders::Quick(_, outline) => group(&self.two, &[part(&dabs, d), outline.as_ref().unwrap_or(round).as_entire_binding()]),
+                Shaders::Fills(paper) => group(&self.two, &[part(&dabs, d), paper.as_entire_binding()]),
+                Shaders::Exact(_) => group(&self.one, &[part(&dabs, d)]),
+            };
+            [group(&self.one, &[part(&uniforms, u)]), dabs]
+        })).collect();
+        // Whether any passes here are to be coloured, in tiles drawn quickly.
+        let coloured = batch.passes.iter().any(|c| c.params[3] != 0);
 
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tiles") });
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("tiles"), timestamp_writes: None });
             for (i, job) in batch.schedule.jobs.iter().enumerate() {
                 let loaded = batch.brushes.get(job.brush as usize);
-                pass.set_pipeline(&self.pipelines[loaded.map_or(CLOSE, |loaded| &loaded.shader)]);
+                let (shader, groups) = loaded.map_or((CLOSE, 3), |loaded| loaded.shader(job.looks, coloured));
+                pass.set_pipeline(&self.pipelines[shader]);
                 pass.set_bind_group(2, &shared, &[(i * stride) as u32]);
                 if let Some(loaded) = loaded {
                     let [uniforms, dabs] = own[job.brush as usize].as_ref().expect("its brush is used");
@@ -404,7 +549,7 @@ impl Painter {
                         pass.set_bind_group(3, textures, &[]);
                     }
                 }
-                pass.dispatch_workgroups(job.tiles.min(ACROSS), job.tiles.div_ceil(ACROSS), 1);
+                pass.dispatch_workgroups(job.tiles.min(ACROSS) * groups, job.tiles.div_ceil(ACROSS), 1);
             }
         }
         self.queue.submit([encoder.finish()]);
@@ -427,12 +572,35 @@ mod tests {
         assert!(module.entry_points.iter().any(|entry| entry.name == "tiles_main"), "{name}");
     }
 
+    /// The brushes most of what journals draw is in, which are to be drawn
+    /// the quick way. (Any that isn't has something in its shader that
+    /// `quick.rs` doesn't know, or no longer does.)
+    const QUICK: [&str; 15] = [
+        "airbrush", "calligraphy", "crowquill", "fraktur", "gilt", "ink_pen", "iron_gall_quill", "liquify",
+        "mezzotint", "obsidian", "rough_ink", "rough_watercolor", "scorch", "smooth_watercolor", "veinwork",
+    ];
+
     #[test]
     fn every_brush_tiles_can_draw_has_a_sound_shader() {
         check("no brush", CLOSE);
+        check("fills", fills::SHADER);
+        let mut quickly = Vec::new();
         for (name, graph) in brushes() {
             let Some(brush) = TileBrush::new(&graph.graph_at(1.7), 100.0) else { continue };
-            check(&name, &shader(&brush).unwrap_or_else(|| panic!("{name}'s shader isn't put together as expected")));
+            if !brush.law.reads() {
+                check(&name, &shader(&brush).unwrap_or_else(|| panic!("{name}'s shader isn't put together as expected")));
+            }
+            if let Some(quick) = Quick::new(&brush) {
+                check(&format!("{name}, quickly"), &quick.plain);
+                check(&format!("{name}, quickly, coloured"), &quick.painted);
+                assert_eq!(quick.looks.is_some(), brush.law.reads(), "{name}");
+                quick.looks.inspect(|looks| check(&format!("{name}, looking"), looks));
+                quickly.push(name);
+            }
+        }
+        println!("{} drawn quickly: {quickly:?}", quickly.len());
+        for name in QUICK {
+            assert!(quickly.iter().any(|path| path.ends_with(&format!("/{name}.yaml"))), "{name} is drawn slowly");
         }
     }
 }

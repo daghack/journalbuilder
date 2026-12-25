@@ -1,74 +1,64 @@
 # Rendering 100 times faster: an architecture
 
-This is a design for replacing how pages are drawn, tested with a prototype. Its
-first two steps are built: the quick fixes, and the exact renderer, which
-`journalbuild` and the web editor now draw with (see "What's built"). Times are from
-an M2 MacBook Air, on the first page of each of 40 entries (ten pages of the
-showcase), and are the prototype's unless they say otherwise.
+This is the design for how pages are drawn, and what came of building it.
+`journalbuild` and the web editor both draw with it. Times are from an M2 MacBook Air,
+at full size, on the first page of each of 41 entries, unless they say otherwise.
 
 ## In short
 
-- **The slow part is starting GPU jobs, not laying ink.** Darkly draws one
-  stroke at a time, so those pages' 338,000 strokes become 3.6 million jobs.
-- **The design gives the GPU a whole page at once,** cut into small tiles. Each
-  pixel looks up the strokes that cross its tile, works down from the top one,
-  and stops when nothing underneath can show.
-- **It reaches 100 times on two of the four slowest pages.** From strokes to
-  finished PNG, the prototype drew The End 259 times faster than Darkly,
-  welcome_home 100, undertide 92 and dry_harbor 69. Over 35 pages it averaged 79
-  times. That's for strokes in the three main pens, which are 85% of all stroke
-  length.
+- **Drawing those pages takes 4.8 seconds, down from 94.** That's 20 times faster
+  overall, not 100. The End is 82 times faster, and the other slow pages mostly 15 to
+  35. The ones that took under a second to begin with gain 3 to 19 times.
+- **A full run is three times faster than the last release.** Every page of every
+  journal, all 405, takes 52 s, scripts included. It took 153.
+- **The slow part was starting GPU jobs, not laying ink.** Darkly draws one stroke at a
+  time, so those pages' 338,000 strokes became 3.6 million jobs. Now the GPU gets
+  thousands of strokes at once, cut into small tiles, and most pages take under a
+  hundred jobs.
 - **Per-stroke gradients stay.** They're a requirement, so anything that can't draw
-  them is ruled out. The figures above have them on. An exact way of drawing gives
-  the same pixels as today, and a fast way comes close.
-- **For the whole library I expect about 50 times on this Mac.** Watercolour, Liquify
-  and fills aren't built yet. Light pages gain less, mostly 10 to 20 times.
-- **Scripts are the other half of the wait.** They take 79 of a full run's 155
-  seconds. Two changes, both built, bring that to 17.
+  them was ruled out. Every figure here has them on.
+- **Pages look the same but aren't identical to the pixel.** Over all 405 pages, two
+  inked pixels in 100,000 are off by more than 8 of 255. `--renderer exact` still
+  draws what Darkly does.
+- **What's left is spread out.** Watercolour takes 28% of the GPU's time. Half of a
+  light page's time goes on filtering it down to size. On a run of first pages,
+  scripts take longer than drawing.
 
 ## What's built
 
-`journalbuild` draws strokes in tiles, the exact way: Darkly's own dabs and shader
-code, gradients included. `--renderer darkly` draws them as before, a stroke at a
-time. Every option works with either, and images and PDFs came out the same. The web
-editor draws in tiles too (see "In the browser").
+| First page | Darkly, s | Exact tiles (last release), s | Now, s | Times faster than Darkly |
+|---|---|---|---|---|
+| The End | 8.0 | 0.30 | 0.10 | 82 |
+| prism_hymnal_three: fills | 6.4 | 5.7 | 0.19 | 34 |
+| belfry, verdant, welcome_home, vigil | 14.8 | 1.6 | 0.45 | 33 |
+| door | 4.1 | 0.49 | 0.15 | 27 |
+| dry_harbor | 4.3 | 1.8 | 0.17 | 25 |
+| undertide | 4.3 | 1.2 | 0.23 | 19 |
+| moon_wake: mostly watercolour | 3.7 | 2.6 | 0.69 | 5 |
+| **All 41 entries** | **94.0** | **28.6** | **4.8** | **20** |
 
-| First page | Darkly, s | Tiles, s | Times faster |
+Whole runs of `journalbuild`, scripts and PNGs included, with every journal one after
+another:
+
+| Seconds | Before any of this | Last release | Now |
 |---|---|---|---|
-| The End | 8.0 | 0.30 | 27 |
-| belfry, verdant, welcome_home, vigil | 14.8 | 1.6 | 9 |
-| door | 4.1 | 0.49 | 8 |
-| undertide | 4.3 | 1.2 | 3.5 |
-| dry_harbor | 4.3 | 1.8 | 2.5 |
-| moon_wake: mostly watercolour | 3.7 | 2.6 | 1.4 |
-| prism_hymnal_three: fills | 6.4 | 5.7 | 1.1 |
-| **All 41 entries** | **94.0** | **28.6** | **3.3** |
+| First pages only | 173 | 38 | 21 |
+| Every page | | 153 | 52 |
+| claude_generated, every page | | 113 | 29 |
+| showcase, every page | | 22 | 11 |
 
-What's left is what the next steps are for. About 9 s is the three prism_hymnals,
-mostly fills. The rest is mostly the GPU going through dabs a sample at a time, and
-Darkly's engine drawing watercolours.
+At `--scale 2`, The End takes 3.7 s with its script. It took 41 before any of this, and
+5.5 in the last release.
 
-- **The pixels are the same.** On 25 of the 41 pages none differs. On eight more at
-  most 14 do, by 1 of 255 on white or black. (Nearly clear pixels can hold another
-  colour, too faint to show.)
-- **The other eight have washes that cross the page's edge.** Darkly keeps ink that
-  falls off the page while it draws, and a wash there picks some of it up. Tiles
-  keep none. Most of those pages' pixels are the same and the rest are close: at
-  most 15 of 255 off on dry_harbor, 10 on moon_wake, where it reaches two pixels in
-  five, and 8 or less on the others.
-- **The quick fixes are always on.** With the first two, claude_generated's scripts
-  went from 73.6 s to 19.3, and event_22's from 11.2 to 6.5. Quicker functions came
-  after (see "Making scripts faster").
-- **A whole run is 4.5 times faster.** `journalbuild` over every journal, first pages
-  only, took 173 s before, 107 with the first quick fixes, 47 with the tiles as well,
-  and 38 with the quicker functions.
-- **Big pages no longer go the slow way.** The GPU is asked for buffers over 128 MB,
-  which pages at `--scale 2` need. There The End went from 41 s to 5.5, script
-  included, and moon_wake took half the memory.
+I'd expected about 50 times for drawing, going by a prototype that only drew the three
+main pens. Part of the gap is shortcuts it took and this doesn't. It kept one average
+for each output pixel in place of nine samples, worked out a dab's edge once for all
+nine, and didn't round ink to 8 bits as Darkly does. The last two showed, on small
+letters and faint dabs.
 
-## Where the time goes today
+## Where the time went
 
-This is before anything was built:
+Before anything was built:
 
 | 40 entries, first pages | Seconds |
 |---|---|
@@ -85,175 +75,142 @@ Three things show that jobs are what cost, not pixels:
 - Each gradient needs a pass of its own, as big as the page. The End has 364, and
   is the slowest page of all.
 
-So faster shaders or fewer samples can't bring 100 times. The unit of work has to
+So faster shaders or fewer samples alone couldn't do it. The unit of work had to
 change from a stroke to a page.
 
 ## How a page gets drawn
 
 ```
 script ─> strokes ─> runs ─> tile lists ─> pixels ─> filter ─> PNG
- (as today)          CPU     CPU           GPU       GPU       CPU
+                     CPU     CPU           GPU       GPU       CPU
 ```
 
-The new renderer takes over at `render_started` in `src/journal/darkly.rs`, which
-both `journalbuild` and the web editor call, and gives back the same `Rendered`.
-Scripts, canvases, parchment, damage and stitching stay as they are.
+The renderer is in `src/journal/tiles/`. It takes over at `render_started` in
+`src/journal/darkly.rs`, which both `journalbuild` and the web editor call. Scripts,
+canvases, parchment, damage and stitching are as they were. The Darkly fork didn't
+need to change, and the shader code that repeats Darkly's keeps its AGPL licence.
 
-What follows is the fast form, step 3 of the work. The exact way that's built has the
-same tile lists, but draws each dab with Darkly's code, at every sample.
+There are two ways to draw a tile. This is the quick one, which 33 brushes have, with
+nearly all the strokes. The rest are drawn the exact way: the same tile lists, but
+Darkly's own shader at every sample.
 
 ### 1. Strokes become runs
 
-A run is a straight stretch of evenly spaced dabs, held in 32 bytes: where the
-first dab is, the step to the next, the pressure and its step, the first dab's
-number, and how many there are. dry_harbor's 3.8 million dabs become 319,000
-runs.
+A run is up to 64 evenly spaced dabs, held in 48 bytes: where the first is, its size
+and pressure, how much each changes by the next, and its number. dry_harbor's
+3.8 million dabs become about 450,000 runs.
 
-Dabs are never stored. The GPU works each one out from its run when a pixel needs
-it. That includes its random numbers, since Darkly makes those from the stroke's
-seed and the dab's number.
-
-- The CPU walks each stroke as Darkly does, a dab at a time. It packs as many dabs
-  into a run as sit within 0.03 render pixels of evenly spaced.
-- Strokes of one even pressure skip the walk, since their spacing never changes.
-- Tiny strokes, like the dots on i's, use today's exact points. Cut any coarser,
-  the dots change size.
+- **The CPU walks each stroke as Darkly does,** a dab at a time. It puts as many into a
+  run as sit within 0.03 render pixels of evenly spaced.
+- **The GPU works out each dab from its run** when a pixel needs it. That includes its
+  random numbers, since Darkly makes those from the stroke's seed and the dab's
+  number.
+- **Threads share the strokes out,** and a long stroke is split between them. One of
+  dry_harbor's has 2.9 million points. On one thread it held up the page for 260 ms.
 
 ### 2. Runs go into tiles
 
-A tile is 8 by 8 output pixels. The CPU lists the runs that reach each tile, in
-drawing order.
-
-Only tiles with ink get memory. That ends a limit of today's renderer: large pages
-lose supersampling to fit inside Darkly's 8,192 pixels.
+A tile is 24 by 24 render pixels, which is 8 by 8 on the finished page. The CPU lists
+the runs that reach each tile, in drawing order, and sorts the tiles into jobs, each
+drawing with one brush. The End takes one job for its strokes and dry_harbor 72.
 
 ### 3. Each pixel draws itself
 
-There's one GPU thread for each output pixel, and it holds all nine of the
-pixel's samples:
+There's one GPU thread for each output pixel, and it draws all nine of the pixel's
+samples at once:
 
 ```wgsl
-var show = nine ones;                   // how much still shows through each sample
+var shows = nine ones;                  // how much still shows through each sample
 for stroke in tile, last to first {
     if nothing shows through { break; }
-    var clear = nine ones;              // this stroke's dabs, built up
+    var laid = nine zeros;              // this stroke's dabs, built up
     for run in stroke {
         for dab in the dabs of the run that reach this pixel {
-            let edge = outline(dab, pixel);
-            clear *= 1 - pressure * coverage(edge, nine samples);
+            laid = built_up(laid, pressure * coverage(dab, nine samples));
         }
     }
-    ink  += colour(stroke, pixel) * average(show * (1 - clear));
-    show *= clear;
+    ink   += colour(stroke) * shows * laid;
+    shows *= 1 - laid;
 }
 ```
 
-- **Strokes that share a brush go in one job:** 29 jobs for dry_harbor's 2,281
-  strokes.
 - **Covered ink is never drawn,** because each pixel starts at the top.
 - **One small equation gives the dabs of a run that reach a pixel,** so pixels
   don't search for them.
-- **A dab's outline is worked out once for all nine samples.** That alone took
-  dry_harbor's drawing from 61 ms to 33.
-
-Dabs under about 7 render pixels in radius lose detail that way, so they work out
-their outline at every sample.
+- **What the samples share is worked out once:** a dab's place, size, turn and random
+  numbers. Its edge is worked out for each sample: once a pixel made small letters
+  look light.
+- **Ink builds up in steps of 1 in 255,** as Darkly's textures hold it. Without that,
+  faint dabs come out the wrong strength.
 
 ### 4. The filter
 
-Each output pixel keeps its average ink, and how the ink leans across it and down
-it. Today's Lanczos filter then reads those in place of nine samples. On
-dry_harbor that takes 2 ms, against 9.8 when it reads every sample.
+The same Lanczos filter as before brings the page down to size, with the same result
+to the bit. Pixels above and below each other add up many of the same rows, and now
+they share the sums. That took it from 34 ms a page to 13.
 
 ### Brushes with a wash
 
 The Iron Gall Quill, and any brush with `buildup` below 1, adds only as much ink
-as the paper under it will still take, so it can't be drawn from the top. In each
-tile, the topmost stroke like that splits the list. Strokes above it are drawn
-from the top down, and the rest from the bottom up.
+as the paper under it will still take, so it can't be drawn from the top. Their jobs
+go through a tile's strokes from the first to the last.
 
 ### Gradients
 
 A gradient can run along each stroke, down each path or across the page, and each
-stroke can be a shade of its own. Today Darkly paints the strokes that share one
-white, on a layer the size of the page, then gives each pixel the colour of the
-nearest stroke. The layers are what's slow. Tiles keep the rule and drop the layers:
+stroke can be a shade of its own. Darkly paints the strokes that share one white, on a
+layer the size of the page, then each pixel gets the colour of the nearest stroke.
+The layers were what was slow. Tiles keep the rule and drop the layers:
 
-- **Strokes that share a gradient are drawn as a group.** Their ink builds up
-  together. The pixel then takes its colour from the nearest stroke: how far along
-  or down it the pixel is, in that stroke's own shade.
-- **Finding the nearest uses work already done.** The pixel has worked out where it
-  falls on each run, and each run knows how far along its stroke it is.
-- **A pixel keeps the two nearest,** so the line where two strokes meet stays as
-  smooth as today.
-- **A tile lists every stroke that could be nearest,** even one whose own ink stops
-  short of it.
-- **A group is never cut short.** Elsewhere a pixel stops once nothing underneath
-  can show. In a group it looks at every stroke, since a covered one can still be
-  the nearest.
-- **A group can mix brushes.** What a pixel knows so far passes from one brush's
-  job to the next.
-
-All this adds about 40% to the GPU's time over seven pages with gradients: 6% on
-undertide, 61% on struck_names. The figures here include it.
-
-The exact way gives each group a white layer, only in the tiles it reaches, and
-colours it with the shader code the journal uses now. Groups that share no tile go
-together, so The End's 364 passes become 42 rounds. Any brush without a fast form
-has its gradients drawn this way.
+- **Strokes that share a gradient are drawn as a group,** in white, only in the tiles
+  they reach.
+- **Each pixel then takes its colour from the nearest point of those strokes:** how far
+  along or down it is, in that stroke's own shade. It's the shader code the journal
+  already used.
+- **A tile goes through one group after another in the same job.** The End has 364 of
+  them, which used to be 364 passes over the page.
 
 ## What each kind of stroke needs
 
-| Strokes | Share of stroke length | How they're drawn | Where it stands |
-|---|---|---|---|
-| Ink Pen, Rough Ink, Calligraphy | 85% | The fast form above | Drawn the exact way for now. The prototype's fast form is 79 times faster than Darkly, gradients included. |
-| Iron Gall Quill, Fraktur, Mezzotint, Cinder and other textured brushes | 10% | Darkly's own shader code at every sample, in tiles. The common ones get a fast form later. | Built |
-| Airbrush, Scorch and other soft brushes | 2% | Darkly's shader code once per output pixel, since they have no fine detail | Drawn at every sample for now. The prototype took Airbrush on black_halls from 123 ms to 14. |
-| Watercolour, Liquify | 3% | In rounds, below | Drawn by Darkly's engine, one at a time, between the tiles' strokes |
-| Fills | on 4 pages | Below | On the CPU, as today |
+The GPU's average time to draw a brush's strokes in one tile, over every page of five
+journals:
+
+| Brush | Exact, µs | Quick, µs | Times faster | Share of the GPU's time now |
+|---|---|---|---|---|
+| Rough Watercolor | drawn by Darkly | 0.65 | | 28% |
+| Rough Ink | 26.1 | 2.5 | 10 | 20% |
+| Ink Pen | 2.9 | 0.8 | 3.6 | 10% |
+| Cinder | 6.6 | not built | | 7% |
+| Iron Gall Quill | 7.9 | 2.7 | 2.9 | 7% |
+| Mezzotint | 51 | 9.5 | 5.4 | 6% |
+| Fills | drawn on the CPU | 1.2 | | 4% |
+| Scorch | 4.3 | 1.7 | 2.5 | 4% |
+| Airbrush | 6.4 | 1.8 | 3.5 | 3% |
+| Fraktur | 5.0 | 2.2 | 2.3 | 1% |
+| Calligraphy | 3.6 | 0.8 | 4.6 | under 1% |
+
+All of it together takes 20 s now. The exact way took 68, not counting watercolours
+and fills.
+
+`quick.rs` reads what a brush does from the shader Darkly compiles for it, and makes the
+quick one from that. A brush with anything in it that this doesn't know is drawn the
+exact way, so a new brush always works.
 
 ### Watercolour and Liquify
 
-These pick up the colour of the page under each dab, so they have to wait for
-what's below them. For now the tiles stop at each one, and Darkly's stroke engine
-draws it on what they've drawn so far, in its own pass and with its gradient. Left
-that way, they alone would hold the whole library to about 12 times faster, so they
-have to move too.
+These pick up the colour of the page under each dab, so they have to wait for what's
+below them. Only strokes that overlap need to wait for each other, so they go in
+groups that are clear of each other. Each group takes two jobs: one looks at the ink
+under every dab, and one draws.
 
-Only strokes that overlap need to wait for each other. Sorted that way, most
-pages' watercolour strokes, up to 165 of them, fall into 4 to 9 rounds. Each round
-is two jobs: one samples the page under every dab, and one draws the strokes.
-moon_wake is the hard case, with 159 rounds.
-
-With an ordinary brush of the same size standing in, those strokes took 6 to 10 ms
-a page, and 28 on moon_wake. The sampling job isn't built, so its cost isn't in
-those numbers.
-
-On three pages (becoming_us, struck_names and response_1) some of these strokes
-have a gradient. In the rounds, their group would get its own white layer and be
-coloured as today.
+Their gradients work as for any other brush. Blur, Smudge, Clone and Sanguine are still
+drawn by Darkly, a stroke at a time, on the ink the tiles have.
 
 ### Fills
 
-Fills run on the CPU today and take 2.5 s, most of it on prism_hymnal. At first the
-tiles can take their pixels as they are. To get the speed, their edges
-have to go into the tile lists, and the noise behind their textures has to be
-rewritten for the GPU.
-
-## What it adds up to
-
-| Drawing | Today | New | |
-|---|---|---|---|
-| Three main pens, 35 pages, to PNG | 42.2 s | 0.53 s | Measured |
-| Other brushes, 21 pages, GPU time only | 20.1 s | 0.52 s | Measured |
-| Watercolour and Liquify | 4.8 s | 0.25 s | Estimated from stand-ins |
-| The showcase and pages the prototype can't do | | 0.1 s | Estimated |
-| **Everything but fills** | **about 73 s** | **about 1.4 s** | **Estimated: about 50 times** |
-
-The parts were timed separately, so today's column doesn't add up exactly. Fast
-forms for the quill and the soft brushes should bring the total to about 1.2 s, or
-60 times. Fills have to move to the GPU as well: left on the CPU, they'd take longer
-than all the rest.
+The CPU finds which of a tile's pixels are inside a fill, and which of its edges could
+be nearest. The GPU works out how far each pixel is from those, and from that its edge,
+colour and texture. Only fills coloured by a picture are still drawn on the CPU.
 
 ## Making scripts faster
 
@@ -294,124 +251,100 @@ than all the rest.
 4. **Keep finished canvases.** If an entry and the files it read haven't changed,
    its script needn't run again. Not tried.
 
-With the first three and the new renderer, a full run should take about 10 s
-instead of 155.
+With the first three and the new renderer, a run of first pages takes 21 s instead of
+173.
 
 ## Keeping the machine busy
 
-- **Prepare whole pages side by side,** one thread each, with one thread sending
-  them to the GPU and others writing PNGs. Splitting each page over every core
-  left the GPU waiting.
-- **Never wait for the GPU inside wgpu's `poll`.** It holds a lock that sending
-  needs. Checking now and then instead took mixed pages from 20.6 ms to 15.4.
-- **Speed up the walk.** On dry_harbor the CPU is now the slower side: pages come out
-  every 57 ms, and the GPU is done in 34. More than a third of the walk there is
-  working out the noise in the pen's pressure, which could be done less often.
-- **Stay running.** Starting Darkly's engine takes 0.1 s, and each brush's shader
-  0.1 to 0.2 s the first time macOS sees it. A `journalbuild` that watches the
+- **Pages overlap** (built). While the GPU draws one page, the CPU gets the next one
+  ready, and another thread saves the one before.
+- **Drawing further ahead doesn't help.** Two or three pages ahead gained 3% at most,
+  and took more memory.
+- **Never wait for the GPU inside wgpu's `poll` with more to send.** It holds a lock
+  that sending needs.
+- **Stay running** (not built). Starting Darkly's engine takes 0.1 s, and each brush's
+  shader 0.1 to 0.2 s the first time macOS sees it. A `journalbuild` that watches the
   journal pays that once.
-- **Keep unchanged tiles.** After an edit, a tile whose list is the same needn't be
-  drawn again. That needs seeds that stay put: today, adding a stroke changes the
-  seed of every later one (`stroke_seeds`).
+- **Keep unchanged tiles** (not built). After an edit, a tile whose list is the same
+  needn't be drawn again. That needs seeds that stay put: today, adding a stroke
+  changes the seed of every later one (`stroke_seeds`).
 
 ## In the browser
 
-The web editor draws in tiles through WebGPU. Of 14 pages in Chrome, nine come out to
-the pixel as the old way drew them, and two more but for at most ten pixels, by 1 of
-255. The other three have washes that cross the page's edge, as above. An entry's PDFs
-and stitched images came out the same, byte for byte. Six of the pages did as well in
-Safari's engine, but for one's washes. Firefox hasn't been tried.
+The web editor draws the same way through WebGPU. I tried 18 pages in Chrome: each
+matches what `journalbuild` draws but for at most 277 pixels, where the browser's maths
+places a dab differently. Safari and Firefox haven't been tried with the quick way.
 
 Drawing a preview at its usual size (scale 0.5) in Chrome, scripts not counted:
 
-| Page | Before, ms | Tiles, ms | Times faster |
-|---|---|---|---|
-| verdant | 1,097 | 192 | 5.7 |
-| welcome_home | 1,450 | 272 | 5.3 |
-| door | 1,443 | 307 | 4.7 |
-| The End | 3,342 | 778 | 4.3 |
-| black_halls_second_draft | 2,596 | 1,055 | 2.5 |
-| undertide | 1,512 | 648 | 2.3 |
-| dry_harbor | 1,594 | 846 | 1.9 |
-| becoming_us | 1,008 | 597 | 1.7 |
-| moon_wake: mostly watercolour | 1,076 | 682 | 1.6 |
-| prism_hymnal_three: fills | 7,444 | 6,952 | 1.1 |
+| Page | Darkly, ms | Exact tiles (last release), ms | Now, ms | Times faster than Darkly |
+|---|---|---|---|---|
+| prism_hymnal_three: fills | 7,444 | 6,952 | 395 | 19 |
+| verdant | 1,097 | 192 | 103 | 11 |
+| welcome_home | 1,450 | 272 | 141 | 10 |
+| door | 1,443 | 307 | 172 | 8 |
+| becoming_us | 1,008 | 597 | 150 | 7 |
+| black_halls_second_draft | 2,596 | 1,055 | 447 | 6 |
+| undertide | 1,512 | 648 | 295 | 5 |
+| dry_harbor | 1,594 | 846 | 335 | 5 |
+| The End | 3,342 | 778 | 782 | 4 |
+| moon_wake: mostly watercolour | 1,076 | 682 | 372 | 3 |
 
-Four light pages went from between 30 and 89 ms to between 13 and 28. Exports gain as
-much: at scale 1 The End went from 13.9 s to 2.8, and at scale 2, where it used to
-crash the browser's GPU, it takes 11 or 12.
+Light pages take 10 to 28 ms. The End didn't gain this time because most of its time
+isn't drawing: it's the page's water damage, which is worked out on the CPU.
+
+A browser gives this one CPU thread, so placing dabs costs more there than natively.
+The GPU could do that too, as [Vello](https://github.com/linebender/vello) does.
 
 Scripts gain a little less from the quicker functions than they do natively. Timed in
 Node, whose engine is Chrome's, struck_names went from 8.0 s to 3.6, black_halls from
 8.0 to 4.0, moonwater from 3.8 to 2.1 and the showcase from 4.9 to 4.5.
 
-The fast form will meet two limits there:
-
-- **Eight storage buffers in a shader.** The prototype's uses seven, and all eight
-  in tiles with a gradient, so there's no room for another.
-- **One CPU thread.** Runs and tile lists took 158 ms that way for dry_harbor, 29
-  for door and 3 for copper_letter_1. If that's too slow, the GPU can do both
-  steps, as [Vello](https://github.com/linebender/vello) does.
-
 ## Keeping pages the same
 
-There are two ways to draw, and they share everything but the shader:
+`--renderer` picks between three ways to draw:
 
-- **Exact** (built)**:** Darkly's own dabs and shader code, in tiles of 16 by 16 render
-  pixels. Any brush that doesn't read the page can use it, 67 of the 76 there are, and
-  they come out the same but for the odd pixel, by 1 of 255.
-- **Fast:** runs, and nine samples to a thread. It looks the same but isn't
-  identical. Over 35 pages, 0.01% to 0.76% of inked pixels are off by more than 16 of
-  255, along the edges of strokes. Inside strokes, gradients included, no pixel is
-  off by more than 12. In the worst patches of five pages with gradients and the
-  test page, at six times size, I couldn't tell the two apart.
+| | How | Against Darkly |
+|---|---|---|
+| `tiles`, the default | The quick way, and the exact way for brushes without one | Looks the same |
+| `exact` | Darkly's own shaders, in tiles | The same but for the odd pixel, by 1 of 255, and washes that cross the page's edge |
+| `darkly` | Darkly's engine, a stroke at a time | |
 
-Exact is the default now. Once fast is built, either could be: fast for speed, or
-exact to keep gradients the same to the pixel.
+Against the last release, over all 405 pages, one in five inked pixels differs at all,
+nearly always by 1 of 255. Four pixels in the whole library are off by more than 30,
+all on pages with photocopy wear, where one step can turn a speck on or off.
 
-`tests/svg_renders` only compares SVGs, so no test noticed a change in what Darkly
-draws. `tests/tiles.rs` now draws pages both ways and compares them, pixel by
-pixel: every brush, every kind of gradient, brushes that read the page, fills,
-and the smoke fixture. The fast form should go in it too, with its own limits.
+Darkly keeps ink that falls off the page while it draws, and a wash there picks some
+of it up. Tiles keep none, so pages with such washes come out up to 15 of 255 off
+Darkly's. That was already so in the last release.
 
-## Order of work
+`tests/svg_renders` only compares SVGs, so it can't notice a change in these.
+`tests/tiles.rs` draws pages all three ways and compares them, pixel by pixel: every
+brush, every kind of gradient, brushes that read the page, every kind of fill, and
+the smoke fixture. The exact and the quick way each have limits of their own there.
 
-Each step is useful by itself. Until step 5, Darkly draws whatever isn't covered.
+## What's next
 
-0. **Quick fixes** (done)**:** the script search, entries side by side, quicker
-   functions, and the crash and warning below.
-1. **The tile renderer, exact** (done, and the default)**:** every brush that doesn't
-   read the page, and gradients from the start. This frees The End from its 364 passes.
-2. **Fills.**
-3. **The fast form** for the three main pens, gradients included, with pages prepared
-   side by side.
-4. **Fast forms** for the quill, and soft brushes once per output pixel.
-5. **Watercolour and Liquify,** with their gradients. After this Darkly no longer
-   draws pages.
-6. **The browser** (the exact way is done)**:** the fast forms, once they're built.
-7. **Kept canvases and tiles,** and a `journalbuild` that stays running.
+Everything in the first plan is built but its last step, keeping canvases and tiles.
+In the order I'd do what's left:
 
-The renderer lives in `src/journal/tiles/`. The Darkly fork needn't change: it
-already gives out each brush's compiled shader and textures, and the rules for size
-and spacing. The shader code copied from Darkly keeps its AGPL licence.
+1. **Keep finished canvases and tiles,** and a `journalbuild` that stays running. After
+   a change to one entry, a journal's other entries needn't run or draw again.
+2. **Page damage on the GPU:** water, photocopy wear and the rest. It's about 80% of
+   event_22's time once its scripts have run.
+3. **Small gains in drawing.** A quick form for Cinder would take 10 to 15 ms off a
+   dozen pages. Skipping the edge maths in the middle of a watercolour's dabs might
+   save a fifth of its time. Filtering only the tiles that have ink would help light
+   pages.
 
 ## What could go wrong
 
-- **The last stretch may need a bigger GPU.** Most of the time left is the GPU
-  stepping through dabs. Four ideas for speeding that up didn't help: nearest dabs
-  first, a formula for the solid middle of a stroke, letting each pixel move on by
-  itself, and a cheaper outline. More GPU cores should help, since this work
-  spreads over them, but I only had this Mac to test on.
-- **Watercolour's sampling cost is unknown,** and moon_wake's 159 rounds could stay
-  slow.
-- **Deep stacks of gradient strokes.** A group's pixels can't stop early, so a page
-  with many layers of them gains less.
+- **Some brushes exist twice.** A quick form repeats Darkly's maths, so a change to a
+  tip in the fork can leave it behind. `tests/tiles.rs` would catch that.
 - **Heat.** This Mac has no fan. After a minute of steady drawing its pages took
-  nearly twice as long. A run over the library draws for a second or two, so it
-  shouldn't show.
-- **Some brushes would exist twice.** A fast form repeats Darkly's maths, so a
-  change to one of those tips in the fork has to be made in both. `tests/tiles.rs`
-  would catch a miss.
+  nearly twice as long.
+- **Bigger GPUs are untested.** I only had this Mac. The work spreads over a GPU's
+  cores, so more of them should help.
 
 ## Found along the way
 
@@ -429,72 +362,59 @@ and spacing. The shader code copied from Darkly keeps its AGPL licence.
 
 ## Appendix: page by page
 
-The pens' times here are one page at a time, each step after the last, so they're
-slower than the overlapped times above. "Off" is the share of inked pixels more
-than 16 of 255 from Darkly's. Pages with gradients have them on. Watercolour
-and Liquify times include about 75 ms for an empty canvas.
+The first page of each entry at full size, drawing only: from its strokes to the
+finished image, without its script or the PNG.
 
-| Page | Script, s | Drawing, s | Main pens: Darkly, ms | New, ms | Times faster | Off | Other brushes, GPU: Darkly, ms | Tiles, ms | Watercolour and Liquify, ms |
-|---|---|---|---|---|---|---|---|---|---|
-| the_end | 2.2 | 8.34 | 7,994 | 52 | 153 | 0.44% |  |  |  |
-| undertide | 7.1 | 4.43 | 4,198 | 71 | 59 | 0.22% | 77 | 11 | 198 |
-| welcome_home | 1.0 | 4.38 | 4,529 | 72 | 63 | 0.76% |  |  |  |
-| dry_harbor | 0.4 | 4.06 | 3,966 | 80 | 50 | 0.01% |  |  | 89 |
-| black_halls_second_draft | 4.4 | 3.50 | 1,454 | 68 | 21 | 0.61% | 2,034 | 15 | 203 |
-| black_halls_third_draft | 9.8 | 3.49 | 1,468 | 70 | 21 | 0.61% | 1,988 | 26 | 199 |
-| moon_wake | 2.4 | 3.45 | 122 | 7 | 18 | 0.12% | 1,200 | 103 | 2,230 |
-| becoming_us | 0.6 | 3.44 | 1,578 | 46 | 34 | 0.29% |  |  | 705 |
-| door | 3.5 | 2.94 | 1,229 | 31 | 40 | 0.25% | 1,695 | 23 | 144 |
-| moonwater | 3.4 | 2.72 | 1,750 | 48 | 37 | 0.23% | 930 | 18 | 164 |
-| belfry | 0.4 | 2.45 | 758 | 15 | 50 | 0.21% | 1,589 | 20 | 120 |
-| prism_hymnal | 0.7 | 2.37 |  |  |  |  | 93 | 12 |  |
-| verdant | 0.1 | 2.35 | 691 | 14 | 51 | 0.22% | 1,536 | 20 | 125 |
-| vigil | 0.5 | 2.33 | 683 | 13 | 51 | 0.16% | 1,528 | 19 | 155 |
-| mere | 1.4 | 2.28 | 1,444 | 31 | 47 | 0.15% | 796 | 19 | 157 |
-| almanac | 0.7 | 2.16 | 668 | 15 | 45 | 0.17% | 1,357 | 19 | 129 |
-| apothecary | 0.4 | 2.05 | 688 | 16 | 44 | 0.57% | 1,249 | 18 | 139 |
-| psalter | 1.7 | 2.05 | 1,151 | 30 | 39 | 0.25% | 776 | 19 | 157 |
-| struck_names | 5.8 | 2.03 | 989 | 43 | 23 | 0.48% |  |  | 457 |
-| black_halls_first_draft | 13.3 | 1.92 | 691 | 31 | 22 | 0.67% | 1,104 | 23 | 171 |
-| warden | 0.3 | 1.90 | 649 | 15 | 43 | 0.17% | 1,134 | 16 | 128 |
-| black_glass | 2.9 | 1.84 | 1,656 | 42 | 39 | 0.19% | 78 | 13 | 166 |
-| showcase (10 pages) | 2.8 | 1.60 |  |  |  |  |  |  |  |
-| black_halls | 6.4 | 1.40 | 520 | 32 | 16 | 0.40% | 835 | 112 | 180 |
-| prism_hymnal_two | 0.5 | 0.99 |  |  |  |  |  |  |  |
-| night_almanac | 0.7 | 0.91 | 751 | 45 | 17 | 0.38% | 75 | 4 | 166 |
-| first_codex | 0.0 | 0.68 | 622 | 27 | 23 | 0.27% |  |  |  |
-| missing_pages | 2.8 | 0.61 | 572 | 46 | 12 | 0.37% |  |  |  |
-| matter_of_pyrius | 0.0 | 0.52 |  |  |  |  |  |  |  |
-| response_1 | 0.0 | 0.45 |  |  |  |  |  |  | 115 |
-| entry_18 | 0.0 | 0.37 | 377 | 28 | 13 | 0.72% |  |  |  |
-| every_way | 2.1 | 0.32 | 228 | 22 | 11 | 0.18% | 36 | 8 | 158 |
-| mikey_proofs | 0.1 | 0.16 | 88 | 6 | 14 | 0.62% | 32 | 4 |  |
-| letter_1 | 0.0 | 0.15 | 123 | 10 | 12 | 0.06% |  |  |  |
-| entry_17 | 0.0 | 0.15 | 129 | 12 | 11 | 0.56% |  |  |  |
-| loche_rules | 0.0 | 0.15 | 120 | 10 | 13 | 0.43% |  |  |  |
-| copper_letter_1 | 0.1 | 0.13 | 114 | 6 | 19 | 0.15% |  |  |  |
-| black_priests | 0.0 | 0.09 | 68 | 11 | 6 | 0.27% |  |  |  |
-| raven_constellations | 0.0 | 0.08 | 73 | 4 | 19 | 0.07% |  |  |  |
-| lang_font | 0.0 | 0.07 | 54 | 5 | 11 | 0.12% |  |  |  |
-
-The prototype couldn't run the pens end to end on the rows left blank:
-
-- matter_of_pyrius and response_1 don't come to exactly three render pixels per
-  output pixel, which the prototype assumes. The real renderer can't assume that.
-  An earlier version drew matter_of_pyrius 14 times faster.
-- The two prism_hymnal pages are mostly fills, and the showcase wasn't tried.
+| Page | Strokes | Darkly, ms | Exact tiles, ms | Now, ms | Times faster than Darkly |
+|---|---|---|---|---|---|
+| the_end | 1,693 | 8,038 | 297 | 98 | 82 |
+| prism_hymnal_three | 1,052 | 6,445 | 5,716 | 191 | 34 |
+| black_halls_second_draft | 3,535 | 5,399 | 819 | 216 | 25 |
+| welcome_home | 413 | 4,343 | 472 | 118 | 37 |
+| undertide | 324 | 4,342 | 1,245 | 230 | 19 |
+| dry_harbor | 171 | 4,309 | 1,758 | 174 | 25 |
+| becoming_us | 719 | 4,273 | 1,761 | 155 | 27 |
+| door | 2,549 | 4,123 | 487 | 151 | 27 |
+| belfry | 2,332 | 3,729 | 395 | 113 | 33 |
+| moon_wake | 692 | 3,672 | 2,571 | 689 | 5 |
+| verdant | 2,294 | 3,436 | 370 | 110 | 31 |
+| black_halls_third_draft | 3,408 | 3,308 | 902 | 245 | 14 |
+| vigil | 2,225 | 3,244 | 370 | 114 | 29 |
+| moonwater | 1,507 | 3,228 | 636 | 160 | 20 |
+| almanac | 2,092 | 3,041 | 354 | 110 | 28 |
+| apothecary | 2,471 | 2,924 | 358 | 105 | 28 |
+| prism_hymnal | 577 | 2,748 | 2,567 | 188 | 15 |
+| black_halls | 1,320 | 2,720 | 457 | 165 | 16 |
+| warden | 1,800 | 2,707 | 345 | 103 | 26 |
+| black_halls_first_draft | 1,811 | 2,665 | 405 | 135 | 20 |
+| mere | 1,257 | 2,635 | 521 | 126 | 21 |
+| psalter | 1,187 | 2,382 | 415 | 122 | 19 |
+| struck_names | 942 | 2,209 | 1,403 | 130 | 17 |
+| black_glass | 218 | 1,793 | 619 | 139 | 13 |
+| prism_hymnal_two | 3,080 | 1,399 | 861 | 75 | 19 |
+| night_almanac | 1,287 | 857 | 304 | 92 | 9 |
+| first_codex | 283 | 767 | 275 | 40 | 19 |
+| matter_of_pyrius | 3,551 | 592 | 551 | 80 | 7 |
+| missing_pages | 1,570 | 559 | 243 | 104 | 5 |
+| response_1 | 1,015 | 457 | 210 | 74 | 6 |
+| entry_18 | 4,146 | 415 | 180 | 40 | 10 |
+| every_way | 280 | 263 | 160 | 46 | 6 |
+| entry_17 | 601 | 148 | 54 | 17 | 9 |
+| loche_rules | 1,097 | 144 | 72 | 23 | 6 |
+| mikey_proofs | 1,166 | 137 | 73 | 22 | 6 |
+| letter_1 | 541 | 125 | 123 | 37 | 3 |
+| copper_letter_1 | 357 | 123 | 34 | 11 | 11 |
+| raven_constellations | 83 | 86 | 53 | 18 | 5 |
+| showcase (title page) | 117 | 80 | 50 | 20 | 4 |
+| black_priests | 111 | 74 | 40 | 15 | 5 |
+| lang_font | 213 | 61 | 29 | 10 | 6 |
 
 ## Appendix: how this was measured
 
-- Today's times are Darkly as the project runs it, with its engine already warm.
-- The prototype's times run from the canvas's strokes to PNG bytes. The 79 times
-  is 105 pages in a row, going round the 35, compared with Darkly drawing the same
-  strokes, with the Mac cool. A run of 70 just before came to 76. An earlier version
-  dropped to between 38 and 60 times when the Mac was hot or busy.
-- Each heavy page's figure is 40 copies of it in a row.
-- Ten of the 40 pages have gradients: along strokes, down them, and spreading from a
-  point. None has one straight across the page, so test pages
-  draw all four kinds: in the main pens both ways, and in Fraktur, Mezzotint,
-  Cinder, Iron Gall Quill, Airbrush and Scorch the exact way.
+- Each page was drawn a few times over, one at a time, with its engine and shaders
+  already warm, and the best time counts. The Mac was left to cool first.
+- Darkly's times and the exact tiles' are from when the exact tiles were built, on the
+  same pages and the same Mac.
+- Whole runs were timed once each, after a minute's cooling, with nothing else running.
+- GPU times are the GPU's own timestamps around each job.
 - Script times are for the entry's whole script, not only its first page.
-- The prototype was throwaway code, and isn't in the repository.

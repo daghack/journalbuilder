@@ -175,7 +175,7 @@ impl Easel {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("tiles-picture"), timestamp_writes: None });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(across, down, 1);
+            pass.dispatch_workgroups(across, down * 3, 1);
         }
         self.queue.submit([encoder.finish()]);
     }

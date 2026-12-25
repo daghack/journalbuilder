@@ -72,7 +72,7 @@ impl Colouring {
             if let Some(along) = c.along {
                 use_points = 1;
                 cell = along.cell;
-                rows = [along.first_row as u32, along.rows, 0, 0];
+                rows = [along.first_row as u32, along.rows, along.rings as u32, 0];
                 cells = along.cells;
                 points = along.points;
             }
@@ -124,7 +124,7 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
                 layout: None,
                 module: &module,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() },
                 cache: None,
             })
         };
@@ -133,7 +133,7 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
             layer: pipeline("journal-layer", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "layer_main"),
             place: pipeline("journal-place", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "place_main"),
             down: pipeline("journal-downsample", include_str!("gpu_downsample.wgsl"), "downsample_main"),
-            sheet: pipeline("journal-parchment", include_str!("gpu_parchment.wgsl"), "sheet_main"),
+            sheet: pipeline("journal-parchment", concat!(include_str!("noise.wgsl"), include_str!("gpu_parchment.wgsl")), "sheet_main"),
         });
         *cached = Some(p.clone());
         p
@@ -324,7 +324,7 @@ impl Layers {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("journal-downsample"), timestamp_writes: None });
             pass.set_pipeline(&pipes.down);
             pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(out_w.div_ceil(16), out_h.div_ceil(16), 1);
+            pass.dispatch_workgroups(out_w.div_ceil(8), out_h.div_ceil(16), 1);
         }
         queue.submit([encoder.finish()]);
         Readback::start(&device, &queue, &out, (out_w, out_h))

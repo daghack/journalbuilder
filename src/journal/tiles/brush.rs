@@ -25,10 +25,14 @@ use darkly::brush::DAB_REFERENCE_SIZE;
 use darkly::document::canvas_per_reference_px;
 use darkly::nodegraph::{exposed_port_key, ExecStep, Graph, InputSlot, NodeId, PortDef, PortDir, UnitType};
 
+use super::runs::{Packer, Run};
 use crate::journal::darkly::{time_ms, Trace, TracePoint};
 
 /// How far along a stroke Darkly's fade sensor runs, in render pixels.
 const FADE_PX: f32 = 1000.0;
+
+/// What Darkly multiplies a node's salt by to add it to a stroke's seed.
+const SALTED: u32 = 0x9E37_79B9;
 
 /// Points nearer than this are the same place to Darkly.
 const STILL_PX: f32 = 0.001;
@@ -38,11 +42,37 @@ pub type Slots = Vec<Option<ScalarValue>>;
 type Range = (f32, f32);
 type Port = PortDef<BrushWireType>;
 
+/// What a brush's dabs do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Law {
+    /// They lay ink, as Darkly's paint does: how much of a stroke builds up
+    /// where it crosses itself.
+    Paint { buildup: f32 },
+    /// They lay a colour made from their own and what's under them, as its
+    /// watercolour does: how much of the way to its own a pass of the brush
+    /// goes, and how far round a dab it picks up what's there, to its
+    /// radius.
+    Wet { deposit: f32, pickup: f32 },
+    /// They push along what's under them, as its liquify does: how far, to
+    /// how far the brush goes, and how softly.
+    Warp { strength: f32, softness: f32 },
+}
+
+impl Law {
+    /// Whether they go by the ink that's under them.
+    pub fn reads(&self) -> bool {
+        !matches!(self, Law::Paint { .. })
+    }
+}
+
 /// A brush that can be drawn in tiles.
 pub struct TileBrush {
     pub compiled: Arc<CompiledBrush>,
+    pub law: Law,
     slots: usize,
-    /// The pen's outputs that something reads.
+    /// The pen's outputs that something reads, by name, and those worked
+    /// out here.
+    pen: Vec<(String, usize)>,
     sensors: Vec<(Sensor, usize)>,
     /// Whether one of them is which way the pen's going.
     turns: bool,
@@ -53,6 +83,8 @@ pub struct TileBrush {
     /// work out for each dab.
     once: Vec<Step>,
     each: Vec<Step>,
+    /// Which of the second a dab's size comes from.
+    sizing: Vec<usize>,
     /// What a dab's record holds after what every brush's does, and what a
     /// stroke's uniforms do.
     record: Vec<Field>,
@@ -62,8 +94,6 @@ pub struct TileBrush {
     position: Read,
     scale: Read,
     opacity: Read,
-    /// How much of the stroke builds up where it crosses itself.
-    buildup: f32,
     /// What its size is given in.
     unit: UnitType,
     spacing: SpacingConfig,
@@ -74,27 +104,25 @@ pub struct TileBrush {
     pub one_colour: Option<String>,
 }
 
-/// A stroke as its dabs were placed: how many reach the render, its values
-/// for the shader's uniforms, less those every brush has, and how strongly
-/// its wash and its build-up are laid on the page.
+/// A stroke as its dabs were placed: how many reach the render, or runs of
+/// them, its values for the shader's uniforms, less those every brush has,
+/// and how it's laid on the page: how strongly its wash and its build-up
+/// are, or for a wet brush, how much a dab lays and how strongly the stroke
+/// is.
 #[derive(Default)]
 pub struct Walked {
     pub dabs: u32,
     pub uniforms: Vec<u8>,
-    pub wash: f32,
-    pub build: f32,
+    pub laid: [f32; 2],
 }
 
 impl TileBrush {
     /// The brush whose graph is `json`, in a document of `dpi`, or `None` if
-    /// it can't be drawn in tiles: it reads the page as it's drawn, or lays
-    /// its dabs down some other way than Darkly's paint does.
+    /// it can't be drawn in tiles: its dabs do something else than any
+    /// `Law`.
     pub fn new(json: &str, dpi: f32) -> Option<TileBrush> {
         let graph: Graph<BrushWireType> = serde_json::from_str(json).ok()?;
         let runner = darkly::brush::compile_graph(&graph).ok()?;
-        if !runner.can_share_submission() {
-            return None;
-        }
         let compiled = runner.compiled_brush()?;
         let plan = runner.plan();
         let paint = plan.steps.iter().find(|s| s.is_terminal)?;
@@ -102,30 +130,37 @@ impl TileBrush {
             Read::Fixed(value) => Some(value.as_f32()),
             Read::Wired { .. } => None,
         };
-        // In its other mode, a finger's, it moves the paint that's there.
-        if fixed("mode")? as i32 != 0 {
-            return None;
-        }
+        // What a node's input is wired from: which node, its type, and which
+        // of its outputs.
+        let from = |id: &NodeId, port: &str| {
+            let wire = graph.connections.iter().find(|c| c.to.node == *id && c.to.port == port)?;
+            Some((&wire.from.node, graph.nodes().get(&wire.from.node)?.type_id.as_str(), wire.from.port.as_str()))
+        };
+        let law = match paint.type_id.as_str() {
+            // (In its other mode, a finger's, paint moves what's there.)
+            "paint" if runner.can_share_submission() && fixed("mode")? as i32 == 0 => Law::Paint { buildup: fixed("buildup")?.clamp(0.0, 1.0) },
+            "watercolor" if compiled.graph_sources.is_empty() => Law::Wet { deposit: fixed("deposit")?.clamp(0.0, 1.0), pickup: fixed("pickup_size")?.clamp(0.0, 2.0) },
+            "liquify" if from(&paint.node_id, "mask").is_none() && matches!(from(&paint.node_id, "motion"), Some((_, "pen_input", "motion"))) =>
+                Law::Warp { strength: fixed("strength")?.clamp(0.0, 1.0), softness: fixed("softness")?.clamp(0.0, 1.0) },
+            _ => return None,
+        };
 
         let slot_named = |name: &str| plan.steps.iter()
             .flat_map(|s| s.output_slots.iter().map(move |(port, slot)| (s, port, *slot)))
             .find(|(s, port, _)| name == format!("n{}_{}", s.node_id.0, port))
             .map(|(_, _, slot)| slot);
         let field = |name: &str, ty: WgslType, pack: &ValuePacker| Field::new(slot_named(name)?, name, ty, pack);
-        let record: Vec<Field> = compiled.dab_layout.iter().skip(INTRINSIC_DAB_HEADER_FIELDS)
+        // (A warp's dabs are only ever in runs, which have all it needs.)
+        let held = if let Law::Warp { .. } = law { 0 } else { compiled.dab_layout.len() };
+        let record: Vec<Field> = compiled.dab_layout.iter().take(held).skip(INTRINSIC_DAB_HEADER_FIELDS)
             .map(|f| field(&f.name, f.ty, &f.pack)).collect::<Option<_>>()?;
         let uniforms: Vec<Field> = compiled.uniform_layout.iter()
             .map(|f| field(&f.name, f.ty, &f.pack)).collect::<Option<_>>()?;
         let [position, scale, opacity] = ["position", "size", "opacity"].map(|port| read(&graph, paint, port));
 
-        // What a node's input is wired from: which node, and its type.
-        let from = |id: &NodeId, port: &str| {
-            let wire = graph.connections.iter().find(|c| c.to.node == *id && c.to.port == port)?;
-            Some((&wire.from.node, graph.nodes().get(&wire.from.node)?.type_id.as_str()))
-        };
-        let one_colour = from(&paint.node_id, "rgba").filter(|(_, of)| *of == "stamp")
-            .and_then(|(tip, _)| from(tip, "color")).filter(|(_, of)| *of == "paint_color")
-            .map(|(colour, _)| format!("n{}_color", colour.0))
+        let one_colour = from(&paint.node_id, "rgba").filter(|(_, of, _)| *of == "stamp")
+            .and_then(|(tip, ..)| from(tip, "color")).filter(|(_, of, _)| *of == "paint_color")
+            .map(|(colour, ..)| format!("n{}_color", colour.0))
             .filter(|name| compiled.uniform_layout.iter().any(|f| f.name == *name));
 
         // Only what's read matters, back from what's held and laid down.
@@ -166,8 +201,19 @@ impl TileBrush {
                 once.push(step);
             }
         }
+        let mut sizing = Vec::new();
+        let mut read: Vec<usize> = scale.slot().into_iter().collect();
+        for (i, step) in each.iter().enumerate().rev() {
+            if step.outputs().any(|slot| read.contains(&slot)) {
+                sizing.push(i);
+                read.extend(step.inputs());
+            }
+        }
+        sizing.reverse();
         Some(TileBrush {
             slots: plan.slot_count,
+            pen: pen.iter().map(|(port, slot)| (port.to_string(), *slot)).collect(),
+            sizing,
             turns: pen.iter().any(|(port, _)| *port == "drawing_angle"),
             sensors,
             colour: given("paint_color").first().map(|(_, slot)| *slot),
@@ -179,7 +225,7 @@ impl TileBrush {
             position,
             scale,
             opacity,
-            buildup: fixed("buildup")?.clamp(0.0, 1.0),
+            law,
             unit: size_unit(&graph)?,
             spacing: brush_settings::spacing_config(&graph, canvas_per_reference_px(dpi)),
             turn_rate: brush_settings::stamp_angle_rate(&graph),
@@ -194,6 +240,78 @@ impl TileBrush {
     /// `out`, calling `kept` with where each is and how far it reaches.
     /// `slots` is room to work in.
     pub fn walk(&self, stroke: &Trace, size: f32, render: (u32, u32), slots: &mut Slots, out: &mut Vec<u8>, mut kept: impl FnMut([f32; 2], f32)) -> Walked {
+        let base = self.begin(stroke, size, slots);
+        let mut dabs = 0;
+        self.place(&stroke.points, |info, dab| {
+            for (sensor, slot) in &self.sensors {
+                slots[*slot] = Some(sensor(info));
+            }
+            for step in &self.each {
+                step.work(slots, &DabContext { brush: self, seed: stroke.seed, dab, base });
+            }
+            let at = self.position.value(slots).as_vec2();
+            let radius = self.radius(base, self.scale.number(slots));
+            let reach = self.reach(radius);
+            if on_render(at, reach, render) {
+                let start = out.len();
+                pack_intrinsic_dab_header(out, at, reach, radius);
+                self.record.iter().for_each(|field| field.write(slots, out));
+                out.resize(start + self.compiled.dab_record_size, 0);
+                kept(at, reach);
+                dabs += 1;
+            }
+            radius * 2.0
+        });
+        self.walked(base, slots, dabs)
+    }
+
+    /// `walk`, for a brush whose dabs' records can be made on the GPU
+    /// (`from_run`): writes `Run`s to `out` in place of them, and calls
+    /// `kept` with each and how far its dabs reach.
+    pub fn walk_in_runs(&self, stroke: &Trace, size: f32, render: (u32, u32), slots: &mut Slots, out: &mut Vec<u8>, mut kept: impl FnMut(&Run, f32)) -> Walked {
+        let base = self.begin(stroke, size, slots);
+        let pressure_slot = self.pen.iter().find(|(port, _)| port == "pressure").map(|(_, slot)| *slot);
+        let mut runs = 0;
+        let mut packer = Packer::new(stroke.seed, base * DAB_REFERENCE_SIZE as f32, self.law.reads());
+        // The farthest the brush has gone from a dab to the next, or could
+        // have.
+        let mut farthest = 0.0f32;
+        let mut keep = |run: Option<Run>, farthest: f32, out: &mut Vec<u8>| {
+            let Some(run) = run else { return };
+            out.extend_from_slice(bytemuck::bytes_of(&run));
+            // As far as it lays anything, or goes by anything there.
+            let widest = run.widest();
+            kept(&run, match self.law {
+                Law::Paint { .. } => self.reach(widest),
+                Law::Wet { pickup, .. } => self.reach(widest).max((pickup * widest).max(0.5) * std::f32::consts::SQRT_2),
+                Law::Warp { strength, .. } => self.reach(widest) + farthest * strength + 1.5,
+            });
+            runs += 1;
+        };
+        self.place_simply(&stroke.points, |at, pressure, dab| {
+            if let Some(slot) = pressure_slot {
+                slots[slot] = Some(ScalarValue::Scalar(pressure));
+            }
+            for step in &self.sizing {
+                self.each[*step].work(slots, &DabContext { brush: self, seed: stroke.seed, dab, base });
+            }
+            let radius = self.radius(base, self.scale.number(slots));
+            if on_render(at, self.reach(radius), render) {
+                keep(packer.add([at[0], at[1], radius, pressure], dab), farthest, out);
+            } else {
+                keep(packer.end(), farthest, out);
+            }
+            farthest = farthest.max(self.spacing.distance(radius * 2.0));
+            radius * 2.0
+        });
+        keep(packer.end(), farthest, out);
+        self.walked(base, slots, runs)
+    }
+
+    /// Get `slots` ready for a stroke, for a brush `size` pixels across, with
+    /// all that's the same along it, and give back its size as its graph
+    /// takes it.
+    fn begin(&self, stroke: &Trace, size: f32, slots: &mut Slots) -> f32 {
         let base = self.unit.from_display(size);
         slots.clear();
         slots.resize(self.slots, None);
@@ -208,36 +326,68 @@ impl TileBrush {
         for step in &self.once {
             step.work(slots, &DabContext { brush: self, seed: stroke.seed, dab: 0, base });
         }
-        let mut dabs = 0;
-        self.place(&stroke.points, |info, dab| {
-            for (sensor, slot) in &self.sensors {
-                slots[*slot] = Some(sensor(info));
-            }
-            for step in &self.each {
-                step.work(slots, &DabContext { brush: self, seed: stroke.seed, dab, base });
-            }
-            let at = self.position.value(slots).as_vec2();
-            let radius = self.radius(base, self.scale.number(slots));
-            let reach = radius * self.compiled.brush_extent_factor + self.compiled.brush_extent_extra_px;
-            if at[0] + reach > 0.0 && at[1] + reach > 0.0 && at[0] - reach < render.0 as f32 && at[1] - reach < render.1 as f32 {
-                let start = out.len();
-                pack_intrinsic_dab_header(out, at, reach, radius);
-                self.record.iter().for_each(|field| field.write(slots, out));
-                out.resize(start + self.compiled.dab_record_size, 0);
-                kept(at, reach);
-                dabs += 1;
-            }
-            radius * 2.0
-        });
+        base
+    }
+
+    /// What there is of a stroke once so many of its dabs, or runs of them,
+    /// are placed, for a brush of size `base`.
+    fn walked(&self, base: f32, slots: &Slots, dabs: u32) -> Walked {
         let opacity = self.opacity.number(slots).clamp(0.0, 1.0);
         let mut uniforms = Vec::with_capacity(self.compiled.uniform_size);
         self.uniforms.iter().for_each(|field| field.write(slots, &mut uniforms));
-        Walked {
-            dabs,
-            uniforms,
-            wash: if self.buildup < 1.0 { opacity } else { 0.0 },
-            build: if self.buildup > 0.0 { opacity } else { 0.0 },
+        let laid = match self.law {
+            Law::Paint { buildup } => [if buildup < 1.0 { opacity } else { 0.0 }, if buildup > 0.0 { opacity } else { 0.0 }],
+            // (As `StrokeEngine` has it: how many dabs a pass is.)
+            Law::Wet { deposit, .. } => {
+                let across = base * DAB_REFERENCE_SIZE as f32 * canvas_per_reference_px(self.dpi);
+                [1.0 - (1.0 - deposit).powf(1.0 / (across / self.spacing.distance(across)).max(1.0)), opacity]
+            }
+            Law::Warp { .. } => [1.0; 2],
+        };
+        Walked { dabs, uniforms, laid }
+    }
+
+    /// How far a dab so big reaches from where it is.
+    fn reach(&self, radius: f32) -> f32 {
+        radius * self.compiled.brush_extent_factor + self.compiled.brush_extent_extra_px
+    }
+
+    /// The names in a dab's record, after what every brush's has, of what a
+    /// dab has of its own, and doesn't share with the rest of its stroke.
+    /// `None` if they aren't as expected.
+    pub fn of_a_dab(&self) -> Option<Vec<&str>> {
+        let text = self.compiled.stroke_wgsl.split_once("\nstruct DabRecord {\n")?.1.split_once("\n}")?.0;
+        let names: Vec<&str> = text.lines().skip(3).map(|line| line.split(':').next().unwrap_or_default().trim()).collect();
+        let made = self.from_run()?;
+        (names.len() == made.len()).then(|| names.into_iter().zip(made).filter(|(_, made)| made != "run.size").map(|(name, _)| name).collect())
+    }
+
+    /// What a dab's record holds after what every brush's does, each as WGSL
+    /// that works it out from the run it's in (`quick.wgsl`), or `None` if
+    /// something isn't in one.
+    pub fn from_run(&self) -> Option<Vec<String>> {
+        let pen = |slot: usize| self.pen.iter().find(|(_, s)| *s == slot).map(|(port, _)| port.as_str());
+        if !matches!(self.position, Read::Wired { slot, ranges: None, .. } if pen(slot) == Some("position")) {
+            return None;
         }
+        // (`place_simply` has no more of the pen for a dab's size.)
+        let mut sized_by = self.sizing.iter().flat_map(|step| self.each[*step].inputs()).chain(self.scale.slot()).filter_map(pen);
+        if sized_by.any(|port| port != "pressure") {
+            return None;
+        }
+        self.record.iter().map(|field| match pen(field.slot) {
+            Some("position") => Some("at".to_string()),
+            Some("pressure") => Some("pressure".to_string()),
+            Some(_) => None,
+            None if self.size == Some(field.slot) => Some("run.size".to_string()),
+            None => self.once.iter().chain(&self.each).find(|step| step.out == Some(field.slot)).and_then(|step| match (&step.work, step.reads.first()) {
+                (Work::Random(salt), Some(Read::Fixed(mode))) => {
+                    let dab = if mode.as_f32() as i32 == 1 { "0u" } else { "dab" };
+                    Some(format!("random_number(run.seed + {}u, {dab})", salt.wrapping_mul(SALTED)))
+                }
+                _ => None,
+            }),
+        }).collect()
     }
 
     /// `read_mirror_terminal::effective_radius`.
@@ -292,6 +442,39 @@ impl TileBrush {
             last = Some(info);
         }
     }
+
+    /// `place`, for brushes that only need where a dab is and the pen's
+    /// pressure there.
+    fn place_simply(&self, points: &[TracePoint], mut dab: impl FnMut([f32; 2], f32, u32) -> f32) {
+        let mut placed = 0;
+        let mut put = |at: [f32; 2], pressure: f32| {
+            placed += 1;
+            self.spacing.distance(dab(at, pressure, placed - 1))
+        };
+        let Some(first) = points.first() else { return };
+        put([first.at.x, first.at.y], first.pressure);
+        let mut leftover = 0.0f32;
+        for (from, to) in points.iter().zip(&points[1..]) {
+            let ([x, y], [across, down]) = ([from.at.x, from.at.y], [to.at.x - from.at.x, to.at.y - from.at.y]);
+            // (Any other way of working it out can come to a hair more or
+            // less, and to a dab more or fewer at the end.)
+            let length = across.hypot(down);
+            if length >= STILL_PX {
+                let mut along = leftover;
+                while along < length {
+                    let t = along / length;
+                    along += put([x + across * t, y + down * t], from.pressure + (to.pressure - from.pressure) * t);
+                }
+                leftover = along - length;
+            }
+        }
+    }
+}
+
+/// Whether anything within `reach` of a place is on a render of so many
+/// pixels.
+fn on_render(at: [f32; 2], reach: f32, render: (u32, u32)) -> bool {
+    at[0] + reach > 0.0 && at[1] + reach > 0.0 && at[0] - reach < render.0 as f32 && at[1] - reach < render.1 as f32
 }
 
 /// `stroke_engine::advance_stamp_angle`: which way the tip faces, turned
@@ -536,7 +719,7 @@ impl Step {
             }
             Work::Random(salt) => {
                 let once = number(0) as i32 == 1;
-                Some(random(dab.seed.wrapping_add(salt.wrapping_mul(0x9E37_79B9)), if once { 0 } else { dab.dab }))
+                Some(random(dab.seed.wrapping_add(salt.wrapping_mul(SALTED)), if once { 0 } else { dab.dab }))
             }
             Work::Darklys(node) => {
                 let values: Vec<Option<ScalarValue>> = self.reads.iter().zip(&node.inputs)
@@ -680,6 +863,27 @@ pub mod tests {
     }
 
     #[test]
+    fn dabs_go_in_the_same_places_the_simple_way() {
+        let graph = &builtins()["Ink Pen"];
+        let brush = TileBrush::new(&graph.graph_at(1.0), 100.0).unwrap();
+        for seed in 0..200 {
+            // Strokes that end just where a dab would go, or nearly.
+            let turn = Vec2::new((seed as f32 * 0.7).cos(), (seed as f32 * 0.7).sin());
+            let points: Vec<TracePoint> = (0..40).map(|i| TracePoint { at: Vec2::splat(300.0) + turn * i as f32 * (1.0 + (seed / 40) as f32), pressure: 0.5, strength: 1.0, along: 0.0, down: 0.0 }).collect();
+            let (mut one, mut other) = (Vec::new(), Vec::new());
+            brush.place(&points, |info, dab| {
+                one.push((info.pos, info.pressure, dab));
+                1.0
+            });
+            brush.place_simply(&points, |at, pressure, dab| {
+                other.push((at, pressure, dab));
+                1.0
+            });
+            assert_eq!(one, other, "{seed}");
+        }
+    }
+
+    #[test]
     fn dabs_come_out_as_darklys_runner_makes_them() {
         let (render, dpi) = ((400, 280), 100.0);
         let (mut tiled, mut left) = (Vec::new(), Vec::new());
@@ -719,6 +923,10 @@ pub mod tests {
                         pack_intrinsic_dab_header(&mut theirs, at, reach, radius);
                         pack_dab_record(&brush.compiled, &held, &mut theirs);
                         theirs.resize(start + brush.compiled.dab_record_size, 0);
+                        if matches!(brush.law, Law::Warp { .. }) {
+                            // (How far each has come is told from the places.)
+                            theirs[start + 16..].fill(0);
+                        }
                     }
                     radius * 2.0
                 });

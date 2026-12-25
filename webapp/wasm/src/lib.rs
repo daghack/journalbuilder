@@ -20,7 +20,7 @@
 //! `readBrush` and `writeBrush`.
 
 use scribe::journal::brushes;
-use scribe::journal::darkly;
+use scribe::journal::darkly::{self, StrokesBy};
 use scribe::journal::fonts::FontBook;
 use scribe::journal::pdf::PdfWriter;
 use scribe::journal::publish::{self, Render, Stitch};
@@ -755,7 +755,7 @@ impl RenderOptions {
             return Err(JsError::new(&format!("scale must be more than 0 and at most 4, got {}", options.scale)));
         }
         let stitch = options.stitch.map(|stitch| stitch.parse()).transpose().map_err(|e: String| JsError::new(&e))?;
-        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment, tiles: options.tiles }, stitch))
+        Ok((Render { scale: options.scale, supersample: options.supersample.max(1.0), parchment: options.parchment, strokes_by: if options.tiles { StrokesBy::Tiles } else { StrokesBy::Darkly } }, stitch))
     }
 }
 

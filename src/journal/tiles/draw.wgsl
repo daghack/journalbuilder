@@ -38,14 +38,15 @@ fn stroke_laid(stroke: vec4<u32>, pass_ink: u32) -> u32 {
     return pack4x8unorm(ink);
 }
 
-@compute @workgroup_size(16, 16)
+@compute @workgroup_size(24, 8)
 fn tiles_main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-    let n = wg.x + wg.y * job.across;
+    // A tile takes three workgroups, one above another.
+    let n = wg.x / 3u + wg.y * job.across;
     if (n >= job.tiles) {
         return;
     }
     let tile = data[job.first + n];
-    let px = vec2<u32>(tile.x & 0xffffu, tile.x >> 16u) * 16u + lid.xy;
+    let px = vec2<u32>(tile.x & 0xffffu, tile.x >> 16u) * 24u + vec2<u32>(lid.x, wg.x % 3u * 8u + lid.y);
     if (any(px >= job.size)) {
         return;
     }
@@ -91,6 +92,9 @@ fn tiles_main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id
     ink = stroke_laid(stroke, ink);
     if ((tile.w & CLOSES) != 0u) {
         page_now = pass_laid(pass_now, ink, page_now, px);
+        if ((tile.w & CLEARS) != 0u) {
+            waiting[at] = 0u;
+        }
     } else {
         waiting[at] = ink;
     }
