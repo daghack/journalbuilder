@@ -98,16 +98,12 @@ fn write_error(path: &str, e: impl std::fmt::Display) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn canvas_images(pages: &[FinishedPage], engine: &mut DarklyEngine, dir: &str, render: &Render) -> Result<(), String> {
     let mut progress = Progress::new("Rendering", pages.len());
-    // Each canvas comes back from the GPU, and is saved, while the next
-    // one's strokes are drawn.
     // With anything having happened to the page, where the canvas's pixels
     // are, which of the page's canvases it is, what happened, and the page's
     // region.
     type Damaged<'a> = Option<((i64, i64), usize, &'a [Effect], Aabb)>;
-    let mut previous: Option<(String, darkly::Rendered, Damaged)> = None;
     let scale = render.scale;
-    let save = |(filename, rendered, damaged): (String, darkly::Rendered, Damaged)| -> Result<(), String> {
-        let mut image = darkly::block_on(rendered.image())?;
+    let save = |(filename, mut image, damaged): (String, RgbaImage, Damaged)| {
         if let Some((at, n, effects, region)) = damaged {
             // It happens to each canvas's ink; what marks the paper goes on
             // the first, under the rest.
@@ -115,23 +111,34 @@ pub fn canvas_images(pages: &[FinishedPage], engine: &mut DarklyEngine, dir: &st
         }
         image.save(&filename).map_err(|e| write_error(&filename, e))
     };
-    for page in pages {
-        let region = if page.effects.is_empty() { None } else { page.region() };
-        for (n, (label, canvas)) in page.canvases.iter().enumerate() {
-            progress.start(&format!("{} {}", page.label, label));
-            let filename = format!("{}/darkly_{}_{}.png", dir, page.label, label);
-            let rendered = darkly::block_on(darkly::render_started(canvas, engine, render.scale, render.supersample, render.strokes_by, &mut |_| {}))?;
-            let damaged = region.map(|region| (canvas.render_origin(render.scale), n, &page.effects[..], region));
-            if let Some(before) = previous.replace((filename, rendered, damaged)) {
-                save(before)?;
+    // Each canvas comes back from the GPU while the next one's strokes are
+    // drawn, and is saved on a thread of its own.
+    std::thread::scope(|scope| {
+        let (to_save, images) = std::sync::mpsc::sync_channel(1);
+        let saving = scope.spawn(move || images.into_iter().try_for_each(save));
+        let finish = |(filename, rendered, damaged): (String, darkly::Rendered, _)| {
+            let image = darkly::block_on(rendered.image())?;
+            to_save.send((filename, image, damaged)).map_err(|_| "pages can't be saved".to_string())
+        };
+        let mut previous = None;
+        let drawn = pages.iter().try_for_each(|page| {
+            let region = if page.effects.is_empty() { None } else { page.region() };
+            for (n, (label, canvas)) in page.canvases.iter().enumerate() {
+                progress.start(&format!("{} {}", page.label, label));
+                let filename = format!("{}/darkly_{}_{}.png", dir, page.label, label);
+                let rendered = darkly::block_on(darkly::render_started(canvas, engine, render.scale, render.supersample, render.strokes_by, &mut |_| {}))?;
+                let damaged = region.map(|region| (canvas.render_origin(render.scale), n, &page.effects[..], region));
+                if let Some(before) = previous.replace((filename, rendered, damaged)) {
+                    finish(before)?;
+                }
             }
-        }
-        progress.step();
-    }
-    if let Some(last) = previous {
-        save(last)?;
-    }
-    Ok(())
+            progress.step();
+            Ok(())
+        }).and_then(|()| previous.map_or(Ok(()), &finish));
+        drop(to_save);
+        // Why one couldn't be saved comes first: it's what stopped the rest.
+        saving.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)).and(drawn)
+    })
 }
 
 /// Each page's image (see `page_image`) handed in turn to `each` with the
