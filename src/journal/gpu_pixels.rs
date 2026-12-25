@@ -124,7 +124,7 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
                 layout: None,
                 module: &module,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() },
                 cache: None,
             })
         };
@@ -324,7 +324,7 @@ impl Layers {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("journal-downsample"), timestamp_writes: None });
             pass.set_pipeline(&pipes.down);
             pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(out_w.div_ceil(16), out_h.div_ceil(16), 1);
+            pass.dispatch_workgroups(out_w.div_ceil(8), out_h.div_ceil(16), 1);
         }
         queue.submit([encoder.finish()]);
         Readback::start(&device, &queue, &out, (out_w, out_h))

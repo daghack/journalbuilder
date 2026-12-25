@@ -85,6 +85,45 @@ fn strokes_reach_past_the_tallest_page() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Pages come out the same whether the GPU filters them down or the CPU
+/// does, however finely they were drawn.
+#[test]
+fn the_gpu_filters_pages_as_the_cpu_does() {
+    if !Command::new(BIN).arg("--check-gpu").output().unwrap().status.success() {
+        eprintln!("skipping: no GPU for Darkly");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("scribe-journalbuild-filter-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let journal = dir.join("filter");
+    write_journal(&journal, &[("filter", r##"
+        let canvas = new_canvas();
+        for i in 0..12 {
+            let style = new_style(new_brush_style(if i % 2 == 0 { "#9b2318" } else { "#23407a80" }, "Ink Pen", #{ brush_size: 1.0 + i }), new_handwriting_style());
+            canvas.add(new_polyline([vec2(3.0, 5.0 + 11.0 * i), vec2(140.0, 130.0 - 9.0 * i), vec2(211.0, 7.0 * i)]), style);
+        }
+        journal_entry.add(new_page(#{ size: vec2(213.0, 137.0) }).add(canvas));
+    "##)]);
+    // (Seven times is more than the GPU's filter shares its sums for.)
+    for finer in ["1.5", "3", "7"] {
+        let [gpu, cpu] = [false, true].map(|cpu| {
+            let out = dir.join(if cpu { "cpu" } else { "gpu" });
+            let mut run = Command::new(BIN);
+            if cpu {
+                run.env("JOURNAL_CPU_PIXELS", "1");
+            }
+            let run = run.arg(&journal).args(["--renderer", "darkly", "--supersample", finer, "--output-dir"]).arg(&out).output().unwrap();
+            assert!(run.status.success(), "{}: {}", finer, String::from_utf8_lossy(&run.stderr));
+            image::open(out.join("filter/darkly_page_0_0.png")).unwrap().to_rgba8()
+        });
+        assert_eq!((gpu.dimensions(), cpu.dimensions()), ((213, 137), (213, 137)));
+        assert!(gpu.pixels().filter(|p| p[3] > 0).count() > 5000, "it's drawn on");
+        let most = gpu.as_raw().iter().zip(cpu.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(most <= 1, "{} times as fine: off by {}", finer, most);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn entries_run_side_by_side_but_speak_in_order() {
     let dir = std::env::temp_dir().join(format!("scribe-journalbuild-order-{}", std::process::id()));
