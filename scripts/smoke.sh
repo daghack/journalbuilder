@@ -129,9 +129,12 @@ else
 render fixture smoke/darkly_page_0_0.png smoke/darkly_page_1_0.png smoke/darkly_page_1_1.png smoke/darkly_lock_maze.png smoke/darkly_art_0.png \
 	smoke/darkly_art_0_0_0.png smoke/darkly_art_1_1_0.png smoke/darkly_book_0_0.png smoke/darkly_book_1_0.png \
 	-- smoke --journals-dir tests/smoke_journals --strict-glyphs
-# Strokes drawn one at a time by Darkly's engine, not in tiles.
-render fixture-darkly smoke/darkly_page_0_0.png smoke/darkly_art_0.png \
-	-- smoke --journals-dir tests/smoke_journals --renderer darkly
+# Strokes drawn in tiles with Darkly's own shaders, and one at a time by its
+# engine.
+for renderer in exact darkly; do
+	render "fixture-$renderer" smoke/darkly_page_0_0.png smoke/darkly_art_0.png \
+		-- smoke --journals-dir tests/smoke_journals --renderer "$renderer"
+done
 render fixture-supersampled smoke/darkly_page_0_0.png \
 	-- smoke --journals-dir tests/smoke_journals --page 0 --supersample 2
 # Pages on parchment: one image per page, split and typeset pages included.

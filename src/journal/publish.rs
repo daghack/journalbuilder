@@ -12,7 +12,7 @@ use super::damage::{self, Effect};
 use super::paths::trim_decimals;
 use super::canvas::{Frame, StrokeColor};
 use super::compose::{self, Placed};
-use super::darkly;
+use super::darkly::{self, StrokesBy};
 use super::pdf::PdfWriter;
 #[cfg(not(target_arch = "wasm32"))]
 use super::progress::Progress;
@@ -30,9 +30,8 @@ pub struct Render {
     pub supersample: f32,
     /// Whether page images and PDFs are drawn on parchment.
     pub parchment: bool,
-    /// Whether strokes are drawn in tiles, where they can be, rather than
-    /// one at a time by Darkly's engine (see `tiles`).
-    pub tiles: bool,
+    /// What draws strokes.
+    pub strokes_by: StrokesBy,
 }
 
 /// Which pages go together in one image.
@@ -121,7 +120,7 @@ pub fn canvas_images(pages: &[FinishedPage], engine: &mut DarklyEngine, dir: &st
         for (n, (label, canvas)) in page.canvases.iter().enumerate() {
             progress.start(&format!("{} {}", page.label, label));
             let filename = format!("{}/darkly_{}_{}.png", dir, page.label, label);
-            let rendered = darkly::block_on(darkly::render_started(canvas, engine, render.scale, render.supersample, render.tiles, &mut |_| {}))?;
+            let rendered = darkly::block_on(darkly::render_started(canvas, engine, render.scale, render.supersample, render.strokes_by, &mut |_| {}))?;
             let damaged = region.map(|region| (canvas.render_origin(render.scale), n, &page.effects[..], region));
             if let Some(before) = previous.replace((filename, rendered, damaged)) {
                 save(before)?;
@@ -400,7 +399,7 @@ pub async fn page_started(page: &FinishedPage, engine: &mut DarklyEngine, render
         frame = frame.or(canvas.frame().copied());
         region.merge(&canvas.region());
         let mut canvas_progress = |done: f32| progress((n as f32 + done) / count as f32);
-        let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, render.tiles, &mut canvas_progress).await?;
+        let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, render.strokes_by, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
     Ok(StartedPage { canvases: started, frame, label: page.label.clone(), scale, parchment: render.parchment, paper: page.paper.unwrap_or_default(), effects: page.effects.clone(), region })

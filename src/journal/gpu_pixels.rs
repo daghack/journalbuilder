@@ -72,7 +72,7 @@ impl Colouring {
             if let Some(along) = c.along {
                 use_points = 1;
                 cell = along.cell;
-                rows = [along.first_row as u32, along.rows, 0, 0];
+                rows = [along.first_row as u32, along.rows, along.rings as u32, 0];
                 cells = along.cells;
                 points = along.points;
             }
@@ -133,7 +133,7 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
             layer: pipeline("journal-layer", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "layer_main"),
             place: pipeline("journal-place", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "place_main"),
             down: pipeline("journal-downsample", include_str!("gpu_downsample.wgsl"), "downsample_main"),
-            sheet: pipeline("journal-parchment", include_str!("gpu_parchment.wgsl"), "sheet_main"),
+            sheet: pipeline("journal-parchment", concat!(include_str!("noise.wgsl"), include_str!("gpu_parchment.wgsl")), "sheet_main"),
         });
         *cached = Some(p.clone());
         p

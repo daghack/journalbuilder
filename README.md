@@ -32,8 +32,10 @@ Useful flags (`journalbuild` with no arguments lists them all):
 - `--entry letter_1,response_1`: only these entries.
 - `--page 0,maze`: only these pages of each entry, by index or name.
 - `--scale 0.25`: smaller output, much faster to render.
-- `--renderer darkly`: draw strokes one at a time, with Darkly's own engine,
-  instead of many at once in tiles. It's much slower, and comes out the same.
+- `--renderer exact`: draw every stroke with Darkly's own shaders, to the
+  pixel, instead of the quicker ones the brushes used most have, whose pixels
+  differ by a step or two here and there. `--renderer darkly` draws with
+  Darkly's own engine, a stroke at a time. Each is several times slower.
 - `--svg`: render each canvas as an SVG, and that SVG as a PNG, instead of
   with Darkly. It needs no GPU.
 - `--strict-glyphs`: fail an entry if any of its characters has no glyph,

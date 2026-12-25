@@ -227,6 +227,20 @@ const MAX_CANVAS_PX: f32 = 8192.0;
 /// filter back down to read: Lanczos-3 reaches 3 output pixels.
 const BLEED_PX: i64 = 4;
 
+/// What draws strokes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StrokesBy {
+    /// `tiles`, many at a time: the quick way, in brushes it has one for,
+    /// which can't be told from Darkly's, though it isn't the same to the
+    /// pixel.
+    #[default]
+    Tiles,
+    /// `tiles`, with every stroke the same as Darkly draws it.
+    ExactTiles,
+    /// Darkly's engine, one at a time.
+    Darkly,
+}
+
 /// Render a canvas with Darkly at `scale` pixels per canvas unit (brushes
 /// included: their sizes are in units too).
 ///
@@ -240,13 +254,13 @@ const BLEED_PX: i64 = 4;
 /// filtered back down, which smooths the aliasing Darkly produces for brush
 /// marks thinner than about a pixel.
 ///
-/// With `tiles`, strokes are drawn by `tiles` where they can be, and only the
-/// rest by Darkly's engine.
+/// Strokes are drawn by `by`, where it can draw them, and the rest by
+/// Darkly's engine.
 ///
 /// Each stroke is drawn with its own brush; panics if a stroke has none.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn render(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, tiles: bool) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
-    block_on(render_async(canvas, engine, scale, supersample, tiles, &mut |_| {}))
+pub fn render(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, by: StrokesBy) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
+    block_on(render_async(canvas, engine, scale, supersample, by, &mut |_| {}))
         .unwrap_or_else(|e| panic!("{}", e))
 }
 
@@ -254,8 +268,8 @@ pub fn render(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersampl
 /// `progress` called with how far through it is, from 0 to 1: drawing the
 /// strokes takes it to `STROKES_SHARE`, reading back and filtering the rest.
 /// Fails if the GPU does (see `gpu_failure`).
-pub async fn render_async(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, tiles: bool, progress: &mut dyn FnMut(f32)) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>, String> {
-    let rendered = render_started(canvas, engine, scale, supersample, tiles, progress).await?.image().await?;
+pub async fn render_async(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, by: StrokesBy, progress: &mut dyn FnMut(f32)) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>, String> {
+    let rendered = render_started(canvas, engine, scale, supersample, by, progress).await?.image().await?;
     progress(1.0);
     Ok(rendered)
 }
@@ -279,7 +293,7 @@ impl Rendered {
 /// `render_async` up to its strokes being drawn and the GPU being sent the
 /// rest: the image comes back while the CPU gets on with the next thing.
 /// `progress` goes up to `STROKES_SHARE`.
-pub async fn render_started(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, tiles: bool, progress: &mut dyn FnMut(f32)) -> Result<Rendered, String> {
+pub async fn render_started(canvas: &Canvas, engine: &mut DarklyEngine, scale: f32, supersample: f32, by: StrokesBy, progress: &mut dyn FnMut(f32)) -> Result<Rendered, String> {
     // The page this canvas is (a tile of), as its own render would size it.
     let (page_origin, extents, tile) = match canvas.frame() {
         Some(frame) => (frame.page.mins, frame.page_extents(), Some(frame)),
@@ -308,10 +322,10 @@ pub async fn render_started(canvas: &Canvas, engine: &mut DarklyEngine, scale: f
     resize_canvas(engine, (rx1 - rx0) as u32, (ry1 - ry0) as u32);
     let down = supersampled.then(|| Down { src_origin: (rx0, ry0), k, out_origin: (x0, y0), out_size: ((x1 - x0) as u32, (y1 - y0) as u32) });
     let view = View { page_origin, offset: (rx0 as f32, ry0 as f32), ratio, brush_scale: scale * k.0.max(k.1) as f32 };
-    if tiles && let Some(rendered) = render_canvas(canvas, engine, view, down.as_ref(), true, progress).await? {
+    if by != StrokesBy::Darkly && let Some(rendered) = render_canvas(canvas, engine, view, down.as_ref(), by, progress).await? {
         return Ok(rendered);
     }
-    Ok(render_canvas(canvas, engine, view, down.as_ref(), false, progress).await?.expect("Darkly draws whatever it's given"))
+    Ok(render_canvas(canvas, engine, view, down.as_ref(), StrokesBy::Darkly, progress).await?.expect("Darkly draws whatever it's given"))
 }
 
 /// The Lanczos-3 kernel.
@@ -419,20 +433,20 @@ fn downsample(src: &ImageBuffer<Rgba<u8>, Vec<u8>>, src_origin: (i64, i64), k: (
 /// The render is filtered down by `down` if given (see `downsample`). The
 /// passes are put together and filtered on the GPU (`gpu_pixels`), and on
 /// the CPU only for a render too big for that, or with `JOURNAL_CPU_PIXELS`
-/// set. With `tiles`, strokes are drawn in tiles, their passes laid straight
-/// onto the ones before (see `tiles`): `None` if there are more in one than
-/// the GPU can take, when it's all to be done again without.
-async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, view: View, down: Option<&Down>, tiles: bool, progress: &mut dyn FnMut(f32)) -> Result<Option<Rendered>, String> {
+/// set. Unless `by` is Darkly, strokes are drawn in tiles, their passes laid
+/// straight onto the ones before (see `tiles`): `None` if there are more in
+/// one than the GPU can take, when it's all to be done again without.
+async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, view: View, down: Option<&Down>, by: StrokesBy, progress: &mut dyn FnMut(f32)) -> Result<Option<Rendered>, String> {
     let View { page_origin, offset, ratio, brush_scale } = view;
     let size = engine.canvas_dimensions();
-    let origin = page_origin + Vec2::new(offset.0 / ratio.x, offset.1 / ratio.y);
+    let origin = view.grid().origin;
     let view_max = origin + Vec2::new(size.0 as f32 / ratio.x, size.1 as f32 / ratio.y);
     let strokes: Vec<(&ColoredStroke, u32)> = canvas.strokes().iter().zip(canvas.stroke_seeds())
         .filter(|(stroke, _)| Canvas::stroke_reaches(stroke, origin, view_max, 0.0))
         .collect();
     let cpu = std::env::var_os("JOURNAL_CPU_PIXELS").is_some();
     let mut layers = if cpu { None } else { Layers::new(engine) };
-    let mut tiles = (tiles && layers.is_some()).then(|| Tiles::new(engine, view));
+    let mut tiles = (by != StrokesBy::Darkly && layers.is_some()).then(|| Tiles::new(engine, view, by == StrokesBy::Tiles));
     let mut pen = Pen { engine, view, loaded: None, loaded_size: None, drawn: 0, warned_colors: HashSet::new(), warned_saturation: HashSet::new() };
     let mut rendered: Option<Placed> = None;
     let mut passes = 0;
@@ -444,7 +458,7 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, view: View, d
         if let (Some(tiles), Some(layers)) = (&mut tiles, &mut layers) {
             let run = &all[next..next + all[next..].iter().take_while(|pass| tiles.takes(pass)).count()];
             if !run.is_empty() {
-                for (stroke, _) in run.iter().copied().flatten() {
+                for (stroke, _) in run.iter().copied().flatten().filter(|(stroke, _)| stroke.fill.is_none()) {
                     pen.check(stroke, stroke.style.color.gradient().is_some());
                 }
                 let drawn = tiles.draw(pen.engine, layers, run, &mut |drawn| progress(STROKES_SHARE * (done + drawn) as f32 / strokes.len() as f32)).await?;
@@ -460,7 +474,7 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, view: View, d
         next += 1;
         if pass[0].0.fill.is_some() {
             for &(stroke, seed) in pass {
-                if let Some(placed) = fill_pixels(stroke, seed, origin, ratio, size) {
+                if let Some(placed) = fill_pixels(stroke, seed, view.grid(), size) {
                     match layers.as_mut() {
                         Some(layers) => layers.place(pen.engine, &placed),
                         None => {
@@ -487,8 +501,10 @@ async fn render_canvas(canvas: &Canvas, engine: &mut DarklyEngine, view: View, d
         }
         passes += 1;
         if let Some(layers) = layers.as_mut() {
-            let along = near.map(|reach| PackedAlong::new(&along, reach));
-            layers.add(pen.engine, gradient.map(|gradient| Colorize { gradient, view, along }));
+            layers.add(pen.engine, gradient.map(|gradient| {
+                let along = near.map(|reach| PackedAlong::new(&along, reach, gradient));
+                Colorize { gradient, view, along }
+            }));
             pen.engine.remove_layer(layer).expect("Failed to remove layer");
             continue;
         }
@@ -537,7 +553,8 @@ pub(crate) struct PassColour<'a> {
 
 impl<'a> PassColour<'a> {
     pub fn new(pass: &[(&'a ColoredStroke, u32)], brush_scale: f32) -> PassColour<'a> {
-        let gradient = pass[0].0.style.color.gradient();
+        // (Fills are never drawn in white.)
+        let gradient = pass[0].0.style.color.gradient().filter(|_| pass[0].0.fill.is_none());
         // A gradient across the canvas only needs its strokes' points to
         // find their colours' jitter.
         let near = gradient.filter(|g| g.per_stroke() || pass.iter().any(|(stroke, _)| stroke.style.color_jitter.is_some()))
@@ -546,13 +563,19 @@ impl<'a> PassColour<'a> {
     }
 }
 
-/// A fill's pixels in a render of `size` pixels whose top-left corner is
-/// at `origin` on the canvas, `ratio` pixels per unit across and down.
-fn fill_pixels(stroke: &ColoredStroke, seed: u32, origin: Vec2, ratio: Vec2, size: (u32, u32)) -> Option<Placed> {
+/// A fill's pixels in a render of `size` pixels on `grid`.
+fn fill_pixels(stroke: &ColoredStroke, seed: u32, grid: Grid, size: (u32, u32)) -> Option<Placed> {
     let fill = stroke.fill.as_ref()?;
-    let rings: Vec<Vec<Vec2>> = stroke.path.flattened(0.1 / ratio.x.max(ratio.y)).into_iter().map(|(points, _)| points).collect();
+    let (rings, top, bottom) = fill_rings(stroke, grid);
+    fill::raster(&rings, fill, seed, size, grid, |p| stroke.style.fill_colour_at(p, top, bottom))
+}
+
+/// A fill's shape as rings of points, near enough together for `grid`, and
+/// its top and bottom.
+pub(crate) fn fill_rings(stroke: &ColoredStroke, grid: Grid) -> (Vec<Vec<Vec2>>, f32, f32) {
+    let rings: Vec<Vec<Vec2>> = stroke.path.flattened(0.1 / grid.ratio.x.max(grid.ratio.y)).into_iter().map(|(points, _)| points).collect();
     let (top, bottom) = rings.iter().flatten().fold((f32::MAX, f32::MIN), |(top, bottom), p| (top.min(p.y), bottom.max(p.y)));
-    fill::raster(&rings, fill, seed, size, Grid { origin, ratio }, |p| stroke.style.fill_colour_at(p, top, bottom))
+    (rings, top, bottom)
 }
 
 /// How a render sees its canvas: the pixels from `offset` on of a render of
@@ -564,6 +587,14 @@ pub(crate) struct View {
     pub offset: (f32, f32),
     pub ratio: Vec2,
     pub brush_scale: f32,
+}
+
+impl View {
+    /// Where its pixels are on the canvas.
+    pub fn grid(&self) -> Grid {
+        let View { page_origin, offset, ratio, .. } = *self;
+        Grid { origin: page_origin + Vec2::new(offset.0 / ratio.x, offset.1 / ratio.y), ratio }
+    }
 }
 
 /// One subpath of a stroke, as its pen draws it.
@@ -597,6 +628,18 @@ pub(crate) fn time_ms(i: usize) -> f64 {
     i as f64 * SAMPLE_SPACING_PX as f64 / PEN_SPEED_PX_PER_MS
 }
 
+/// How many subpaths a stroke needs before threads share them out.
+const MANY_SUBPATHS: usize = 32;
+
+/// `each` of some subpaths, with which it is, by several threads at once if
+/// there are a lot of them.
+fn of_each<T: Send, R: Send>(subpaths: Vec<T>, each: impl Fn(usize, T) -> R + Sync) -> Vec<R> {
+    if subpaths.len() < MANY_SUBPATHS {
+        return subpaths.into_iter().enumerate().map(|(i, subpath)| each(i, subpath)).collect();
+    }
+    subpaths.into_par_iter().enumerate().with_min_len(MANY_SUBPATHS / 4).map(|(i, subpath)| each(i, subpath)).collect()
+}
+
 /// What a stroke's drawn in, before any jitter: white if `white`, and black
 /// if its colour can't be read (`Pen::check` says so).
 fn stroke_colour(style: &StrokeStyle, white: bool) -> [f32; 4] {
@@ -611,15 +654,20 @@ pub(crate) fn trace(stroke: &ColoredStroke, seed: u32, white: bool, view: &View)
     let pressure_range = brush.max_pressure - brush.min_pressure;
     let colour = stroke_colour(style, white);
     let sample_spacing = SAMPLE_SPACING_PX / view.ratio.x.max(view.ratio.y);
-    let substrokes: Vec<Vec<CurveSample>> = path.to_substrokes().iter().map(|s| s.get_point_samples(sample_spacing)).collect();
+    let reach = |(top, bottom): (f32, f32), (above, below): (f32, f32)| (top.min(above), bottom.max(below));
+    let nowhere = (f32::MAX, f32::MIN);
+    let (substrokes, reaches): (Vec<Vec<CurveSample>>, Vec<_>) = of_each(path.to_substrokes(), |_, subpath| {
+        let samples = subpath.get_point_samples(sample_spacing);
+        let reaches = samples.iter().map(|s| (s.point.y, s.point.y)).fold(nowhere, reach);
+        (samples, reaches)
+    }).into_iter().unzip();
     // The whole path's top and bottom, which it pools toward and its
     // vertical gradient runs between.
-    let (top, bottom) = substrokes.iter().flatten()
-        .fold((f32::MAX, f32::MIN), |(top, bottom), s| (top.min(s.point.y), bottom.max(s.point.y)));
+    let (top, bottom) = reaches.into_iter().fold(nowhere, reach);
     // How strong its ink is along it, if its pen runs dry: its pressure
     // and opacity both.
     let ink = InkAlong::new(stroke.ink, &substrokes);
-    substrokes.into_iter().enumerate().map(|(subpath, samples)| {
+    of_each(substrokes, |subpath, samples| {
         // In a picture, each substroke is the picture's colour halfway
         // along it.
         let colour = match &style.color {
@@ -654,7 +702,7 @@ pub(crate) fn trace(stroke: &ColoredStroke, seed: u32, white: bool, view: &View)
             TracePoint { at, pressure, strength, along: i as f32 / (sample_count - 1).max(1) as f32, down }
         }).collect();
         Trace { seed, colour: if white { colour } else { shifted(colour, shift) }, shift, points }
-    }).collect()
+    })
 }
 
 /// The points a stroke is coloured from, in a gradient laid over it (or for

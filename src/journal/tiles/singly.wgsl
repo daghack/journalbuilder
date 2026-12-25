@@ -9,12 +9,13 @@
 @group(0) @binding(3) var picture_out: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(4) var picture: texture_2d<f32>;
 
-@compute @workgroup_size(16, 16)
+// (Each takes three workgroups to a tile, one above another.)
+@compute @workgroup_size(24, 8)
 fn out_main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(global_invocation_id) gid: vec3<u32>) {
     if (any(gid.xy >= place.xy)) {
         return;
     }
-    let tile = wg.y * ((place.x + 15u) / 16u) + wg.x;
+    let tile = wg.y / 3u * ((place.x + 23u) / 24u) + wg.x;
     var ink = 0u;
     // (Browsers want the shift in brackets, though wgpu doesn't.)
     if (((has[tile >> 5u] >> (tile & 31u)) & 1u) != 0u) {
@@ -23,9 +24,9 @@ fn out_main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(global_invocation_id)
     textureStore(picture_out, gid.xy, unpack4x8unorm(ink));
 }
 
-@compute @workgroup_size(16, 16)
+@compute @workgroup_size(24, 8)
 fn back_main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let px = place.zw * 16u + gid.xy;
+    let px = place.zw * 24u + gid.xy;
     if (any(px >= place.xy)) {
         return;
     }

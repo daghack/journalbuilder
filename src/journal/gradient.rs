@@ -94,18 +94,31 @@ impl Gradient {
 /// jittered, for finding both for any nearby pixel.
 pub struct Along {
     cell: f32,
+    rings: i32,
     cells: HashMap<(i32, i32), Vec<(Vec2, f32, Shift)>>,
+}
+
+/// The size of the cells to sort points into, on strokes about `reach`
+/// across, to find the nearest to a pixel, and how many rings of them to
+/// look in, counting the pixel's own: small ones, so there are few points to
+/// look at, but not many more than there are points.
+fn grid(points: &[(Vec2, f32, Shift)], reach: f32) -> (f32, i32) {
+    let most = reach.max(4.0);
+    let (least, last) = points.iter().fold((Vec2::MAX, Vec2::MIN), |(a, b), (p, ..)| (a.min(*p), b.max(*p)));
+    let area = if points.is_empty() { 0.0 } else { (last.x - least.x) * (last.y - least.y) };
+    let cell = (area / (4 * points.len().max(1)) as f32).sqrt().max(reach / 6.0).max(4.0).min(most);
+    (cell, (6.0 * most / cell).ceil() as i32)
 }
 
 impl Along {
     /// For points about `spacing` apart, on strokes about `reach` across.
     pub fn new(points: Vec<(Vec2, f32, Shift)>, reach: f32) -> Self {
-        let cell = reach.max(4.0);
+        let (cell, rings) = grid(&points, reach);
         let mut cells: HashMap<(i32, i32), Vec<(Vec2, f32, Shift)>> = HashMap::new();
         for (p, t, shift) in points {
             cells.entry(Self::key(p, cell)).or_default().push((p, t, shift));
         }
-        Along { cell, cells }
+        Along { cell, rings, cells }
     }
 
     fn key(p: Vec2, cell: f32) -> (i32, i32) {
@@ -120,7 +133,7 @@ impl Along {
         let mut best: Option<(f32, f32, Shift)> = None;
         // Rings of cells outwards, until nothing in the next ring could be
         // nearer than what's been found.
-        for ring in 0i32..6 {
+        for ring in 0..self.rings {
             if let Some((distance, _, _)) = best
                 && distance < (ring as f32 - 1.0) * self.cell {
                 break;
@@ -144,15 +157,18 @@ impl Along {
 }
 
 /// An `Along` laid out for searching on the GPU as `near` does: its cell
-/// size, its first row of cells and how many, then for each row its first
-/// cell, how many cells, and where in `cells` their entries begin, and
-/// those entries, where each cell's points start (and one more a row, where
-/// the last cell's end). A row's cells run from its first point's to its
-/// last's, so one long stroke doesn't take a whole page of them. Then the
-/// points, each cell's in the order `near` meets them, eight numbers each:
-/// x, y, t, 0, then the shift and 0.
+/// size and rings, its first row of cells and how many, then for each row
+/// its first cell, how many cells, and where in `cells` their entries begin,
+/// and those entries, where each cell's points start (and one more a row,
+/// where the last cell's end). A row's cells run from its first point's to
+/// its last's, so one long stroke doesn't take a whole page of them. Then
+/// the points, each cell's in the order `near` meets them, eight numbers
+/// each: x, y, 0, 0, then the colour of a pixel it's nearest, or for a
+/// gradient across the canvas, which only its place can say, the shift and
+/// 0.
 pub struct PackedAlong {
     pub cell: f32,
+    pub rings: i32,
     pub first_row: i32,
     pub rows: u32,
     pub cells: Vec<u32>,
@@ -160,12 +176,12 @@ pub struct PackedAlong {
 }
 
 impl PackedAlong {
-    /// As `Along::new`.
-    pub fn new(points: &[(Vec2, f32, Shift)], reach: f32) -> Self {
-        let cell = reach.max(4.0);
+    /// As `Along::new`, for strokes coloured by `gradient`.
+    pub fn new(points: &[(Vec2, f32, Shift)], reach: f32, gradient: &Gradient) -> Self {
+        let (cell, rings) = grid(points, reach);
         let keys: Vec<(i32, i32)> = points.iter().map(|(p, _, _)| Along::key(*p, cell)).collect();
         let Some((first_row, last_row)) = keys.iter().map(|(_, y)| (*y, *y)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
-            return PackedAlong { cell, first_row: 0, rows: 0, cells: Vec::new(), points: Vec::new() };
+            return PackedAlong { cell, rings, first_row: 0, rows: 0, cells: Vec::new(), points: Vec::new() };
         };
         let rows = (last_row - first_row + 1) as usize;
         let mut spans = vec![(i32::MAX, i32::MIN); rows];
@@ -196,12 +212,14 @@ impl PackedAlong {
         }
         let mut packed = vec![0.0; points.len() * 8];
         let mut placed = cells.clone();
+        let along = gradient.per_stroke();
         for (key, (p, t, shift)) in keys.iter().zip(points) {
             let at = &mut placed[entry(&cells, *key)];
-            packed[*at as usize * 8..][..8].copy_from_slice(&[p.x, p.y, *t, 0.0, shift[0], shift[1], shift[2], 0.0]);
+            let [a, b, c, d] = if along { shifted(gradient.at(*t), *shift) } else { [shift[0], shift[1], shift[2], 0.0] };
+            packed[*at as usize * 8..][..8].copy_from_slice(&[p.x, p.y, 0.0, 0.0, a, b, c, d]);
             *at += 1;
         }
-        PackedAlong { cell, first_row, rows: rows as u32, cells, points: packed }
+        PackedAlong { cell, rings, first_row, rows: rows as u32, cells, points: packed }
     }
 }
 
@@ -281,10 +299,12 @@ mod tests {
         let mut points: Vec<(Vec2, f32, Shift)> = (0..400).map(|i| (Vec2::new(i as f32 * 0.9 - 50.0, i as f32 * 0.4), i as f32 / 400.0, [1.0, 0.0, 0.0])).collect();
         points.extend((0..300).map(|i| (Vec2::new(200.0 - i as f32 * 0.7, i as f32 - 40.0), i as f32 / 300.0, [2.0, 0.5, 0.0])));
         points.push((Vec2::new(-300.0, 900.0), 0.25, [3.0, 0.0, 0.0]));
-        let (along, packed) = (Along::new(points.clone(), 9.0), PackedAlong::new(&points, 9.0));
+        let across = red_to_blue(GradientKind::Linear { from: Vec2::ZERO, to: Vec2::X });
+        let (along, packed) = (Along::new(points.clone(), 9.0), PackedAlong::new(&points, 9.0, &across));
+        assert_eq!((along.cell, along.rings), (packed.cell, packed.rings));
         let mut found = 0;
-        for y in -10..110 {
-            for x in -40..50 {
+        for y in -20..240 {
+            for x in -80..100 {
                 let row = y - packed.first_row;
                 let mut here = Vec::new();
                 if (0..packed.rows as i32).contains(&row) {
@@ -296,14 +316,17 @@ mod tests {
                     }
                 }
                 let expected: Vec<f32> = along.cells.get(&(x, y)).into_iter().flatten()
-                    .flat_map(|(p, t, shift)| [p.x, p.y, *t, 0.0, shift[0], shift[1], shift[2], 0.0]).collect();
+                    .flat_map(|(p, _, shift)| [p.x, p.y, 0.0, 0.0, shift[0], shift[1], shift[2], 0.0]).collect();
                 assert_eq!(here, expected, "cell {x}, {y}");
                 found += expected.len() / 8;
             }
         }
         assert_eq!(found, points.len());
-        assert!(packed.cells.len() < 1000, "no cells for the empty page between");
-        assert_eq!(PackedAlong::new(&[], 9.0).rows, 0);
+        assert!(packed.cells.len() < 3000, "no cells for the empty page between, but {}", packed.cells.len());
+        assert_eq!(PackedAlong::new(&[], 9.0, &across).rows, 0);
+        // Along strokes, each has the colour there.
+        let packed = PackedAlong::new(&points[..1], 9.0, &red_to_blue(GradientKind::Along));
+        assert_eq!(packed.points[4..], shifted([1.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0]));
     }
 
     #[test]

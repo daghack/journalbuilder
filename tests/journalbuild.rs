@@ -73,7 +73,7 @@ fn strokes_reach_past_the_tallest_page() {
         journal_entry.add(new_page(#{ size: vec2(40.0, 8150.0) }).add(canvas));
     "#)]);
     let out = dir.join("out");
-    for renderer in [&[][..], &["--renderer", "darkly"]] {
+    for renderer in [&[][..], &["--renderer", "exact"], &["--renderer", "darkly"]] {
         let run = Command::new(BIN).arg(&journal).args(renderer).args(["--supersample", "1", "--output-dir"]).arg(&out).output().unwrap();
         assert!(run.status.success(), "{:?}: {}", renderer, String::from_utf8_lossy(&run.stderr));
         let image = image::open(out.join("tall/darkly_page_0_0.png")).unwrap().to_rgba8();

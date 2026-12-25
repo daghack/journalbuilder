@@ -4,7 +4,9 @@
 //! A fill is a stroke whose path is its shape: closed rings, inside by the
 //! nonzero rule (`path_ops::region` makes them). Darkly draws pen strokes;
 //! a fill's pixels are worked out here, on the render's own pixel grid, and
-//! laid over the strokes drawn before it (`darkly::render_canvas`).
+//! laid over the strokes drawn before it (`darkly::render_canvas`). Or the
+//! GPU works them out, where strokes are drawn in tiles: `tiles/fills.wgsl`
+//! has the same as `raster`. Keep the two in step.
 
 use image::RgbaImage;
 use noise::{NoiseFn, Perlin};
@@ -79,7 +81,11 @@ const GRAIN_SAMPLES: usize = 64;
 /// A ragged edge's scales of noise, as multiples of how ragged it is.
 const RAGGED_OCTAVES: [(f64, f64); 3] = [(4.0, 0.55), (1.6, 0.3), (0.6, 0.15)];
 /// The grain's own seed: the paper's, the same under every fill.
-const GRAIN_SEED: u32 = 0x9a1e;
+pub(crate) const GRAIN_SEED: u32 = 0x9a1e;
+/// What a texture's noises' seeds are from its fill's: its sheen's or its
+/// mottling's, its flakes' or its blooms', and its fine wrinkles' or its
+/// drift of colour's.
+pub(crate) const TEXTURE_SEEDS: [u32; 3] = [0x51ee_7a11, 0x0f1a_6e5d, 0x3c0d_d1f7];
 
 /// How a fill's pixels map to the canvas: pixel `q`'s centre is at
 /// `origin + (q + 0.5) / ratio` (in the shape's own place, before its
@@ -99,48 +105,82 @@ impl Grid {
     }
 }
 
+/// A fill's shape as a render has it, in the render's pixels.
+pub(crate) struct Shape {
+    /// Its edges, each from one of a ring's points to the next.
+    pub edges: Vec<(Vec2, Vec2)>,
+    /// Pixels per canvas unit; near enough the same across and down.
+    pub scale: f32,
+    /// How wide its edge fades over, and how far that wanders.
+    pub soft: f32,
+    pub ragged: f32,
+    /// How far from the edge how far that is matters: its edge's reach, and
+    /// as far in as its texture changes.
+    pub band: f32,
+    /// The pixels it could be on: the first across and down, and one past
+    /// the last.
+    pub from: (i64, i64),
+    pub to: (i64, i64),
+}
+
+impl Shape {
+    /// `rings` (closed rings, inside by the nonzero rule, in canvas units)
+    /// laid as `fill` says on a render `size` pixels big on `grid`. `None` if
+    /// none of it falls in the render.
+    pub fn new(rings: &[Vec<Vec2>], fill: &Fill, size: (u32, u32), grid: Grid) -> Option<Shape> {
+        let scale = (grid.ratio.x + grid.ratio.y) / 2.0;
+        let rings: Vec<Vec<Vec2>> = rings.iter()
+            .filter(|ring| ring.len() >= 3)
+            .map(|ring| ring.iter().map(|p| grid.to_pixels(*p + fill.offset)).collect())
+            .collect();
+        let (soft, ragged) = (fill.soft * scale, fill.ragged * scale);
+        let band = soft / 2.0 + ragged + 1.5 + fill.texture.depth() * scale;
+        let (lo, hi) = rings.iter().flatten().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        if !(lo.is_finite() && hi.is_finite()) {
+            return None;
+        }
+        let from = (((lo.x - band).floor() as i64).max(0), ((lo.y - band).floor() as i64).max(0));
+        let to = (((hi.x + band).ceil() as i64).min(size.0 as i64), ((hi.y + band).ceil() as i64).min(size.1 as i64));
+        if from.0 >= to.0 || from.1 >= to.1 {
+            return None;
+        }
+        let edges = rings.iter()
+            .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)).map(|(a, b)| (*a, *b)))
+            .filter(|(a, b)| a != b)
+            .collect();
+        Some(Shape { edges, scale, soft, ragged, band, from, to })
+    }
+
+    /// Each row of pixels from `first` up to `end`'s edges, those crossing
+    /// its middle.
+    pub fn rows(&self, first: i64, end: i64) -> Vec<Vec<u32>> {
+        let mut rows: Vec<Vec<u32>> = vec![Vec::new(); (end - first) as usize];
+        for (i, (a, b)) in self.edges.iter().enumerate() {
+            let (top, bottom) = (a.y.min(b.y), a.y.max(b.y));
+            for y in ((top - 0.5).ceil() as i64).max(first)..((bottom - 0.5).ceil() as i64).min(end) {
+                rows[(y - first) as usize].push(i as u32);
+            }
+        }
+        rows
+    }
+
+    /// Where the middle of row `y` crosses one of its edges, and which way.
+    pub fn crossing(&self, y: i64, edge: u32) -> (f32, i32) {
+        let (a, b) = self.edges[edge as usize];
+        (a.x + (y as f32 + 0.5 - a.y) * (b.x - a.x) / (b.y - a.y), if b.y > a.y { 1 } else { -1 })
+    }
+}
+
 /// A fill's pixels: `rings` its shape (closed rings, inside by the nonzero
 /// rule, in canvas units), laid as `fill` says on a render `size` pixels
 /// big on `grid`, its colour at each point (straight sRGB, 0-1) from
 /// `colour`. `seed` is its stroke's, for its ragged edge. `None` if none of
 /// it falls in the render.
 pub fn raster(rings: &[Vec<Vec2>], fill: &Fill, seed: u32, size: (u32, u32), grid: Grid, colour: impl Fn(Vec2) -> [f32; 4] + Sync) -> Option<Placed> {
-    // Pixels per canvas unit; near enough the same across and down.
-    let scale = (grid.ratio.x + grid.ratio.y) / 2.0;
-    let rings: Vec<Vec<Vec2>> = rings.iter()
-        .filter(|ring| ring.len() >= 3)
-        .map(|ring| ring.iter().map(|p| grid.to_pixels(*p + fill.offset)).collect())
-        .collect();
-    let (soft, ragged) = (fill.soft * scale, fill.ragged * scale);
-    // How far from the edge its distance matters: its edge's, and as far in
-    // as its texture changes.
-    let band = soft / 2.0 + ragged + 1.5 + fill.texture.depth() * scale;
-    let (lo, hi) = rings.iter().flatten().fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    if !(lo.is_finite() && hi.is_finite()) {
-        return None;
-    }
-    let x0 = ((lo.x - band).floor() as i64).max(0);
-    let y0 = ((lo.y - band).floor() as i64).max(0);
-    let x1 = ((hi.x + band).ceil() as i64).min(size.0 as i64);
-    let y1 = ((hi.y + band).ceil() as i64).min(size.1 as i64);
-    if x0 >= x1 || y0 >= y1 {
-        return None;
-    }
+    let shape = Shape::new(rings, fill, size, grid)?;
+    let &Shape { ref edges, scale, soft, ragged, band, from: (x0, y0), to: (x1, y1) } = &shape;
     let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    let edges: Vec<(Vec2, Vec2)> = rings.iter()
-        .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)).map(|(a, b)| (*a, *b)))
-        .filter(|(a, b)| a != b)
-        .collect();
-    // Each row's edges, those crossing its middle.
-    let mut rows: Vec<Vec<u32>> = vec![Vec::new(); h];
-    for (i, (a, b)) in edges.iter().enumerate() {
-        let (top, bottom) = (a.y.min(b.y), a.y.max(b.y));
-        let first = ((top - 0.5).ceil() as i64).max(y0);
-        let end = ((bottom - 0.5).ceil() as i64).min(y1);
-        for y in first..end {
-            rows[(y - y0) as usize].push(i as u32);
-        }
-    }
+    let rows = shape.rows(y0, y1);
     // Cells of the fill's box, each with the edges within `band` of it.
     let cell = (2.0 * band).max(16.0).ceil() as usize;
     let (columns, cell_rows) = (w.div_ceil(cell), h.div_ceil(cell));
@@ -169,10 +209,7 @@ pub fn raster(rings: &[Vec<Vec2>], fill: &Fill, seed: u32, size: (u32, u32), gri
         let yc = y as f32 + 0.5;
         // Where the row's middle crosses the edges, and which way.
         crossings.clear();
-        crossings.extend(rows[row].iter().map(|&i| {
-            let (a, b) = edges[i as usize];
-            (a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y), if b.y > a.y { 1 } else { -1 })
-        }));
+        crossings.extend(rows[row].iter().map(|&i| shape.crossing(y, i)));
         crossings.sort_by(|a: &(f32, i32), b| a.0.total_cmp(&b.0));
         let mut next = 0;
         let mut winding = 0;
@@ -265,13 +302,9 @@ struct Textured {
 
 impl Textured {
     fn new(fill: &Fill, seed: u32) -> Option<Self> {
-        (fill.texture != Texture::Flat).then(|| Textured {
-            texture: fill.texture,
-            wear: fill.wear.clamp(0.0, 1.0),
-            seed,
-            broad: Perlin::new(seed ^ 0x51ee_7a11),
-            patches: Perlin::new(seed ^ 0x0f1a_6e5d),
-            fine: Perlin::new(seed ^ 0x3c0d_d1f7),
+        (fill.texture != Texture::Flat).then(|| {
+            let [broad, patches, fine] = TEXTURE_SEEDS.map(|own| Perlin::new(seed ^ own));
+            Textured { texture: fill.texture, wear: fill.wear.clamp(0.0, 1.0), seed, broad, patches, fine }
         })
     }
 
@@ -371,7 +404,7 @@ impl Textured {
 }
 
 /// The distance from `p` to the segment from `a` to `b`.
-fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+pub(crate) fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
     let t = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
     p.distance(a + ab * t)
@@ -396,10 +429,15 @@ fn octaves(noise: &Perlin, p: Vec2, unit: f64, octaves: &[(f64, f64)]) -> f32 {
 /// How high the paper's grain stands at `p`, from 0 to 1, spread evenly:
 /// a fill with grain `g` leaves bare the lowest `g` of it.
 fn tooth(noise: &Perlin, p: Vec2) -> f32 {
-    // The grain's noise sampled across a wide stretch of paper, sorted: a
-    // height's rank among them is how much of the paper is lower.
+    let (n, spread) = (height(noise, p), grain_spread());
+    spread.partition_point(|h| *h < n) as f32 / spread.len() as f32
+}
+
+/// The heights the grain has across a wide stretch of paper, sorted: a
+/// height's rank among them is how much of the paper is lower.
+pub(crate) fn grain_spread() -> &'static [f32] {
     static SPREAD: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    let spread = SPREAD.get_or_init(|| {
+    SPREAD.get_or_init(|| {
         let noise = Perlin::new(GRAIN_SEED);
         let mut heights: Vec<f32> = (0..GRAIN_SAMPLES * GRAIN_SAMPLES).map(|i| {
             let (x, y) = ((i % GRAIN_SAMPLES) as f32, (i / GRAIN_SAMPLES) as f32);
@@ -407,9 +445,7 @@ fn tooth(noise: &Perlin, p: Vec2) -> f32 {
         }).collect();
         heights.sort_by(f32::total_cmp);
         heights
-    });
-    let n = height(noise, p);
-    spread.partition_point(|h| *h < n) as f32 / spread.len() as f32
+    })
 }
 
 /// The paper's height at `p`: low in its pits, scattered about a grid

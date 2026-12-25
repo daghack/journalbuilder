@@ -1,5 +1,6 @@
 use scribe::journal::rhaientries::{Journal, LockLibrary, Resources, DEFAULT_JOURNALS_DIRS, DEFAULT_LIBRARY_DIR};
-use scribe::journal::{darkly, publish};
+use scribe::journal::darkly::{self, StrokesBy};
+use scribe::journal::publish;
 use scribe::journal::pdf::PdfWriter;
 use scribe::journal::progress::clock;
 use scripts::{Built, Script};
@@ -33,7 +34,7 @@ const DEFAULT_SUPERSAMPLE: f32 = 3.0;
 
 const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[,N...]]
                     [--svg] [--scale S] [--supersample K]
-                    [--renderer tiles|darkly] [--strict-glyphs] [--parchment]
+                    [--renderer tiles|exact|darkly] [--strict-glyphs] [--parchment]
                     [--pdf] [--stitch N|entry|journal|rows] [--crop X,Y,W,H]
                     [--sheet COLS] [--run FILE.rhai]
                     [--answers] [--journals-dir DIR] [--library DIR]
@@ -118,11 +119,11 @@ const USAGE: &str = "Usage: journalbuild <journal> [--entry E[,E...]] [--page N[
                       memory, which grows with K squared. Stops short of K
                       where a render would pass 8192 pixels across or down.
   --renderer R        What draws the strokes: tiles (the default), many at
-                      once, in tiles of the page; or darkly, Darkly's own
-                      engine, a stroke at a time, which is much slower. They
-                      come out the same, but for strokes that read the page
-                      as they're drawn (Smudge, Blur, Liquify, watercolours)
-                      and leave its edge, which can differ faintly.
+                      once, in tiles of the page; exact, the same but every
+                      one as Darkly draws it, to the pixel, where tiles draws
+                      those in the commonest brushes a quicker way that can't
+                      be told from it by eye; or darkly, Darkly's own engine,
+                      a stroke at a time, which is slowest.
   --journals-dir DIR  Directory containing journals (default: the
                       repository's journals/, then webapp/journals/, the
                       web editor's built-in ones).
@@ -158,7 +159,7 @@ struct Args {
     svg: bool,
     scale: f32,
     supersample: f32,
-    tiles: bool,
+    strokes_by: StrokesBy,
     output_dir: Option<String>,
     parchment: bool,
     pdf: bool,
@@ -191,7 +192,7 @@ fn parse_args() -> Result<Args, String> {
     // a render at 6x, 3x has a fifth of the error of 1.2x, for 1.5x the render
     // time (2x has twice the error of 3x, at 0.8x the time; 4x half, at 1.3x).
     let mut supersample = None;
-    let mut tiles = None;
+    let mut strokes_by = None;
     // Defaults are found from the repository, not the working directory.
     let mut journals_dirs: Vec<String> = DEFAULT_JOURNALS_DIRS.iter().map(|dir| dir.to_string()).collect();
     let mut library_dir = DEFAULT_LIBRARY_DIR.to_string();
@@ -221,11 +222,12 @@ fn parse_args() -> Result<Args, String> {
                     .ok_or(format!("invalid supersample '{}'; expected a number >= 1, e.g. 1.5", value))?);
             }
             "--renderer" => {
-                let value = args.next().ok_or("--renderer needs a renderer, tiles or darkly")?;
-                tiles = Some(match value.as_str() {
-                    "tiles" => true,
-                    "darkly" => false,
-                    _ => return Err(format!("--renderer takes tiles or darkly, got '{}'", value)),
+                let value = args.next().ok_or("--renderer needs a renderer, tiles, exact or darkly")?;
+                strokes_by = Some(match value.as_str() {
+                    "tiles" => StrokesBy::Tiles,
+                    "exact" => StrokesBy::ExactTiles,
+                    "darkly" => StrokesBy::Darkly,
+                    _ => return Err(format!("--renderer takes tiles, exact or darkly, got '{}'", value)),
                 });
             }
             "--parchment" => parchment = true,
@@ -293,11 +295,11 @@ fn parse_args() -> Result<Args, String> {
     if sheet.is_some() && (pdf || stitch.is_some()) {
         return Err("--sheet makes one image of the pages, so it takes no --pdf or --stitch".to_string());
     }
-    if svg && (parchment || pdf || stitch.is_some() || supersample.is_some() || tiles.is_some()) {
+    if svg && (parchment || pdf || stitch.is_some() || supersample.is_some() || strokes_by.is_some()) {
         return Err("--svg renders without Darkly, so it takes no --parchment, --pdf, --stitch, --supersample or --renderer".to_string());
     }
     let supersample = supersample.unwrap_or(DEFAULT_SUPERSAMPLE);
-    Ok(Args { strict_glyphs, answers, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, tiles: tiles.unwrap_or(true), output_dir, parchment, pdf, stitch, crop, sheet, run })
+    Ok(Args { strict_glyphs, answers, check_locks, check_gpu, journal, journals_dirs, library_dir, entries, pages, svg, scale, supersample, strokes_by: strokes_by.unwrap_or_default(), output_dir, parchment, pdf, stitch, crop, sheet, run })
 }
 
 fn main() {
@@ -475,7 +477,7 @@ fn render_entry(args: &Args, journal: &Journal, script: &Script, made: Built, ou
         std::fs::write(&path, markdown).map_err(|e| format!("couldn't write {}: {}", path, e))?;
         println!("Wrote {}", path);
     }
-    let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment, tiles: args.tiles };
+    let render = publish::Render { scale: args.scale, supersample: args.supersample, parchment: args.parchment, strokes_by: args.strokes_by };
     if let Some(columns) = args.sheet {
         let images: Vec<image::RgbaImage> = pages.iter().filter_map(|page| match renderer {
             Renderer::Svg => publish::page_svg_image(page, args.scale),
