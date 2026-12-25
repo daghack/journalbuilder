@@ -5825,6 +5825,7 @@ The built-in library, webapp/library/, holds what any journal can use; a journal
 | `eldritch_display` | Display glyphs under a to z, tall and angular, boxed, cupped and hooked, for a fine pen (styles/eldritch_display); it falls back on `plain`. |
 | `eldritch_cursive` | A cipher cursive under a to z, looped and joined up, each word written in one stroke (styles/eldritch_cursive); it falls back on `plain`. |
 | `eldritch` | Strange letters, one for each of a to z. |
+| `twig` | Small letters of straight stems and arms, traced from a notebook, and . , ? ! ' (a full stop is two dots, a comma one, a question mark three in a triangle, an exclamation mark three in a line), with three variants of each picked at random, for a fine pen; capitals are set in them. |
 | `balanced_ternary` | A glyph for each three-trit balanced-ternary number, -13 to 13: glyph(balanced_ternary(n)) draws n. |
 | `symbols` | Marks named for what they are (basic_eye, archangel_0 to archangel_3, ploughdiem...): glyphset("symbols").characters() names them. |
 | `the_four_divine` | Base 4 digits, written a, i, l and v. |

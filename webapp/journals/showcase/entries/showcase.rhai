@@ -187,8 +187,9 @@
 //             pages, missal_chapter, glyph_wall, seal_page and
 //             missal_title's title and contents, with flow's filler;
 //             outlines a part each, tree.add_hull's parts; water
-//             that leaves the ink its own colour, browning; and ink bled
-//             alike all over a page, new_ink_bleed
+//             that leaves the ink its own colour, browning; ink bled
+//             alike all over a page, new_ink_bleed; and the twig
+//             glyphset, small letters of straight stems and arms
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -6548,6 +6549,25 @@ damaged.call("bled ink", [
 	"into the paper alike, softened, in a halo along its fibres, and running down a little",
 ], [["bleed: 1.4, halo: 0.5, runs: 0.6, run_length: 12", LEFT, 1030]],
 	[new_ink_bleed(#{ seed: 2, bleed: 1.4, halo: 0.5, runs: 0.6, run_length: 12 })]);
+
+// The twig glyphset: every glyph's three variants over its letter, and lines.
+let twigs = sheet("appendix");
+let twig = glyphset("twig");
+twigs.add(subhead("twig", TOP));
+twigs.add(caption("glyphset(\"twig\"): a to z and . , ? ! ' in stems and arms, three variants each, picked at random", TOP + 50));
+let keys = "abcdefghijklmnopqrstuvwxyz.,?!'";
+for k in 0..keys.len() {
+	let key = keys.sub_string(k, 1);
+	let at = vec2(LEFT + 60 + (k % 4) * 255, TOP + 130 + (k / 4) * 112);
+	for (g, i) in twig.variants(key) {
+		g.scale = 66.0;
+		g.position = at + vec2(i * 60, 0);
+		twigs.add(g, pen(INK));
+	}
+	twigs.add(write_in(key, at.x - 50, at.y + 36, 20, CAPTION, PLAIN));
+}
+twigs.add(write_block("lorem ipsum dolor sit amet, consectetur adipiscing elit! sed do eiusmod tempor? ut enim ad minim' veniam, quis nostrud.", vec2(LEFT, TOP + 1050), RIGHT - LEFT, #{ style: pen(RED), type: new_type_style(twig, 52.0), paragraph: #{ line_height: 1.2 } }).canvas);
+book.bind("appendix", twigs);
 
 // ---- the title page and the contents, which go first ----
 
