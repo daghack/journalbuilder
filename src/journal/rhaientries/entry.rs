@@ -1,5 +1,6 @@
 //! The journal entry and its pages, as rhai scripts build them.
 
+use std::rc::Rc;
 use rhai::{CustomType, Dynamic, Engine, EvalAltResult, Map, NativeCallContext, TypeBuilder};
 
 use super::options::{apply_props, check_keys, number};
@@ -23,8 +24,10 @@ impl Entry {
     /// The entry with its pages that don't say what they're drawn on drawn
     /// on `paper` (the journal's).
     pub(super) fn on_paper(mut self, paper: Option<Paper>) -> Entry {
-        for page in &mut self.pages {
-            page.paper = page.paper.or(paper);
+        if let Some(paper) = paper {
+            for page in &mut self.pages {
+                page.default_paper(paper);
+            }
         }
         self
     }
@@ -78,7 +81,7 @@ impl Entry {
     /// Render only the region from `min` to `max` of every page.
     pub fn crop(&mut self, min: PVec, max: PVec) {
         for page in &mut self.pages {
-            page.crop = Some(Aabb::new(min, max));
+            page.crop_to(Aabb::new(min, max));
         }
     }
     /// Pages to publish with their original indices: all of them, or only
@@ -110,9 +113,16 @@ pub struct FinishedPage {
     /// What it's drawn on, when it's rendered on paper; `None` for
     /// parchment.
     pub paper: Option<Paper>,
+    /// The page it's drawn on instead, when it's rendered on paper: as big
+    /// as this one, and cut to the same part of itself.
+    pub over: Option<Box<FinishedPage>>,
 }
 
 impl FinishedPage {
+    /// How many canvases there are on it and on the page it's drawn on.
+    pub fn canvas_count(&self) -> usize {
+        self.canvases.len() + self.over.as_ref().map_or(0, |over| over.canvas_count())
+    }
     /// The whole page's region, in canvas units, whatever tile of it this
     /// is. `None` if there's nothing to render.
     pub fn region(&self) -> Option<Aabb> {
@@ -137,6 +147,15 @@ pub(super) fn check_name(caller: &str, name: Dynamic) -> Result<String, Box<Eval
 
 /// What `new_page` takes, as the page's properties.
 const PAGE_PROPS: [&str; 5] = ["name", "size", "margin", "svg_style", "paper"];
+
+/// What a page is drawn on.
+#[derive(Debug, Clone)]
+pub(super) enum Ground {
+    Paper(Paper),
+    /// Another page, as it was when it was given: its ink, its own paper
+    /// and what's happened to it are all this one's paper.
+    Page(Rc<Page>),
+}
 
 const SVG_STYLE_KEYS: [&str; 4] = ["roughness", "point_sample_distance", "trail_off_percent", "noise_amplitude"];
 
@@ -171,7 +190,7 @@ pub struct Page {
     /// What it's drawn on, when it's rendered on paper; `None` for the
     /// journal's (journal.json's `paper`), or parchment.
     #[rhai_type(skip)]
-    pub(super) paper: Option<Paper>,
+    pub(super) paper: Option<Ground>,
 }
 
 impl Default for Page {
@@ -218,13 +237,70 @@ impl Page {
     }
     /// The page as it's rendered, being page `index` of its entry.
     pub fn finished(&self, index: usize) -> FinishedPage {
+        self.finished_as(self.label(index))
+    }
+    fn finished_as(&self, label: String) -> FinishedPage {
+        let (paper, over) = match &self.paper {
+            None => (None, None),
+            Some(Ground::Paper(paper)) => (Some(*paper), None),
+            Some(Ground::Page(under)) => (None, Some(Box::new(under.finished_as(under.label_under(&label))))),
+        };
         FinishedPage {
-            label: self.label(index),
+            label,
             canvases: self.rendered_canvases().collect(),
             svg_style: self.svg_style.clone(),
             effects: self.effects.clone(),
-            paper: self.paper,
+            paper,
+            over,
         }
+    }
+    /// Its name as the paper of the page named `over`: its own, so its
+    /// paper's the sheet it is when it's rendered by itself.
+    fn label_under(&self, over: &str) -> String {
+        self.name.clone().unwrap_or_else(|| format!("{}_paper", over))
+    }
+    /// Drawn on `paper` if it doesn't say what it's drawn on, and so the
+    /// page it's drawn on.
+    fn default_paper(&mut self, paper: Paper) {
+        match &mut self.paper {
+            None => self.paper = Some(Ground::Paper(paper)),
+            Some(Ground::Paper(_)) => {}
+            Some(Ground::Page(under)) => Rc::make_mut(under).default_paper(paper),
+        }
+    }
+    /// Render only `region` of it, and of the page it's drawn on.
+    fn crop_to(&mut self, region: Aabb) {
+        self.crop = Some(region);
+        if let Some(Ground::Page(under)) = &mut self.paper {
+            Rc::make_mut(under).crop_to(region);
+        }
+    }
+    /// The region it's set to, whatever's drawn on it: its size, or what a
+    /// typeset page is framed to. `None` for as big as its strokes.
+    fn own_region(&self) -> Option<Aabb> {
+        self.size.map(|size| Aabb::new(PVec::ZERO, size)).or_else(|| self.canvases.iter().find_map(|c| c.frame).map(|frame| frame.page))
+    }
+    /// That, or else the region of the page it's drawn on.
+    fn set_region(&self) -> Option<Aabb> {
+        self.own_region().or_else(|| match &self.paper {
+            Some(Ground::Page(under)) => under.set_region(),
+            _ => None,
+        })
+    }
+    /// The region of a page that isn't typeset: its size, or that of the
+    /// page it's drawn on.
+    fn sized_region(&self) -> Option<Aabb> {
+        if self.size.is_none() && self.canvases.iter().any(|c| c.frame.is_some()) { None } else { self.set_region() }
+    }
+    /// Fails if a page set to `region` isn't as big as `under`, the page
+    /// it's to be drawn on.
+    fn check_fits(caller: &str, region: Option<Aabb>, under: &Page) -> RhaiResult<()> {
+        let (Some(region), Some(paper)) = (region, under.set_region()) else { return Ok(()) };
+        if (region.mins - paper.mins).length() < 0.01 && (region.maxs - paper.maxs).length() < 0.01 {
+            return Ok(());
+        }
+        let size = |r: Aabb| format!("{} x {}", r.extents().x, r.extents().y);
+        Err(format!("{}: the page is {} and the page it's drawn on is {}; they must be the same size", caller, size(region), size(paper)).into())
     }
     /// `canvas` as it's rendered: padded by its margin, or a tile's frame.
     /// `None` if there's nothing to render.
@@ -238,8 +314,8 @@ impl Page {
             if !rendered.has_strokes() {
                 return None;
             }
-            match self.size {
-                Some(size) => rendered.set_frame(Some(Frame::whole(Aabb::new(PVec::ZERO, size)))),
+            match self.sized_region() {
+                Some(region) => rendered.set_frame(Some(Frame::whole(region))),
                 None => rendered.pad(self.margin_for(canvas)),
             }
         }
@@ -251,12 +327,13 @@ impl Page {
         }
         Some(rendered)
     }
-    /// Its set size (`page.size`), if it has one.
+    /// Its set size (`page.size`), or the size of the page it's drawn on,
+    /// if it has one.
     pub fn fixed_size(&self) -> Option<[f32; 2]> {
-        self.size.map(|s| [s.x, s.y])
+        self.sized_region().map(|r| [r.extents().x, r.extents().y])
     }
     fn get_size(&mut self) -> Dynamic {
-        self.size.map_or(Dynamic::UNIT, |s| Dynamic::from(Vec2::new(s.x as f64, s.y as f64)))
+        self.fixed_size().map_or(Dynamic::UNIT, |[x, y]| Dynamic::from(Vec2::new(x as f64, y as f64)))
     }
     /// `page.size = vec2(width, height)`: the page is the region from
     /// the origin to there, whatever is drawn on it, and strokes past its
@@ -272,6 +349,9 @@ impl Page {
             .into();
         if !(size.x >= 1.0 && size.y >= 1.0) {
             return Err(format!("page.size: width and height must be at least 1, got ({}, {})", size.x, size.y).into());
+        }
+        if let Some(Ground::Page(under)) = &self.paper {
+            Self::check_fits("page.size", Some(Aabb::new(PVec::ZERO, size)), under)?;
         }
         self.size = Some(size);
         Ok(())
@@ -305,18 +385,39 @@ impl Page {
         Ok(())
     }
     fn get_paper(&mut self) -> Dynamic {
-        self.paper.map_or(Dynamic::UNIT, |paper| Dynamic::from(paper.name().to_string()))
+        match &self.paper {
+            None => Dynamic::UNIT,
+            Some(Ground::Paper(paper)) => Dynamic::from(paper.name().to_string()),
+            Some(Ground::Page(under)) => Dynamic::from(Page::clone(under)),
+        }
     }
-    /// `page.paper = "cream"`, or `()` for the journal's.
+    /// `page.paper = "cream"`, or another page to draw it on, as that page
+    /// is now, or `()` for the journal's.
     fn set_paper(&mut self, paper: Dynamic) -> Result<(), Box<EvalAltResult>> {
         if paper.is_unit() {
             self.paper = None;
             return Ok(());
         }
-        let wanted = || format!("one of {}, or ()", Paper::NAMES.join(", "));
+        let paper = match paper.try_cast_result::<Page>() {
+            Ok(under) => return self.set_ground(under),
+            Err(paper) => paper,
+        };
+        let wanted = || format!("one of {}, a page, or ()", Paper::NAMES.join(", "));
         let name = paper.clone().into_string()
             .map_err(|t| -> Box<EvalAltResult> { format!("page.paper: expected {}, got {}", wanted(), t).into() })?;
-        self.paper = Some(Paper::parse(&name).ok_or_else(|| -> Box<EvalAltResult> { format!("page.paper: expected {}, got '{}'", wanted(), name).into() })?);
+        self.paper = Some(Ground::Paper(Paper::parse(&name).ok_or_else(|| -> Box<EvalAltResult> { format!("page.paper: expected {}, got '{}'", wanted(), name).into() })?));
+        Ok(())
+    }
+    fn set_ground(&mut self, under: Page) -> Result<(), Box<EvalAltResult>> {
+        const CALLER: &str = "page.paper";
+        if under.canvases.iter().any(|c| c.frame.is_some_and(|f| f.is_tile())) {
+            return Err(format!("{}: that page is a tile; draw on the page it came from, and split this one", CALLER).into());
+        }
+        if under.set_region().is_none() {
+            return Err(format!("{}: a page to draw on needs a size: set its page.size", CALLER).into());
+        }
+        Self::check_fits(CALLER, self.own_region(), &under)?;
+        self.paper = Some(Ground::Page(Rc::new(under)));
         Ok(())
     }
     /// The page's name in output files, given its index in the entry.
@@ -407,8 +508,8 @@ impl Page {
             .filter(|(_, canvas)| !canvas.strokes.is_empty() || canvas.frame.is_some()).collect();
         // A page of a set size splits by it; others by what their canvases
         // render.
-        let mut region = match self.size {
-            Some(size) => Aabb::new(PVec::ZERO, size),
+        let mut region = match self.sized_region() {
+            Some(region) => region,
             None => {
                 let mut region = Aabb::new_invalid();
                 for (_, canvas) in &canvases {
@@ -448,45 +549,53 @@ impl Page {
         };
         let columns = grid("columns", "tile_width", 0)?;
         let rows = grid("rows", "tile_height", 1)?;
+        Ok(self.tiles(&name, region, columns, rows).into_iter().map(Dynamic::from).collect())
+    }
+    /// The page, named `name`, cut into tiles that divide `region` evenly,
+    /// row by row, each drawn on its part of the page this is drawn on.
+    fn tiles(&self, name: &str, region: Aabb, columns: u32, rows: u32) -> Vec<Page> {
         // Every stroke keeps its texture's seed from the whole canvas.
-        let seeded: Vec<(usize, CanvasData)> = canvases.iter().map(|(i, canvas)| {
-            let seeds = JournalCanvas::from(*canvas).stroke_seeds();
-            let mut canvas = (*canvas).clone();
-            for (stroke, seed) in canvas.strokes.iter_mut().zip(seeds) {
-                stroke.seed = Some(seed);
-            }
-            (*i, canvas)
-        }).collect();
-        let mut tiles = rhai::Array::new();
-        for row in 0..rows {
-            for column in 0..columns {
-                let mut tile = Page {
-                    canvases: Vec::new(),
-                    name: Some(format!("{}_{}_{}", name, row, column)),
-                    svg_style: self.svg_style.clone(),
-                    margin: self.margin,
-                    // Each tile is framed to its part of the page.
-                    size: None,
-                    crop: None,
-                    // What happened lies where it is on the whole page.
-                    effects: self.effects.clone(),
-                    paper: self.paper,
-                };
-                for (i, canvas) in &seeded {
-                    let mut part = canvas.clone();
-                    part.frame = Some(Frame {
-                        page: region,
-                        column, columns, row, rows,
-                        svg_seed: stable_hash(&format!("{}_{}", name, canvas.label(*i))),
-                    });
-                    // Named as it was, since its index might change.
-                    part.name = Some(canvas.label(*i));
-                    tile.canvases.push(part);
+        let seeded: Vec<(usize, CanvasData)> = self.canvases.iter().enumerate()
+            .filter(|(_, canvas)| !canvas.strokes.is_empty() || canvas.frame.is_some())
+            .map(|(i, canvas)| {
+                let seeds = JournalCanvas::from(canvas).stroke_seeds();
+                let mut canvas = canvas.clone();
+                for (stroke, seed) in canvas.strokes.iter_mut().zip(seeds) {
+                    stroke.seed = Some(seed);
                 }
-                tiles.push(Dynamic::from(tile));
+                (i, canvas)
+            }).collect();
+        let papers: Vec<Option<Ground>> = match &self.paper {
+            Some(Ground::Page(under)) => under.tiles(&under.label_under(name), region, columns, rows).into_iter()
+                .map(|tile| Some(Ground::Page(Rc::new(tile)))).collect(),
+            paper => vec![paper.clone(); (columns * rows) as usize],
+        };
+        let places = (0..rows).flat_map(|row| (0..columns).map(move |column| (row, column)));
+        places.zip(papers).map(|((row, column), paper)| {
+            let canvases = seeded.iter().map(|(i, canvas)| {
+                let mut part = canvas.clone();
+                part.frame = Some(Frame {
+                    page: region,
+                    column, columns, row, rows,
+                    svg_seed: stable_hash(&format!("{}_{}", name, canvas.label(*i))),
+                });
+                // Named as it was, since its index might change.
+                part.name = Some(canvas.label(*i));
+                part
+            }).collect();
+            Page {
+                canvases,
+                name: Some(format!("{}_{}_{}", name, row, column)),
+                svg_style: self.svg_style.clone(),
+                margin: self.margin,
+                // Each tile is framed to its part of the page.
+                size: None,
+                crop: None,
+                // What happened lies where it is on the whole page.
+                effects: self.effects.clone(),
+                paper,
             }
-        }
-        Ok(tiles)
+        }).collect()
     }
     /// A tile's place in its page's grid, or `()`.
     fn get_tile(&mut self) -> Dynamic {

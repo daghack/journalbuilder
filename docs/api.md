@@ -362,15 +362,25 @@ A set size: the page is exactly the region from the origin to this, and strokes 
 
 | argument | what it does | takes |
 |---|---|---|
-| `size` | The page's width and height. | a vec, vec2(width, height), each at least 1; or () (the default) for as big as its strokes. |
+| `size` | The page's width and height. | a vec, vec2(width, height), each at least 1; or () (the default) for as big as the page it's drawn on (page.paper), or as its strokes. |
 
-### `page.paper = name`
+### `page.paper = name`, `page.paper = page`
 
 What the page is drawn on when it's rendered on paper (journalbuild --parchment, and its PDFs): parchment, an old scroll's, mottled cream and tan and browning toward ragged edges; cream, greyer and quieter, its edges barely darkened; or photocopy, white paper as a photocopier gives it back, veined with the creases of the sheet it was copied from, clouded grey, gritty with toner in patches and toward its edges. The GPU draws parchment; the others are drawn on the CPU. Reading it gives () until it's set, or the journal's paper once the entry is built.
+
+Or it's another page, drawn on as it is now (later changes to it don't reach this one): its ink, its own paper and everything that's happened to it are this page's paper, so an old page can be faded and written over. What happens to this page then happens to that ink as it does to paper: water stains it but doesn't make it run, and the sun bleaches it. Where the old page is burnt or torn away, there's nothing to draw on. The old page needn't be in the entry, can be blank, and can be drawn on another page itself. This page is as big as it is unless its own size is set, which must then be the same; splitting this page, or journalbuild --crop, cuts both alike. Rendered other than on paper (each canvas by itself, or --svg), only this page's own canvases are drawn.
 
 | argument | what it does | takes |
 |---|---|---|
 | `name` | The paper. | parchment, cream or photocopy; or () (the default) for the journal's (journal.json's paper), or parchment. |
+| `page` | The page to draw on. | a page with a size (page.size, or a typeset page's), not a split page's tile. |
+
+```rhai
+// A page left in the sun until it's hardly there, and written over.
+let old = new_page(#{ name: "old", size: vec2(1200, 1600) }).add(text).add(new_sun_fading(#{ fade: 1.1, bleach: 1.1 }));
+let newer = write_line("written since", vec2(200, 700), #{ style: PEN, type: new_type_style(glyphset("plain"), 90) });
+journal_entry.add(new_page(#{ name: "over_it", paper: old }).add(newer));
+```
 
 ### `page.margin = number`
 
