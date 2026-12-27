@@ -384,8 +384,19 @@ pub struct StartedPage {
     scale: f32,
     parchment: bool,
     paper: parchment::Paper,
+    /// The page it's drawn on, on its way back too.
+    over: Option<Box<StartedPage>>,
     effects: Vec<Effect>,
     /// The whole page's region, which a tile is part of.
+    region: Aabb,
+}
+
+/// The part of a page that another's drawn on: its corner and size in
+/// pixels, and the whole page's region.
+#[derive(Clone, Copy)]
+struct PaperPart {
+    corner: (i64, i64),
+    size: (u32, u32),
     region: Aabb,
 }
 
@@ -397,7 +408,19 @@ pub async fn page_started(page: &FinishedPage, engine: &mut DarklyEngine, render
     let mut started = Vec::new();
     let mut frame = None;
     let mut region = Aabb::new_invalid();
-    let count = page.canvases.len();
+    // The page it's drawn on comes first, and is as much of the work as its
+    // canvases are.
+    let below = page.over.as_deref().filter(|_| render.parchment);
+    let count = page.canvases.len() + below.map_or(0, FinishedPage::canvas_count);
+    let mut before = 0;
+    let over = match below {
+        None => None,
+        Some(below) => {
+            before = below.canvas_count();
+            let mut below_progress = |done: f32| progress(done * before as f32 / count as f32);
+            Some(Box::new(Box::pin(page_started(below, engine, render, &mut below_progress)).await?))
+        }
+    };
     for (n, (_, canvas)) in page.canvases.iter().enumerate() {
         let mut canvas = std::borrow::Cow::Borrowed(canvas);
         if render.parchment {
@@ -405,23 +428,40 @@ pub async fn page_started(page: &FinishedPage, engine: &mut DarklyEngine, render
         }
         frame = frame.or(canvas.frame().copied());
         region.merge(&canvas.region());
-        let mut canvas_progress = |done: f32| progress((n as f32 + done) / count as f32);
+        let mut canvas_progress = |done: f32| progress(((before + n) as f32 + done) / count as f32);
         let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, render.strokes_by, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
-    Ok(StartedPage { canvases: started, frame, label: page.label.clone(), scale, parchment: render.parchment, paper: page.paper.unwrap_or_default(), effects: page.effects.clone(), region })
+    Ok(StartedPage { canvases: started, frame, label: page.label.clone(), scale, parchment: render.parchment, paper: page.paper.unwrap_or_default(), over, effects: page.effects.clone(), region })
 }
 
 impl StartedPage {
     /// The page's image, once its canvases are back, `None` if nothing is
     /// drawn. Fails if the GPU does.
     pub async fn image(self, engine: &mut DarklyEngine) -> Result<Option<RgbaImage>, String> {
-        let StartedPage { canvases, frame, label, scale, parchment, paper, effects, region } = self;
+        self.image_on(engine, None).await
+    }
+
+    /// The bare sheet of paper at the bottom of it: whose it is, and what.
+    fn bottom_sheet(&self) -> (u64, parchment::Paper) {
+        self.over.as_ref().map_or_else(|| (stable_hash(&self.label), self.paper), |over| over.bottom_sheet())
+    }
+
+    /// `image`, or, for a page another is drawn on, the part of it under
+    /// `sheet` (its corner and size, and the whole page's region): never
+    /// `None` then, since a page with nothing on it is still paper.
+    async fn image_on(self, engine: &mut DarklyEngine, sheet: Option<PaperPart>) -> Result<Option<RgbaImage>, String> {
+        let (seed, bare) = self.bottom_sheet();
+        let StartedPage { canvases, frame, scale, parchment, paper, over, effects, region, .. } = self;
         let mut layers = Vec::new();
         for (at, rendered) in canvases {
             layers.push(Placed { at, image: rendered.image().await? });
         }
-        let Some(ink) = compose::flatten(layers) else { return Ok(None) };
+        let ink = match (compose::flatten(layers), sheet) {
+            (Some(ink), _) => ink,
+            (None, Some(sheet)) => Placed { at: sheet.corner, image: RgbaImage::new(1, 1) },
+            (None, None) => return Ok(None),
+        };
         if !parchment {
             if !effects.is_empty() {
                 return Ok(Some(damage::on_ink(&effects, &ink, region, scale, true)));
@@ -430,21 +470,27 @@ impl StartedPage {
         }
         // A tile or typeset page is a sheet as big as its frame; other pages get
         // a border of paper round their strokes.
-        let (corner, size) = match frame {
-            Some(frame) => {
+        let (corner, size) = match (sheet, frame) {
+            (Some(sheet), _) => (sheet.corner, sheet.size),
+            (None, Some(frame)) => {
                 let [x0, y0, x1, y1] = frame.pixels(frame.page_pixels(scale)).map(|v| v as i64);
                 let page = ((frame.page.mins.x * scale).round() as i64, (frame.page.mins.y * scale).round() as i64);
                 ((page.0 + x0, page.1 + y0), ((x1 - x0) as u32, (y1 - y0) as u32))
             }
-            None => {
+            (None, None) => {
                 let (w, h) = ink.image.dimensions();
                 let border = (w.max(h) as f32 * PAPER_BORDER).max(PAPER_BORDER_MIN * scale).round() as u32;
                 ((ink.at.0 - border as i64, ink.at.1 - border as i64), (w + 2 * border, h + 2 * border))
             }
         };
-        let sheet = Sheet { corner, size, scale, seed: stable_hash(&label), paper };
-        if !effects.is_empty() {
-            return Ok(Some(damage::on_parchment(&effects, &ink, &sheet, region)));
+        let region = sheet.map_or(region, |sheet| sheet.region);
+        let drawn_on = match over {
+            None => None,
+            Some(over) => Box::pin(over.image_on(engine, Some(PaperPart { corner, size, region }))).await?,
+        };
+        let sheet = Sheet { corner, size, scale, seed, paper: bare };
+        if drawn_on.is_some() || !effects.is_empty() {
+            return Ok(Some(damage::on_parchment(&effects, &ink, &sheet, drawn_on, region)));
         }
         // The GPU draws parchment; other papers are drawn here.
         if std::env::var_os("JOURNAL_CPU_PIXELS").is_none() && paper == parchment::Paper::Parchment

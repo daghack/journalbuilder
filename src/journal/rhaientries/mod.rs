@@ -926,6 +926,54 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     }
 
     #[test]
+    fn pages_can_be_drawn_on_other_pages() {
+        use crate::journal::parchment::Paper;
+        const OLD: &str = r#"
+            let line = new_canvas().add(new_line(vec2(10, 10), vec2(150, 90)), new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style()));
+            let old = new_page(#{ name: "old", size: vec2(200, 100) }).add(line).add(new_sun_fading());
+        "#;
+        let entry = engine().build_entry_str(&format!("{}{}", OLD, r#"
+            let p = new_page(#{ name: "new", paper: old }).add(line);
+            if p.size.x != 200.0 || p.size.y != 100.0 { throw "it's as big as the page it's drawn on"; }
+            if p.paper.name != "old" { throw "the page reads back"; }
+            old.name = "changed";
+            journal_entry.add(p);
+            journal_entry.add(p.split(#{ columns: 2 }));
+            journal_entry.add(new_page(#{ name: "third", paper: p }).add(line));
+            p.paper = "cream";
+            if p.size != () { throw "it's its own size again"; }
+        "#)).expect("script should run");
+        let mut entry = entry.on_paper(Some(Paper::Photocopy));
+        let pages = entry.finished(None);
+        let over = |i: usize| pages[i].over.as_ref().unwrap();
+        assert_eq!((over(0).label.as_str(), over(0).canvases.len(), over(0).effects.len()), ("old", 1, 1), "as it was when it was given");
+        assert_eq!((pages[0].paper, over(0).paper), (None, Some(Paper::Photocopy)), "the journal's paper is at the bottom");
+        assert_eq!(pages[0].region(), over(0).region());
+        // Tiles are drawn on the same tile of the page below.
+        let frame = |page: &FinishedPage| *page.canvases[0].1.frame().unwrap();
+        for (i, label) in [(1, "old_0_0"), (2, "old_0_1")] {
+            assert_eq!(over(i).label, label);
+            assert_eq!((frame(over(i)).column, frame(over(i)).page), (frame(&pages[i]).column, frame(&pages[i]).page));
+        }
+        assert_eq!(over(3).over.as_ref().unwrap().label, "old", "a page on a page on a page");
+        let (min, max) = (parry2d::math::Vec2::new(20.0, 20.0), parry2d::math::Vec2::new(60.0, 50.0));
+        entry.crop(min, max);
+        let cropped = entry.finished(Some(&[3]));
+        let bottom = cropped[0].over.as_ref().unwrap().over.as_ref().unwrap();
+        assert_eq!(frame(bottom).page, parry2d::bounding_volume::Aabb::new(min, max), "cropped all the way down");
+        for (script, want) in [
+            ("new_page(#{ size: vec2(10, 100), paper: old });", "must be the same size"),
+            ("let p = new_page(#{ paper: old }); p.size = vec2(10, 100);", "must be the same size"),
+            ("new_page(#{ paper: new_page() });", "needs a size"),
+            ("new_page(#{ paper: old.split(#{ columns: 2 })[0] });", "is a tile"),
+            ("new_page(#{ paper: 3 });", "a page, or ()"),
+        ] {
+            let err = engine().build_entry_str(&format!("{}{}", OLD, script)).expect_err(script);
+            assert!(err.contains(want), "{}: {}", want, err);
+        }
+    }
+
+    #[test]
     fn missing_glyphs_are_drawn_and_reported() {
         let script = r#"
             let style = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0, min_pressure: 0.45, max_pressure: 1 }), new_handwriting_style());

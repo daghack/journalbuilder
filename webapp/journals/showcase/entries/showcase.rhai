@@ -188,8 +188,9 @@
 //             missal_title's title and contents, with flow's filler;
 //             outlines a part each, tree.add_hull's parts; water
 //             that leaves the ink its own colour, browning; ink bled
-//             alike all over a page, new_ink_bleed; and the twig
-//             glyphset, small letters of straight stems and arms
+//             alike all over a page, new_ink_bleed; the twig
+//             glyphset, small letters of straight stems and arms; and a
+//             page drawn on another, page.paper = page
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -6568,6 +6569,25 @@ for k in 0..keys.len() {
 }
 twigs.add(write_block("lorem ipsum dolor sit amet, consectetur adipiscing elit! sed do eiusmod tempor? ut enim ad minim' veniam, quis nostrud.", vec2(LEFT, TOP + 1050), RIGHT - LEFT, #{ style: pen(RED), type: new_type_style(twig, 52.0), paragraph: #{ line_height: 1.2 } }).canvas);
 book.bind("appendix", twigs);
+
+// A page drawn on another: an old page, left in the sun, is the paper of
+// a new one. Only seen rendered on paper (--parchment).
+let old_page = new_canvas();
+old_page.add(write_block(LOREM + LOREM, vec2(LEFT, TOP + 200), RIGHT - LEFT, #{ style: pen(RED), type: new_type_style(PLAIN, 34), paragraph: #{ line_height: 1.5 } }).canvas);
+old_page.add(new_circle(vec2(W / 2.0, TOP + 1000), 210), LINE);
+old_page.add(new_star(vec2(W / 2.0, TOP + 1000), 200, 80, 7), pen(RED));
+let sunned = new_page(#{ name: "sunned", size: vec2(W, H) }).add(old_page).add(new_sun_fading(#{ fade: 0.95, bleach: 0.8, seed: 4 }));
+let written_over = sheet("appendix");
+written_over.add(subhead("a page drawn on another", TOP));
+written_over.add(caption("new_page(#{ paper: old }), or page.paper = old: an old page, its ink, its paper and all that's happened", TOP + 50));
+written_over.add(caption("to it, is this one's paper. Rendered on paper (--parchment), this is written over a page left in the sun:", TOP + 84));
+written_over.add(caption("new_page(#{ size }).add(text).add(new_sun_fading(#{ fade: 0.95, bleach: 0.8 }))", TOP + 118));
+written_over.add(write_line("written since", vec2(LEFT + 130, TOP + 560), #{ style: HEADING, type: new_type_style(LOCHE, 110) }));
+written_over.add(write_block(LOREM.sub_string(0, 230), vec2(LEFT + 60, TOP + 900), RIGHT - LEFT - 120, #{ style: TEXT, type: new_type_style(PLAIN, 40), paragraph: #{ line_height: 1.4 } }).canvas);
+written_over.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
+let over_page = new_page(#{ paper: sunned }).add(written_over);
+assert(over_page.size.x == W && over_page.size.y == H, "it's as big as the page it's drawn on");
+book.add("appendix", over_page);
 
 // ---- the title page and the contents, which go first ----
 

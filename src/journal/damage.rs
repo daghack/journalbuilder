@@ -430,6 +430,7 @@ impl Work {
             if x >= 0 && y >= 0 && x < pw && y < ph {
                 let px = paper.image.get_pixel(x as u32, y as u32).0;
                 cell.paper = [px[0], px[1], px[2]].map(|v| v as f32 / 255.0);
+                cell.left *= px[3] as f32 / 255.0;
             }
         });
     }
@@ -446,11 +447,13 @@ fn straight(ink: [f32; 4]) -> [u8; 4] {
 
 /// `ink` on parchment, with everything that's happened to the page: what's
 /// burnt or torn away is transparent. `page` is the whole page's region, in
-/// units, whatever part of it `sheet` is.
-pub fn on_parchment(effects: &[Effect], ink: &Placed, sheet: &Sheet, page: Aabb) -> RgbaImage {
+/// units, whatever part of it `sheet` is. With `drawn_on`, an image as big
+/// as the sheet, that's the paper in place of a bare one, and where it's
+/// gone there's nothing to draw on.
+pub fn on_parchment(effects: &[Effect], ink: &Placed, sheet: &Sheet, drawn_on: Option<RgbaImage>, page: Aabb) -> RgbaImage {
     let mut work = Work::new(effects, (sheet.corner, sheet.size), page, sheet.scale, false);
     work.take_ink(ink);
-    work.take_paper(&Placed { image: parchment::paint(sheet), at: sheet.corner });
+    work.take_paper(&Placed { image: drawn_on.unwrap_or_else(|| parchment::paint(sheet)), at: sheet.corner });
     work.apply(effects, true);
     let mut ink = work.placed_ink();
     parchment::soak(&mut ink, sheet);
@@ -1245,7 +1248,7 @@ mod tests {
 
     /// The page's bare paper, once `effect` has happened to it.
     fn papered(effects: &[Effect]) -> RgbaImage {
-        on_parchment(effects, &Placed { image: RgbaImage::new(1, 1), at: (0, 0) }, &sheet(), page())
+        on_parchment(effects, &Placed { image: RgbaImage::new(1, 1), at: (0, 0) }, &sheet(), None, page())
     }
 
     fn brightness(image: &RgbaImage, x: u32, y: u32) -> i32 {
@@ -1318,6 +1321,20 @@ mod tests {
         let holes = |wear: f32| papered(&[Effect::Fold(Fold { wear, ..Fold::new(lines()) })]).pixels().filter(|p| p.0[3] == 0).count();
         assert!(holes(1.3) > 10, "a hole where they cross");
         assert_eq!(holes(0.2), 0, "but not in a fold hardly worn");
+    }
+
+    #[test]
+    fn a_page_drawn_on_is_the_paper_and_its_holes_stay_holes() {
+        let mut under = RgbaImage::from_pixel(PAGE.0, PAGE.1, Rgba([200, 180, 150, 255]));
+        for y in 0..50 {
+            for x in 0..50 { under.put_pixel(x, y, Rgba([0, 0, 0, 0])); }
+        }
+        let ink = all_ink((0, 0), (100, 100));
+        let image = on_parchment(&[], &ink, &sheet(), Some(under), page());
+        assert_eq!(image.get_pixel(300, 200).0, [200, 180, 150, 255], "its paper as it was");
+        assert_eq!(image.get_pixel(20, 20).0[3], 0, "no paper, so no ink on it");
+        let inked = image.get_pixel(80, 80).0;
+        assert!(inked[0] < 100 && inked[3] == 255, "ink on the rest: {:?}", inked);
     }
 
     #[test]
