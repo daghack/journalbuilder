@@ -24,6 +24,7 @@ import sys
 
 from glyph_curves import write_glyphset
 from music_glyphs import line, ring, smooth
+from ornament_glyphs import circle, curves
 
 
 def lerp(a, b, t):
@@ -128,7 +129,7 @@ def tree(seed):
             x *= 1 - 0.55 * (y / rad) ** 1.5
             y *= 1.25
         pts.append((x, cy + y))
-    crown = ring(pts)
+    crown = curves(pts + pts[:1])
     foot = cy + rad * 1.25
     trunk = line([(0.0, foot - 0.04), (0.0, 0.0)])
     return {"lines": trunk + crown, "fill": crown, "mask": ring(pts[: n // 2 + 1] + [(0.04, 0.0), (-0.04, 0.0)] + pts[n // 2 + 1:])}
@@ -161,8 +162,7 @@ def town():
 
 
 def city():
-    inner = ring(circle_points((0, 0), 0.14, 16))
-    return {"lines": ring(circle_points((0, 0), 0.34)), "fill": inner, "mask": ring(circle_points((0, 0), 0.36))}
+    return {"lines": circle((0, 0), 0.34), "fill": circle((0, 0), 0.14), "mask": ring(circle_points((0, 0), 0.36))}
 
 
 def castle():

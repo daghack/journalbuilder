@@ -5,8 +5,9 @@
 //!
 //! Shapes are a path's subpaths as rings, as hatching and erasing take
 //! them (open ones closed back to their start), inside as a fill rule says.
-//! Curves are flattened to lines within a tenth of a unit first, and what
-//! comes out is closed lines.
+//! Curves are flattened to lines within a tenth of a unit first (closer for
+//! a glyph's own paths, which are drawn many times larger: see
+//! `region_within`), and what comes out is closed lines.
 
 use i_overlay::core::fill_rule::FillRule as Fill;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -21,8 +22,13 @@ use parry2d::math::Vec2;
 use super::hatch::FillRule;
 use super::paths::{PathCmd, StrokePath};
 
-/// How far curves may stray from the lines they're flattened to.
+/// How far curves may stray from the lines they're flattened to, in a path
+/// in canvas units: a tenth of a pixel.
 const TOLERANCE: f32 = 0.1;
+
+/// How far they may in a glyph's own path, before the glyph is placed: a
+/// tenth of a pixel in a glyph set at 1000 (a font size is 2 glyph units).
+pub(crate) const GLYPH_TOLERANCE: f32 = 2e-4;
 
 pub(crate) type Point = [f64; 2];
 pub(crate) type Shapes = Vec<Vec<Vec<Point>>>;
@@ -104,18 +110,20 @@ fn point(p: Vec2) -> Point {
     [p.x as f64, p.y as f64]
 }
 
-/// Each subpath as a ring of points, and whether it was open.
-fn rings(path: &StrokePath) -> Vec<(Vec<Point>, bool)> {
-    path.flattened(TOLERANCE).into_iter()
+/// Each subpath as a ring of points within `tolerance` of its curves, and
+/// whether it was open.
+fn rings(path: &StrokePath, tolerance: f32) -> Vec<(Vec<Point>, bool)> {
+    path.flattened(tolerance).into_iter()
         .filter(|(points, _)| points.len() >= 2)
         .map(|(points, closed)| (points.into_iter().map(point).collect(), !closed))
         .collect()
 }
 
 /// The shapes a path's rings make under `rule`, as i_overlay gives them:
-/// each an outline and its holes, none overlapping another.
-fn shapes(path: &StrokePath, rule: FillRule) -> Shapes {
-    let rings: Vec<Vec<Point>> = rings(path).into_iter().map(|(ring, _)| ring).filter(|ring| ring.len() >= 3).collect();
+/// each an outline and its holes, none overlapping another, within
+/// `tolerance` of its curves.
+fn shapes(path: &StrokePath, rule: FillRule, tolerance: f32) -> Shapes {
+    let rings: Vec<Vec<Point>> = rings(path, tolerance).into_iter().map(|(ring, _)| ring).filter(|ring| ring.len() >= 3).collect();
     match rule {
         FillRule::EvenOdd => simplify(&rings, Fill::EvenOdd),
         FillRule::NonZero => simplify(&rings, Fill::NonZero),
@@ -134,7 +142,13 @@ fn shapes(path: &StrokePath, rule: FillRule) -> Shapes {
 /// rule (outlines one way round, holes the other): every subpath closed,
 /// none crossing another.
 pub fn region(path: &StrokePath, rule: FillRule) -> StrokePath {
-    to_path(shapes(path, rule))
+    region_within(path, rule, TOLERANCE)
+}
+
+/// `region`, its lines within `tolerance` of the path's curves: for paths
+/// that aren't in canvas units, as a glyph's own aren't (`GLYPH_TOLERANCE`).
+pub fn region_within(path: &StrokePath, rule: FillRule, tolerance: f32) -> StrokePath {
+    to_path(shapes(path, rule, tolerance))
 }
 
 /// The shapes rings cover together, each ring filled all over whichever
@@ -304,7 +318,7 @@ pub(crate) fn to_path(shapes: Shapes) -> StrokePath {
 
 /// `a`'s shapes with `b`'s, each inside as `rule` says.
 pub fn boolean(a: &StrokePath, b: &StrokePath, op: BoolOp, rule: FillRule) -> StrokePath {
-    let (a, b) = (shapes(a, rule), shapes(b, rule));
+    let (a, b) = (shapes(a, rule, TOLERANCE), shapes(b, rule, TOLERANCE));
     let rule = match op {
         BoolOp::Union => OverlayRule::Union,
         BoolOp::Intersect => OverlayRule::Intersect,
@@ -331,7 +345,7 @@ pub struct Offsetter {
 impl Offsetter {
     pub fn new(path: &StrokePath, rule: FillRule) -> Self {
         let closed = StrokePath::from_commands(path.subpaths().into_iter().filter(|p| is_closed(p)).flat_map(|p| p.commands().to_vec()).collect());
-        Offsetter { shapes: shapes(&closed, rule), lines: rings(path).into_iter().filter(|(_, open)| *open).map(|(line, _)| line).collect() }
+        Offsetter { shapes: shapes(&closed, rule, TOLERANCE), lines: rings(path, TOLERANCE).into_iter().filter(|(_, open)| *open).map(|(line, _)| line).collect() }
     }
 
     /// The path as `offset` gives it.

@@ -16,7 +16,7 @@ import math
 import os
 import sys
 
-from glyph_curves import write_glyphset
+from glyph_curves import fit, spline, write_glyphset
 
 K = 0.5522847498  # a quarter circle's cubic handles
 
@@ -38,6 +38,20 @@ def ring(points):
 def line(points):
     """An open polyline."""
     return "M" + pt(points[0]) + "".join("L" + pt(p) for p in points[1:])
+
+
+def curves(*runs, closed=True):
+    """A smooth curve through each run of points, end to end, with a corner
+    where one run ends and the next begins; a run that ends where it starts
+    has no corner there. In as few cubics as keep within a thousandth of it:
+    a pen's jitter moves every point of a path, so a stroke drawn as many
+    short pieces comes out kinked."""
+    out = "M" + pt(runs[0][0])
+    for run in runs:
+        loop = run[0] == run[-1]
+        for _, a, b, end in fit(spline(run, loop), 0.001, loop):
+            out += f"C{pt(a)} {pt(b)} {pt(end)}"
+    return out + ("Z" if closed else "")
 
 
 def circle(c, r, ry=None):
@@ -123,16 +137,16 @@ def rosette_tile():
 
 def cross_tile():
     rings = [square(0.98)] + frame_band()
-    arm = []
+    cross = "M" + pt((0.12, -0.1))
     for k in range(4):
-        a = k * math.pi / 2
-        # out along the arm's one side, across its flared end, back along the other
-        for t, w in [(0.12, 0.1), (0.4, 0.13), (0.62, 0.22), (0.74, 0.36)]:
-            arm.append(polar(math.hypot(t, w), a - math.atan2(w, t)))
-        arm.append(polar(0.66, a))
-        for t, w in [(0.74, 0.36), (0.62, 0.22), (0.4, 0.13)]:
-            arm.append(polar(math.hypot(t, w), a + math.atan2(w, t)))
-    cross = ring(arm)
+        def turned(*points):
+            return " ".join(pt(polar(math.hypot(x, y), math.atan2(y, x) + k * math.pi / 2)) for x, y in points)
+        # out along the arm's one side, across its flared end, back along the
+        # other to where the next arm starts
+        cross += "C" + turned((0.571, -0.123), (0.629, -0.204), (0.74, -0.36))
+        cross += "L" + turned((0.66, 0)) + "L" + turned((0.74, 0.36))
+        cross += "C" + turned((0.634, 0.21), (0.549, 0.096), (0.1, 0.12))
+    cross += "Z"
     lozenge = ring([(0, -0.16), (0.16, 0), (0, 0.16), (-0.16, 0)])
     corners = []
     for sx in (-1, 1):
@@ -226,15 +240,18 @@ def rosette():
 def fleuron():
     """A hedera leaf, heart-shaped, its stalk curling up and over."""
     heart = []
-    for i in range(41):
-        t = 2 * math.pi * i / 40
+    for i in range(201):
+        t = math.pi * i / 100
         x = 16 * math.sin(t) ** 3
         y = -(13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))
         heart.append((x / 22, y / 22 + 0.2))
-    vein = ring(lens(math.pi / 2, -0.05, 0.62, 0.035, (0.0, 0.0)))
-    stalk = spiral_points((-0.42, -0.62), 0.24, 1.25, 0.0, 1.0)
-    stalk = [(0.0, -0.16), (-0.06, -0.42)] + stalk[::-1]
-    return {"fill": ring(heart) + vein, "lines": ring(heart) + line(stalk)}
+    heart = curves(heart[:101], heart[100:])
+    vein = lens(math.pi / 2, -0.05, 0.62, 0.035, (0.0, 0.0))
+    vein = curves(vein[:15], vein[14:] + vein[:1])
+    # up and over to the middle of its curl, then out round it
+    curl = curves(spiral_points((-0.42, -0.62), 0.24, 1.25, 0.0, 1.0)[::-1], closed=False)
+    stalk = "M0 -0.16C0.008 -0.412 -0.122 -0.565 " + curl[1:]
+    return {"fill": heart + vein, "lines": heart + stalk}
 
 
 def corner_curl():

@@ -37,15 +37,9 @@ impl Art {
     /// Art of `parts`, fitted by their bounds; an error if those have no
     /// width or no height.
     pub fn new(parts: Vec<(String, StrokePath)>) -> Result<Art, String> {
-        let (mut min, mut max) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
-        for (_, path) in &parts {
-            for (points, _) in path.flattened(TOLERANCE) {
-                for p in points {
-                    min = min.min(p);
-                    max = max.max(p);
-                }
-            }
-        }
+        let (min, max) = parts.iter().filter_map(|(_, path)| path.bounds())
+            .reduce(|(min, max), (lo, hi)| (min.min(lo), max.max(hi)))
+            .unwrap_or_default();
         let size = max - min;
         if !(size.x > 0.0 && size.y > 0.0) {
             return Err("the art should have lines that span some width and some height".into());
@@ -688,6 +682,27 @@ mod tests {
         assert!((min.x + 50.0).abs() < 0.01 && (max.x - 50.0).abs() < 0.01 && (min.y + 30.0).abs() < 0.01, "{:?} {:?}", min, max);
         let rules = &parts.iter().find(|(n, _)| n == "rules").unwrap().1;
         assert_eq!(rules.subpaths().len(), 2, "the outer and inner outlines");
+    }
+
+    #[test]
+    fn small_art_fills_a_band_and_a_frame_as_its_curves_reach() {
+        // An arch as small as a glyph's own units are, highest between its
+        // ends: flattened as a page's lines are, it would come out 4% over.
+        let arch = StrokePath::new().move_to(0.0, 0.0).cubic_curve_to(0.0, 1.0, 1.0, 1.0, 1.0, 0.0);
+        let art = Art::new(vec![("lines".into(), arch)]).unwrap();
+        assert!((art.height() - 0.75).abs() < 1e-6, "{}", art.height());
+        let across = |parts: Vec<(String, StrokePath)>| {
+            let (min, max) = bounds(&parts[0].1);
+            max - min
+        };
+        let line = StrokePath::line(Vec2::ZERO, Vec2::new(4000.0, 0.0));
+        let banded = across(band(&line, &art, &BandSettings { breadth: Some(1000.0), count: None, offset: 0.0, flip: false, gap: 0.0 }));
+        assert!((banded.y - 1000.0).abs() < 0.5, "{:?}", banded);
+        let framed = across(frame(&FrameSettings {
+            center: Vec2::ZERO, width: 5000.0, height: 4000.0, breadth: 1000.0,
+            corner: Some(art.clone()), edge: Some(art), mirror: true, sides: [true; 4], gap: 0.0, rules: false,
+        }));
+        assert!((framed - Vec2::new(5000.0, 4000.0)).length() < 0.5, "{:?}", framed);
     }
 
     #[test]
