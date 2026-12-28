@@ -189,8 +189,10 @@
 //             outlines a part each, tree.add_hull's parts; water
 //             that leaves the ink its own colour, browning; ink bled
 //             alike all over a page, new_ink_bleed; the twig
-//             glyphset, small letters of straight stems and arms; and a
-//             page drawn on another, page.paper = page
+//             glyphset, small letters of straight stems and arms; a
+//             page drawn on another, page.paper = page; and the
+//             whisperlight faces, letters nearly English, and the five
+//             forms of every sign of whisperlight_extreme
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -886,10 +888,14 @@ book.bind("glyphsets", sets);
 //
 // A row (or more) per glyphset, every variant of every glyph.
 
+// Those the appendix draws whole instead, so the pages after these keep
+// their numbers.
+const APPENDIX_GLYPHSETS = ["whisperlight_basic", "whisperlight", "whisperlight_angular", "whisperlight_extreme"];
+
 let catalogue = sheet("glyphs");
 let y = TOP;
 for name in glyphset_names() {
-	if name.starts_with("debug") { continue; }
+	if name.starts_with("debug") || name in APPENDIX_GLYPHSETS { continue; }
 	let f = glyphset(name);
 	if y + 110 > BOTTOM {
 		book.bind("glyphs", catalogue);
@@ -6588,6 +6594,49 @@ written_over.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN)
 let over_page = new_page(#{ paper: sunned }).add(written_over);
 assert(over_page.size.x == W && over_page.size.y == H, "it's as big as the page it's drawn on");
 book.add("appendix", over_page);
+
+// The whisperlight faces: every glyph of each, and a few lines in its text
+// style.
+let whispers = sheet("appendix");
+whispers.add(subhead("whisperlight", TOP));
+whispers.add(caption("glyphset(name) and text_style(name): letters nearly English, in the Black Priests' strokes, for a flat nib", TOP + 50));
+let whispered = [
+	["whisperlight_basic: Latin letters in their strokes, and those of their digits that pass for one", text_style("whisperlight_basic")],
+	["whisperlight: a step further from English, strokes left out and a tick hung where one was", text_style("whisperlight")],
+	["whisperlight_angular: cut square and hung from a beam, for a Fraktur nib", text_style("whisperlight_angular")],
+];
+for (face, n) in whispered {
+	let y = TOP + 130 + n * 390;
+	whispers.add(caption(face[0], y));
+	let alphabet = face[1];
+	alphabet.type = face[1].type.changed(#{ glyph_scale: 36.0 });
+	for (row, k) in ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,;:!?&'\u2018\u2019\"\u201c\u201d()-\u2013\u2014\u2026/*"] {
+		whispers.add(write_line(row, vec2(LEFT + 20, y + 54 + k * 50), alphabet));
+	}
+	whispers.add(write_block(LOREM.sub_string(0, 123), vec2(LEFT + 20, y + 222), RIGHT - LEFT - 40, face[1]).canvas);
+}
+book.bind("appendix", whispers);
+
+// whisperlight_extreme: every sign's five forms, in order, and a few lines,
+// each sign in one of its forms.
+let arcane = sheet("appendix");
+let extreme = glyphset("whisperlight_extreme");
+let extreme_look = text_style("whisperlight_extreme");
+arcane.add(subhead("whisperlight, extreme", TOP));
+arcane.add(caption("glyphset(\"whisperlight_extreme\"): whisperlight's signs in five forms, each further from the letter,", TOP + 50));
+arcane.add(caption("as .variants(name) gives them; text (text_style(\"whisperlight_extreme\")) picks among them", TOP + 84));
+let labelled = PLAIN.characters();
+for (key, k) in extreme.characters() {
+	let at = vec2(LEFT + 26 + (k % 4) * 256, TOP + 150 + (k / 4) * 47);
+	for (g, i) in extreme.variants(key) {
+		g.scale = 38.0;
+		g.position = at + vec2(i * 45, 0);
+		arcane.add(g, text_style("whisperlight_extreme", #{ size: 38.0 }).style);
+	}
+	if key in labelled { arcane.add(write_in(key, at.x - 30, at.y - 6, 16, CAPTION, PLAIN)); }
+}
+arcane.add(write_block(LOREM.sub_string(0, 56), vec2(LEFT + 20, TOP + 1166), RIGHT - LEFT - 40, extreme_look).canvas);
+book.bind("appendix", arcane);
 
 // ---- the title page and the contents, which go first ----
 
