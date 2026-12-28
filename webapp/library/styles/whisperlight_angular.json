@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "description": "letters nearly English, cut square and hung from a beam, in the whisperlight_angular glyphset: a blackletter pen's nib.",
+  "color": "#1d140d",
+  "brush": "Fraktur",
+  "brush_size": 0.02,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "glyphset": "whisperlight_angular",
+  "size": 40,
+  "line_height": 1.3,
+  "example": "Whisper Light"
+}

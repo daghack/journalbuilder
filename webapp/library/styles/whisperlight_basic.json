@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "description": "letters nearly English, after the Black Priests, in the whisperlight_basic glyphset: a flat nib at a constant pressure.",
+  "color": "#1d140d",
+  "brush": "Calligraphy",
+  "brush_size": 0.0225,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "glyphset": "whisperlight_basic",
+  "size": 40,
+  "line_height": 1.3,
+  "example": "Whisper Light"
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "description": "whisperlight's signs gone arcane, each in five forms picked at random, in the whisperlight_extreme glyphset: whisperlight's nib, its lines set wider for the tall forms.",
+  "color": "#1d140d",
+  "brush": "Calligraphy",
+  "brush_size": 0.0225,
+  "min_pressure": 1.0,
+  "max_pressure": 1.0,
+  "pressure_profile": "constant",
+  "glyphset": "whisperlight_extreme",
+  "size": 40,
+  "line_height": 1.5,
+  "example": "Whisper Light"
+}

@@ -58,8 +58,10 @@ the same change:
   though the test below can't see them.
 - **A glyphset or symbol set** (added to `webapp/library/glyphsets/` or
   `symbolsets/`): its alphabet and a line. The glyphs pages draw every
-  glyph of every glyphset by themselves; the symbol sets page draws each
-  symbol set (add a name to its list).
+  glyph of every glyphset by themselves; one that would add a page to them
+  goes in its `APPENDIX_GLYPHSETS` list, which they skip, and has every
+  glyph drawn on its appendix page instead. The symbol sets page draws
+  each symbol set (add a name to its list).
 - **A brush** (`webapp/library/brushes/NAME.yaml`, Darkly's format): the
   pens page draws Darkly's by itself, from `brush_names()`, and has no room
   for more. A brush of the library's own goes in its `LIBRARY_BRUSHES`
