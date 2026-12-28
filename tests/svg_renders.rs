@@ -174,7 +174,7 @@ fn claude_generated() {
 
 /// Journals still being worked on, whose pages change too often to keep
 /// images of. Their entries are still evaluated by tests/journal_scripts.rs.
-const NOT_COMPARED: &[&str] = &["event_22"];
+const NOT_COMPARED: &[&str] = &["event_22", "ansyil_journal"];
 
 #[test]
 fn every_journal_is_checked() {

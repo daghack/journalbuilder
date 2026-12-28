@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "title": "Ansyil's Journal",
+  "description": "Ansyil's journal, in twig. The first entry, on the two ends of what they remember, runs over two pages, its runes mirrored once a line passes the middle of the page.",
+  "entries": [
+    "entry_1"
+  ]
+}
