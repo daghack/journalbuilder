@@ -86,7 +86,7 @@ use parry2d::math::Vec2;
 
 use super::affine::Affine;
 use super::hatch::FillRule;
-use super::path_ops::region;
+use super::path_ops::{region_within, GLYPH_TOLERANCE};
 use super::paths::StrokePath;
 use super::symbol::{is_fill_part, Joins, Symbol, SymbolBase, SymbolType};
 
@@ -321,7 +321,7 @@ fn variant_parts(key: &str, variant: &Variant) -> Result<Parts, String> {
 fn whole(parts: &Parts, fills: bool) -> StrokePath {
     let mut path = StrokePath::new();
     for (_, part) in parts.iter().filter(|(name, _)| is_fill_part(name) == fills) {
-        path.append(if fills { region(part, FillRule::Holes) } else { part.clone() });
+        path.append(if fills { region_within(part, FillRule::Holes, GLYPH_TOLERANCE) } else { part.clone() });
     }
     path
 }
@@ -1026,6 +1026,20 @@ mod tests {
         ] {
             let err = FontBook::from_bytes(json.as_bytes()).expect_err(json);
             assert!(err.contains(want), "{}: {}", want, err);
+        }
+    }
+
+    #[test]
+    fn parts_laid_flat_keep_their_curves_at_the_largest_sizes() {
+        // A disc as wide as the font's size, set at 1000: its outline is
+        // 500 from its middle, halfway along each of its lines too.
+        let b = book(r#"{ "f": { "glyphs": { "o": { "fill": "M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z" } } } }"#);
+        let mut disc = b.font("f").unwrap().variants("o").unwrap().remove(0);
+        disc.set_scale(1000.0);
+        let ring = disc.placed_fills().unwrap().flattened(0.1).remove(0).0;
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let out = ((*a + *b) / 2.0).length();
+            assert!((out - 500.0).abs() < 0.25, "{} from the middle, {} lines round", out, ring.len());
         }
     }
 

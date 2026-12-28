@@ -56,6 +56,28 @@ impl PathCmd {
             _ => None
         }
     }
+    /// How far along it, between its ends, it turns back along x or y,
+    /// drawn from `current`.
+    fn turns(&self, current: Vec2) -> impl Iterator<Item = f32> {
+        // How fast it goes along each axis, at t, is a t^2 + b t + c.
+        let (a, b, c) = match *self {
+            PathCmd::CubicCurveTo(x1, y1, x2, y2, x, y) => {
+                let (p1, p2, p3) = (Vec2::new(x1, y1), Vec2::new(x2, y2), Vec2::new(x, y));
+                (p3 - current + 3.0 * (p1 - p2), 2.0 * (current - 2.0 * p1 + p2), p1 - current)
+            }
+            PathCmd::QuadraticCurveTo(x1, y1, x, y) => {
+                let (p1, p2) = (Vec2::new(x1, y1), Vec2::new(x, y));
+                (Vec2::ZERO, current - 2.0 * p1 + p2, p1 - current)
+            }
+            _ => (Vec2::ZERO, Vec2::ZERO, Vec2::ZERO),
+        };
+        [(a.x, b.x, c.x), (a.y, b.y, c.y)].into_iter().flat_map(|(a, b, c)| {
+            // Where that's 0. A root it hasn't got comes out infinite or not
+            // a number, and is dropped with those beyond the ends.
+            let q = -0.5 * (b + b.signum() * (b * b - 4.0 * a * c).sqrt());
+            [q / a, c / q]
+        }).filter(|t| *t > 0.0 && *t < 1.0)
+    }
     pub fn points_within(&self) -> Vec<Vec2> {
         match self {
             PathCmd::MoveTo(x, y) => vec![Vec2::new(*x, *y)],
@@ -452,6 +474,27 @@ impl StrokePath {
             };
             open + close
         }).sum()
+    }
+    /// The box its lines reach the sides of, its least corner and its
+    /// greatest: exact at any size, unlike a flattened path's. None if it
+    /// has no points.
+    pub fn bounds(&self) -> Option<(Vec2, Vec2)> {
+        let (mut min, mut max) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
+        let (mut current, mut start) = (Vec2::ZERO, Vec2::ZERO);
+        for cmd in &self.commands {
+            if let PathCmd::MoveTo(x, y) = *cmd {
+                start = Vec2::new(x, y);
+                current = start;
+            }
+            let end = cmd.ending_point().unwrap_or(start);
+            let turns = cmd.turns(current).filter_map(|t| cmd.interpolate(start, current, t));
+            for p in turns.chain([current, end]) {
+                min = min.min(p);
+                max = max.max(p);
+            }
+            current = end;
+        }
+        (min.x <= max.x).then_some((min, max))
     }
     /// How many subpaths `to_substrokes` makes of it.
     pub fn substroke_count(&self) -> usize {
@@ -1320,6 +1363,25 @@ fn l_interp(p0: Vec2, p1: Vec2, t: f32) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_reach_where_curves_do_not_where_their_controls_are() {
+        let near = |path: StrokePath, min: (f32, f32), max: (f32, f32)| {
+            let (lo, hi) = path.bounds().unwrap();
+            let off = lo.distance(Vec2::new(min.0, min.1)).max(hi.distance(Vec2::new(max.0, max.1)));
+            assert!(off < 1e-5, "{:?} {:?} for {:?} {:?}", lo, hi, min, max);
+        };
+        // An arch reaches 3/4 of the way to its control points, and with
+        // one of them out past its ends, some way along x too.
+        near(StrokePath::new().move_to(0.0, 0.0).cubic_curve_to(0.0, 1.0, 1.0, 1.0, 1.0, 0.0), (0.0, 0.0), (1.0, 0.75));
+        near(StrokePath::new().move_to(0.0, 0.0).cubic_curve_to(0.0, 1.0, 2.0, 1.0, 0.0, 0.0), (0.0, 0.0), (8.0 / 9.0, 0.75));
+        near(StrokePath::new().move_to(0.0, 0.0).quadratic_curve_to(1.0, 2.0, 2.0, 0.0), (0.0, 0.0), (2.0, 1.0));
+        // One that rises, falls and rises again turns twice along y.
+        near(StrokePath::new().move_to(0.0, 0.0).cubic_curve_to(1.0, 3.0, 2.0, -3.0, 3.0, 0.0), (0.0, -0.8660254), (3.0, 0.8660254));
+        // Lines, moves, and drawing on from where a subpath closed.
+        near(StrokePath::new().move_to(1.0, 1.0).line_to(4.0, 2.0).line_to(3.0, 5.0).close_path().line_to(-1.0, 3.0).move_to(2.0, 7.0), (-1.0, 1.0), (4.0, 7.0));
+        assert!(StrokePath::new().bounds().is_none());
+    }
 
     #[test]
     fn numbers_are_cut_as_trim_decimals_cuts_them() {

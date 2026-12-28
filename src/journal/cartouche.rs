@@ -8,7 +8,7 @@ use std::rc::Rc;
 use parry2d::math::Vec2;
 
 use super::hatch::FillRule;
-use super::path_ops::region;
+use super::path_ops::{region_within, GLYPH_TOLERANCE};
 use super::paths::{PathCmd, StrokePath};
 use super::symbol::{is_fill_part, Symbol, SymbolBase, SymbolType};
 
@@ -158,7 +158,7 @@ pub fn block(glyphs: &[Symbol], s: &BlockSettings, padding: f32) -> Symbol {
     let mut fills = StrokePath::new();
     for (name, part) in &parts {
         if is_fill_part(name) {
-            fills.append(region(part, FillRule::Holes));
+            fills.append(region_within(part, FillRule::Holes, GLYPH_TOLERANCE));
         } else {
             path.append(part.clone());
         }
@@ -192,5 +192,24 @@ mod tests {
         assert!((lo.x + 0.5).abs() < 1e-3 && (hi.y - 0.5).abs() < 1e-3, "{:?} {:?}", lo, hi);
         let (lo, hi) = bounds(&parts[1..2]).unwrap();
         assert!((lo.x + 0.4).abs() < 1e-3 && (lo.y + 0.4).abs() < 1e-3 && (hi.x - 0.4).abs() < 1e-3 && (hi.y - 0.4).abs() < 1e-3, "{:?} {:?}", lo, hi);
+    }
+
+    #[test]
+    fn a_block_keeps_the_curves_of_parts_laid_flat() {
+        // A disc filling its block, set at 1000: its outline is 500 from
+        // its middle, halfway along each of its lines too.
+        let k = 0.5523;
+        let disc = StrokePath::new().move_to(1.0, 0.0)
+            .cubic_curve_to(1.0, k, k, 1.0, 0.0, 1.0).cubic_curve_to(-k, 1.0, -1.0, k, -1.0, 0.0)
+            .cubic_curve_to(-1.0, -k, -k, -1.0, 0.0, -1.0).cubic_curve_to(k, -1.0, 1.0, -k, 1.0, 0.0).close_path();
+        let glyph = Symbol::new_default_from_base_rc(Rc::new(SymbolBase::new(SymbolType::Pathed(StrokePath::new())).with_parts(vec![("fill".to_string(), disc)])));
+        let settings = BlockSettings { rows: vec![1], frame: Frame::None, corner: 0.0, inset: 0.0, gap: 0.0, squeeze: false, aspect: 1.0 };
+        let mut b = block(&[glyph], &settings, 0.0);
+        b.set_scale(1000.0);
+        let ring = b.placed_fills().unwrap().flattened(0.1).remove(0).0;
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let out = ((*a + *b) / 2.0).length();
+            assert!((out - 500.0).abs() < 0.25, "{} from the middle, {} lines round", out, ring.len());
+        }
     }
 }
