@@ -8,7 +8,8 @@ use parry2d::bounding_volume::{Aabb, BoundingVolume};
 use rayon::prelude::*;
 
 use super::parchment::{self, Sheet};
-use super::damage::{self, Effect};
+use super::damage::Effect;
+use super::gpu_damage::{self, GpuDamage};
 use super::paths::trim_decimals;
 use super::canvas::{Frame, StrokeColor};
 use super::compose::{self, Placed};
@@ -103,11 +104,12 @@ pub fn canvas_images(pages: &[FinishedPage], engine: &mut DarklyEngine, dir: &st
     // region.
     type Damaged<'a> = Option<((i64, i64), usize, &'a [Effect], Aabb)>;
     let scale = render.scale;
-    let save = |(filename, mut image, damaged): (String, RgbaImage, Damaged)| {
+    let gpu = if pages.iter().all(|page| page.effects.is_empty()) { None } else { GpuDamage::new(engine) };
+    let save = move |(filename, mut image, damaged): (String, RgbaImage, Damaged)| {
         if let Some((at, n, effects, region)) = damaged {
             // It happens to each canvas's ink; what marks the paper goes on
             // the first, under the rest.
-            image = damage::on_ink(effects, &Placed { image, at }, region, scale, n == 0);
+            image = darkly::block_on(gpu_damage::on_ink(gpu.as_ref(), effects, &Placed { image, at }, region, scale, n == 0))?;
         }
         image.save(&filename).map_err(|e| write_error(&filename, e))
     };
@@ -452,7 +454,7 @@ impl StartedPage {
     /// `None` then, since a page with nothing on it is still paper.
     async fn image_on(self, engine: &mut DarklyEngine, sheet: Option<PaperPart>) -> Result<Option<RgbaImage>, String> {
         let (seed, bare) = self.bottom_sheet();
-        let StartedPage { canvases, frame, scale, parchment, paper, over, effects, region, .. } = self;
+        let StartedPage { canvases, frame, scale, parchment, over, effects, region, .. } = self;
         let mut layers = Vec::new();
         for (at, rendered) in canvases {
             layers.push(Placed { at, image: rendered.image().await? });
@@ -464,7 +466,8 @@ impl StartedPage {
         };
         if !parchment {
             if !effects.is_empty() {
-                return Ok(Some(damage::on_ink(&effects, &ink, region, scale, true)));
+                let gpu = GpuDamage::new(engine);
+                return gpu_damage::on_ink(gpu.as_ref(), &effects, &ink, region, scale, true).await.map(Some);
             }
             return Ok(Some(ink.image));
         }
@@ -490,10 +493,11 @@ impl StartedPage {
         };
         let sheet = Sheet { corner, size, scale, seed, paper: bare };
         if drawn_on.is_some() || !effects.is_empty() {
-            return Ok(Some(damage::on_parchment(&effects, &ink, &sheet, drawn_on, region)));
+            let gpu = GpuDamage::new(engine);
+            return gpu_damage::on_parchment(gpu.as_ref(), &effects, &ink, &sheet, drawn_on, region).await.map(Some);
         }
-        // The GPU draws parchment; other papers are drawn here.
-        if std::env::var_os("JOURNAL_CPU_PIXELS").is_none() && paper == parchment::Paper::Parchment
+        // The GPU draws what it can; the rest is drawn here.
+        if std::env::var_os("JOURNAL_CPU_PIXELS").is_none()
             && let Some(page) = crate::journal::gpu_pixels::on_parchment(engine, &ink, &sheet).await? {
             return Ok(Some(page));
         }

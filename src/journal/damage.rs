@@ -8,6 +8,10 @@
 //!
 //! Everything is worked out in canvas units, so it looks the same at any
 //! scale.
+//!
+//! This is the CPU's version. Pages are worked on the GPU (`gpu_damage`),
+//! which does the same step for step, unless they're too big for it: a change
+//! to an effect has to be made in both.
 
 use image::RgbaImage;
 use parry2d::bounding_volume::Aabb;
@@ -163,6 +167,9 @@ pub struct Wear {
     pub scatter: f32,
 }
 
+/// Fire leaves no slivers of paper thinner than twice this, in units.
+pub(super) const SLIVER: f32 = 3.5;
+
 /// How far from the ink its scattered toner lands, at most, in units.
 const WEAR_SCATTER: f32 = 7.0;
 
@@ -284,6 +291,73 @@ impl Default for Crumple {
     }
 }
 
+/// One fold of a crumple's packet: through `at`, everything on the far side
+/// from `normal` turned over.
+pub(super) struct PacketFold {
+    pub at: Vec2,
+    pub normal: Vec2,
+    /// How deep a crease it leaves, 0 to 1.
+    pub weight: f32,
+    /// 1 where it creases the page's face up, -1 for down.
+    pub ridge: f32,
+}
+
+/// The most folds a crumple has.
+pub(super) const MOST_FOLDS: usize = 16;
+
+impl Crumple {
+    /// The folds the page is balled up with, in order.
+    pub(super) fn folds(&self, page: &Aabb) -> Vec<PacketFold> {
+        let (corner, size) = (page.mins, page.extents());
+        // Enough big folds for the size asked for, then lighter ones.
+        let big = ((size.x * size.y).max(1.0) / (self.size * self.size)).log2().clamp(1.0, 9.0).round() as u32 + 2;
+        let chance = |k: u32, n: u32| cell_hash(k as i32, 71, self.seed, n);
+        let mut folds: Vec<PacketFold> = Vec::new();
+        for k in 0..big + 5 {
+            // Through some point of the page, wherever it's got to.
+            let mut at = corner + Vec2::new(size.x * chance(k, 0), size.y * chance(k, 1));
+            for fold in &folds {
+                let d = (at - fold.at).dot(fold.normal);
+                if d < 0.0 { at -= fold.normal * 2.0 * d; }
+            }
+            let a = chance(k, 2) * std::f32::consts::TAU;
+            let weight = if k < big { 0.55 + 0.45 * chance(k, 3) } else { 0.5 - 0.06 * (k - big) as f32 };
+            let ridge = if chance(k, 4) < 0.5 { 1.0 } else { -1.0 };
+            folds.push(PacketFold { at, normal: Vec2::new(a.cos(), a.sin()), weight, ridge });
+        }
+        folds
+    }
+}
+
+impl Sun {
+    /// How the shadows of what lay on the page moved as the light came round
+    /// through the day.
+    pub(super) fn moved(&self) -> [Vec2; 9] {
+        std::array::from_fn(|k| {
+            let t = k as f32 / 8.0;
+            let a = self.angle + std::f32::consts::PI + (t - 0.5) * 1.5;
+            Vec2::new(a.cos(), a.sin()) * self.drift * (0.15 + 0.85 * (2.0 * t - 1.0).abs())
+        })
+    }
+}
+
+impl Stains {
+    /// Where each stain lies, and how big it is.
+    pub(super) fn blots(&self, page: &Aabb) -> Vec<(Vec2, f32)> {
+        let inside_region = |p: Vec2| self.region.is_empty() || self.region.iter().filter(|ring| winds(ring, p)).count() % 2 == 1;
+        let (lo, hi) = match self.region.iter().flatten().fold(None, |b: Option<(Vec2, Vec2)>, p| Some(b.map_or((*p, *p), |(lo, hi)| (lo.min(*p), hi.max(*p))))) {
+            Some(bounds) => bounds,
+            None => (page.mins, page.maxs),
+        };
+        (0..self.count).filter_map(|k| {
+            let chance = |n| cell_hash(k as i32, 7, self.seed, n);
+            (0..24).map(|t| Vec2::new(mix(lo.x, hi.x, chance(2 * t)), mix(lo.y, hi.y, chance(2 * t + 1))))
+                .find(|p| inside_region(*p))
+                .map(|at| (at, self.size * 0.5 * (0.3 + 0.7 * chance(99).powf(0.7))))
+        }).collect()
+    }
+}
+
 impl Tear {
     pub fn new(outlines: Vec<Vec<Vec2>>, rips: Vec<Vec<Vec2>>) -> Self {
         Tear { outlines, rips, seed: 0, edge: 7.0, peel: 9.0, gap: 9.0, lift: 1.0 }
@@ -326,6 +400,22 @@ struct Cell {
     light: f32,
     /// How much of the paper is there.
     left: f32,
+}
+
+/// The pixels `effects` have to be worked out on, their corner and size, for
+/// those of `image` (its corner and size): its own, and those of `page` round
+/// it as far as `effects` reach.
+pub(super) fn grid(effects: &[Effect], image: ((i64, i64), (u32, u32)), page: &Aabb, scale: f32) -> ((i64, i64), (usize, usize)) {
+    let reach = effects.iter().map(Effect::reach).fold(0.0, f32::max) * scale;
+    let span = |at: i64, size: u32, axis: usize| {
+        let end = at + size as i64;
+        let first = (page.mins[axis] * scale).round() as i64;
+        let last = first + (page.extents()[axis] * scale) as i64;
+        (at.min((at - reach as i64).max(first)), end.max((end + reach as i64).min(last)))
+    };
+    let (x0, x1) = span(image.0.0, image.1.0, 0);
+    let (y0, y1) = span(image.0.1, image.1.1, 1);
+    ((x0, y0), ((x1 - x0) as usize, (y1 - y0) as usize))
 }
 
 /// The page being worked on, a cell a pixel.
@@ -478,19 +568,9 @@ pub fn on_ink(effects: &[Effect], ink: &Placed, page: Aabb, scale: f32, marks: b
 }
 
 impl Work {
-    /// The pixels of `image` (its corner and size), and of `page` round it
-    /// as far as `effects` reach.
+    /// The pixels `effects` are worked out on for `image` (see `grid`).
     fn new(effects: &[Effect], image: ((i64, i64), (u32, u32)), page: Aabb, scale: f32, marks_in_ink: bool) -> Self {
-        let reach = effects.iter().map(Effect::reach).fold(0.0, f32::max) * scale;
-        let span = |at: i64, size: u32, axis: usize| {
-            let end = at + size as i64;
-            let first = (page.mins[axis] * scale).round() as i64;
-            let last = first + (page.extents()[axis] * scale) as i64;
-            (at.min((at - reach as i64).max(first)), end.max((end + reach as i64).min(last)))
-        };
-        let (x0, x1) = span(image.0.0, image.1.0, 0);
-        let (y0, y1) = span(image.0.1, image.1.1, 1);
-        let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let ((x0, y0), (w, h)) = grid(effects, image, &page, scale);
         let blank = Cell { ink: [0.0; 4], paper: [1.0; 3], light: 1.0, left: 1.0 };
         Work { at: (x0, y0), w, h, scale, page, cells: vec![blank; w * h], marks_in_ink }
     }
@@ -588,37 +668,11 @@ impl Work {
         });
     }
 
-    /// `gone`, and the scraps of paper it has cut loose on every side with
-    /// it.
+    /// `gone`, and the scraps of paper it has cut loose with it.
     fn without_scraps(&self, mut gone: Vec<bool>) -> Vec<bool> {
-        // In square units; anything bigger was meant to be left.
-        const SCRAP: f32 = 2500.0;
-        let (w, h) = (self.w, self.h);
-        let most = (SCRAP * self.scale * self.scale) as usize;
-        let mut seen = gone.clone();
-        // Paper starts just past an edge of what's gone, to the right of it.
-        for start in 1..gone.len() {
-            if seen[start] || !gone[start - 1] { continue; }
-            let mut scrap = vec![start];
-            let mut loose = true;
-            seen[start] = true;
-            let mut next = 0;
-            while next < scrap.len() {
-                let i = scrap[next];
-                next += 1;
-                let (x, y) = (i % w, i / w);
-                loose &= x > 0 && y > 0 && x < w - 1 && y < h - 1;
-                let beside = [(x > 0).then(|| i - 1), (x < w - 1).then(|| i + 1), (y > 0).then(|| i - w), (y < h - 1).then(|| i + w)];
-                for j in beside.into_iter().flatten() {
-                    if !seen[j] {
-                        seen[j] = true;
-                        scrap.push(j);
-                    }
-                }
-            }
-            if loose && scrap.len() <= most {
-                for i in scrap { gone[i] = true; }
-            }
+        let w = self.w;
+        for (y, from, to) in scraps(w, self.h, self.scale, |y| stretches(&gone[y * w..(y + 1) * w])) {
+            gone[y * w + from..y * w + to].fill(true);
         }
         gone
     }
@@ -652,8 +706,7 @@ impl Work {
             let nibbles = noise.fbm(3, p, 17.0, 3).abs() * 1.6 - 0.35;
             sd + fire.edge * (bites + 0.15 * nibbles) + 0.4 * noise.fbm(4, p, 3.0, 2)
         }));
-        // Slivers of paper burn away first: nothing thinner than this is left.
-        const SLIVER: f32 = 3.5;
+        // Slivers of paper burn away first.
         let core: Vec<bool> = self.signed(&hole).into_iter().map(|d| d < -SLIVER).collect();
         let hole = self.without_scraps(self.signed(&core).into_iter().map(|d| d < -SLIVER).collect());
         // A few sparks' holes, fewer and smaller farther off.
@@ -832,29 +885,14 @@ impl Work {
     fn crumple(&mut self, crumple: &Crumple) {
         let noise = Noise::new(crumple.seed);
         let marks = self.marks_in_ink;
-        let (corner, size) = (self.page.mins, self.page.extents());
-        // Enough big folds for the size asked for, then lighter ones.
-        let big = ((size.x * size.y).max(1.0) / (crumple.size * crumple.size)).log2().clamp(1.0, 9.0).round() as u32 + 2;
-        let chance = |k: u32, n: u32| cell_hash(k as i32, 71, crumple.seed, n);
-        let mut folds: Vec<(Vec2, Vec2, f32)> = Vec::new();
-        for k in 0..big + 5 {
-            // Through some point of the page, wherever it's got to.
-            let mut at = corner + Vec2::new(size.x * chance(k, 0), size.y * chance(k, 1));
-            for (o, n, _) in &folds {
-                let d = (at - *o).dot(*n);
-                if d < 0.0 { at -= *n * 2.0 * d; }
-            }
-            let a = chance(k, 2) * std::f32::consts::TAU;
-            let weight = if k < big { 0.55 + 0.45 * chance(k, 3) } else { 0.5 - 0.06 * (k - big) as f32 };
-            folds.push((at, Vec2::new(a.cos(), a.sin()), weight));
-        }
+        let folds = crumple.folds(&self.page);
         self.each(|_, p, cell| {
             let patch = 0.5 + 0.5 * noise.fbm(2, p, 90.0, 3);
             // Where the packet's got to, how its axes lie on the page, and
             // which side up it is.
             let (mut q, mut ax, mut ay, mut up) = (p, Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), 1.0f32);
             let (mut slope, mut lit) = (Vec2::ZERO, 1.0);
-            for (n, (o, normal, weight)) in folds.iter().enumerate() {
+            for (n, PacketFold { at: o, normal, weight, ridge }) in folds.iter().enumerate() {
                 let layer = n % 2;
                 let drift = Vec2::splat(n as f32 * 173.0);
                 // No fold of a crumple is straight for long.
@@ -863,7 +901,7 @@ impl Work {
                 let across = ax * normal.x + ay * normal.y;
                 // Each crease is sharp in places and gone in others.
                 let here = smoothstep(-0.38, 0.30, noise.fbm(4, p + drift, 230.0, 2)) * weight;
-                let ridge = up * if chance(n as u32, 4) < 0.5 { 1.0 } else { -1.0 };
+                let ridge = up * ridge;
                 if here > 0.01 {
                     let reach = crumple.size * (0.16 + 0.35 * weight);
                     let bend = (d / 0.8).tanh() * (0.75 * (-(e / reach)).exp() + 0.5 * (-(e / 7.0)).exp());
@@ -970,11 +1008,7 @@ impl Work {
         // The light came round through the day, so the shadows it threw
         // moved: their edges are sharp where nothing moved and soft where
         // it did.
-        let moved: Vec<Vec2> = (0..9).map(|k| {
-            let t = k as f32 / 8.0;
-            let a = sun.angle + std::f32::consts::PI + (t - 0.5) * 1.5;
-            Vec2::new(a.cos(), a.sin()) * sun.drift * (0.15 + 0.85 * (2.0 * t - 1.0).abs())
-        }).collect();
+        let moved = sun.moved();
         let lit: Vec<f32> = self.map(|i, p| {
             let near = sd[i];
             if near < -sun.drift - 12.0 { return 1.0; }
@@ -1065,18 +1099,7 @@ impl Work {
 
     fn stains(&mut self, stains: &Stains) {
         let noise = Noise::new(stains.seed);
-        // Where each lies, and how big it is.
-        let inside_region = |p: Vec2| stains.region.is_empty() || stains.region.iter().filter(|ring| winds(ring, p)).count() % 2 == 1;
-        let (lo, hi) = match stains.region.iter().flatten().fold(None, |b: Option<(Vec2, Vec2)>, p| Some(b.map_or((*p, *p), |(lo, hi)| (lo.min(*p), hi.max(*p))))) {
-            Some(bounds) => bounds,
-            None => (self.page.mins, self.page.maxs),
-        };
-        let blots: Vec<(Vec2, f32)> = (0..stains.count).filter_map(|k| {
-            let chance = |n| cell_hash(k as i32, 7, stains.seed, n);
-            (0..24).map(|t| Vec2::new(mix(lo.x, hi.x, chance(2 * t)), mix(lo.y, hi.y, chance(2 * t + 1))))
-                .find(|p| inside_region(*p))
-                .map(|at| (at, stains.size * 0.5 * (0.3 + 0.7 * chance(99).powf(0.7))))
-        }).collect();
+        let blots = stains.blots(&self.page);
         let marks = self.marks_in_ink;
         self.each(|_, p, cell| {
             let mut clear = 1.0;
@@ -1152,6 +1175,71 @@ impl Work {
             cell.paper = mix3(cell.paper, [1.0, 1.0, 1.0], 0.12 * thin);
         });
     }
+}
+
+/// Where a row of what's gone has paper: from each stretch's first pixel to
+/// one past its last.
+fn stretches(gone: &[bool]) -> Vec<(usize, usize)> {
+    let mut paper = Vec::new();
+    let mut x = 0;
+    while let Some(from) = gone[x..].iter().position(|gone| !gone).map(|n| x + n) {
+        x = gone[from..].iter().position(|gone| *gone).map_or(gone.len(), |n| from + n);
+        paper.push((from, x));
+    }
+    paper
+}
+
+/// The scraps of paper cut loose on every side by what's gone from a grid
+/// `w` by `h`, as stretches of its rows (the row, the first pixel, and one
+/// past the last), from where each row has `paper` (see `stretches`).
+pub(super) fn scraps(w: usize, h: usize, scale: f32, paper: impl Fn(usize) -> Vec<(usize, usize)> + Sync) -> Vec<(usize, usize, usize)> {
+    // In square units; anything bigger was meant to be left.
+    const SCRAP: f32 = 2500.0;
+    let most = (SCRAP * scale * scale) as usize;
+    let rows: Vec<Vec<(usize, usize)>> = (0..h).into_par_iter().map(&paper).collect();
+    // Stretches that touch are one piece, which goes by the first of them:
+    // how many pixels it has, and whether it's held at an edge of the grid.
+    let mut pieces: Vec<(usize, usize, bool)> = Vec::new();
+    fn first(pieces: &mut [(usize, usize, bool)], mut k: usize) -> usize {
+        while pieces[k].0 != k {
+            pieces[k].0 = pieces[pieces[k].0].0;
+            k = pieces[k].0;
+        }
+        k
+    }
+    let mut above: &[(usize, usize)] = &[];
+    for (y, row) in rows.iter().enumerate() {
+        let (up, here) = (pieces.len() - above.len(), pieces.len());
+        let mut next = 0;
+        for (k, &(from, to)) in row.iter().enumerate() {
+            pieces.push((here + k, to - from, y == 0 || y == h - 1 || from == 0 || to == w));
+            while next < above.len() && above[next].1 <= from { next += 1; }
+            let mut touching = next;
+            while touching < above.len() && above[touching].0 < to {
+                let (a, b) = (first(&mut pieces, up + touching), first(&mut pieces, here + k));
+                if a != b {
+                    let (a, b) = (a.min(b), a.max(b));
+                    pieces[a] = (a, pieces[a].1 + pieces[b].1, pieces[a].2 || pieces[b].2);
+                    pieces[b].0 = a;
+                }
+                touching += 1;
+            }
+        }
+        above = row;
+    }
+    let mut scraps = Vec::new();
+    let mut k = 0;
+    for (y, row) in rows.iter().enumerate() {
+        for &(from, to) in row {
+            let piece = first(&mut pieces, k);
+            let (_, size, held) = pieces[piece];
+            if !held && size <= most {
+                scraps.push((y, from, to));
+            }
+            k += 1;
+        }
+    }
+    scraps
 }
 
 /// Whether `ring` winds round `p` (crossing count).

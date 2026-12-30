@@ -11,6 +11,7 @@ pub mod fill;
 pub mod fonts;
 pub mod free_regions;
 pub mod gradient;
+pub mod gpu_damage;
 pub mod gpu_pixels;
 pub mod image_paint;
 pub mod symbol;
