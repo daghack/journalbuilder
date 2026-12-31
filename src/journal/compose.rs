@@ -72,6 +72,13 @@ pub fn over(top: Rgba<u8>, bottom: Rgba<u8>) -> Rgba<u8> {
     Rgba([channel(tr, br), channel(tg, bg), channel(tb, bb), (a * 255.0).round() as u8])
 }
 
+/// `colour` laid behind `image`, showing where it's transparent.
+pub fn lay_behind(image: &mut RgbaImage, colour: Rgba<u8>) {
+    image.par_chunks_mut(4).filter(|px| px[3] < 255).for_each(|px| {
+        px.copy_from_slice(&over(Rgba([px[0], px[1], px[2], px[3]]), colour).0);
+    });
+}
+
 /// How much ink takes on the paper's shading: darker on stains and
 /// scorched edges, and grained like the paper.
 const SOAK: f32 = 0.35;
@@ -99,6 +106,15 @@ mod tests {
 
     fn solid(w: u32, h: u32, c: [u8; 4], at: (i64, i64)) -> Placed {
         Placed { image: RgbaImage::from_pixel(w, h, Rgba(c)), at }
+    }
+
+    #[test]
+    fn a_colour_laid_behind_shows_only_where_its_transparent() {
+        let mut image = RgbaImage::from_fn(3, 1, |x, _| Rgba([200, 100, 50, [255, 0, 128][x as usize]]));
+        lay_behind(&mut image, Rgba([0, 0, 0, 255]));
+        assert_eq!(image.get_pixel(0, 0).0, [200, 100, 50, 255]);
+        assert_eq!(image.get_pixel(1, 0).0, [0, 0, 0, 255]);
+        assert_eq!(image.get_pixel(2, 0).0, [100, 50, 25, 255]);
     }
 
     #[test]

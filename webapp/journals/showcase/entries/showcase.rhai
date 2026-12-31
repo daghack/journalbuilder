@@ -192,7 +192,8 @@
 //             glyphset, small letters of straight stems and arms; a
 //             page drawn on another, page.paper = page; and the
 //             whisperlight faces, letters nearly English, and the five
-//             forms of every sign of whisperlight_extreme
+//             forms of every sign of whisperlight_extreme; and what shows
+//             behind a page where its paper's gone, page.background
 //
 // Pages are bound with new_book: numbered, named and listed in the
 // contents.
@@ -6637,6 +6638,18 @@ for (key, k) in extreme.characters() {
 }
 arcane.add(write_block(LOREM.sub_string(0, 56), vec2(LEFT + 20, TOP + 1166), RIGHT - LEFT - 40, extreme_look).canvas);
 book.bind("appendix", arcane);
+
+// A page's background: black behind a burnt corner and a hole. Only seen
+// rendered on paper (--parchment).
+let backed = sheet("appendix");
+backed.add(subhead("a page's background", TOP));
+backed.add(caption("new_page(#{ background: \"black\" }), or page.background = \"black\": the colour behind a page, showing", TOP + 50));
+backed.add(caption("where its paper's burnt, torn or worn away, when it's rendered on paper (--parchment); () leaves it clear", TOP + 84));
+backed.add(write_block(LOREM + LOREM + LOREM, vec2(LEFT, TOP + 190), RIGHT - LEFT, #{ style: pen(RED), type: new_type_style(PLAIN, 28), paragraph: #{ line_height: 1.5 } }).canvas);
+backed.add(write_in(`${book.next}`, W / 2 - 8, H - 80, 24, CAPTION, PLAIN));
+book.add("appendix", new_page(#{ size: vec2(W, H), background: "black" }).add(backed)
+	.add(new_fire_damage(new_circle(vec2(430, 1080), 110), #{ seed: 6 }))
+	.add(new_fire_damage(new_circle(vec2(W + 20, H + 20), 460), #{ seed: 12 })));
 
 // ---- the title page and the contents, which go first ----
 

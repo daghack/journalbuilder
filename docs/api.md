@@ -90,6 +90,7 @@ A new, empty page, its properties (below) set by the options as setting them doe
 | `options.margin` | () | As page.margin. | as page.margin. |
 | `options.svg_style` | the defaults below | As page.svg_style. | as page.svg_style. |
 | `options.paper` | () | As page.paper. | as page.paper. |
+| `options.background` | () | As page.background. | as page.background. |
 
 ### `page.add(canvas)`
 
@@ -101,7 +102,7 @@ Adds a copy of the canvas, as it is now, to the page, and returns the page, so n
 
 ### `page.add(effect)`
 
-Something happens to the page, over every canvas on it, once they're drawn; returns the page. Effects happen in the order they're added, each to the page as the last left it (a page folded, then torn, is torn across its folds), and several of a kind can be added. They're worked on the page's pixels once Darkly has drawn its ink, so they show in Darkly renders (each canvas's image, and pages on parchment, in PDFs and stitched) but not in SVG output (--svg). On parchment they mark the ink and the paper, and change how the paper catches the light; what's burnt, torn or worn away is transparent, in PNGs and PDFs. On a canvas's own image there's no paper: its ink changes, and what would mark the paper is drawn into the bottom canvas, under the ink. Everything is measured in canvas units, so it looks the same at any --scale, and a split page's tiles each have their part of what happened to the whole.
+Something happens to the page, over every canvas on it, once they're drawn; returns the page. Effects happen in the order they're added, each to the page as the last left it (a page folded, then torn, is torn across its folds), and several of a kind can be added. They're worked on the page's pixels once Darkly has drawn its ink, so they show in Darkly renders (each canvas's image, and pages on parchment, in PDFs and stitched) but not in SVG output (--svg). On parchment they mark the ink and the paper, and change how the paper catches the light; what's burnt, torn or worn away is transparent, in PNGs and PDFs, or shows the page's background (page.background). On a canvas's own image there's no paper: its ink changes, and what would mark the paper is drawn into the bottom canvas, under the ink. Everything is measured in canvas units, so it looks the same at any --scale, and a split page's tiles each have their part of what happened to the whole.
 
 | argument | what it does | takes |
 |---|---|---|
@@ -332,7 +333,7 @@ journal_entry.add(new_page(#{ name: "recto", size: vec2(1200, 1600) }).add(text)
 
 ### `new_deckle(), new_deckle(options)`
 
-The page's edges deckled, to add to the page (page.add(effect)), where they show: ragged and thinning to fibres, as handmade paper's are, nothing past them (transparent, in PNGs and PDFs). It's measured from the edge of the page (its size, or its strokes' region without one).
+The page's edges deckled, to add to the page (page.add(effect)), where they show: ragged and thinning to fibres, as handmade paper's are, nothing past them (transparent, in PNGs and PDFs, unless the page has a page.background). It's measured from the edge of the page (its size, or its strokes' region without one).
 
 | option | default | what it does | takes |
 |---|---|---|---|
@@ -380,6 +381,20 @@ Or it's another page, drawn on as it is now (later changes to it don't reach thi
 let old = new_page(#{ name: "old", size: vec2(1200, 1600) }).add(text).add(new_sun_fading(#{ fade: 1.1, bleach: 1.1 }));
 let newer = write_line("written since", vec2(200, 700), #{ style: PEN, type: new_type_style(glyphset("plain"), 90) });
 journal_entry.add(new_page(#{ name: "over_it", paper: old }).add(newer));
+```
+
+### `page.background = colour`
+
+What shows behind the page where its paper's gone, when it's rendered on paper (journalbuild --parchment, and its PDFs): where it's burnt, torn, worn through or deckled away. What's left of the paper covers it. A page drawn on another (page.paper) shows its own background through that page's holes, not that page's. A split page's tiles keep it. Rendered other than on paper (each canvas by itself, or --svg), it isn't drawn. Reading it gives the colour as it was given, or ().
+
+| argument | what it does | takes |
+|---|---|---|
+| `colour` | The colour behind it. | a CSS colour, which can be partly transparent; or () (the default) for nothing, leaving what's gone transparent. |
+
+```rhai
+// A burnt corner, black behind it.
+let leaf = new_page(#{ name: "on_black", size: vec2(1200, 1600), background: "black" }).add(text);
+journal_entry.add(leaf.add(new_fire_damage(new_circle(vec2(1200, 1600), 380), #{ seed: 4 })));
 ```
 
 ### `page.margin = number`
