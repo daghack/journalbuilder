@@ -111,19 +111,22 @@ pub fn soak(ink: &mut Placed, sheet: &Sheet) {
     });
 }
 
-/// What the GPU's copy of the texture (`gpu_parchment.wgsl`) needs that it
+/// What the GPU's copy of the texture (`gpu_paper.wgsl`) needs that it
 /// can't work out itself: the noise layers' permutation tables, 256 each,
-/// and the specks, worked out here because their hash is 64-bit. The specks
-/// are a grid of `SPECK_CELL`-unit cells from `speck_origin`, `speck_size`
-/// across and down, covering every cell a pixel of the sheet looks at: per
-/// cell its speck's centre, radius and darkness, or a radius of -1 for none.
+/// and the marks on it, worked out here because their hash is 64-bit.
+///
+/// Those are in `grids` of cells (the first across and down, and how many
+/// each way), covering every cell a pixel of the sheet looks at: the specks',
+/// then a photocopy's long creases' and its short ones'. `marks` has each
+/// cell's in turn, a grid after another: a speck as its centre, radius and
+/// darkness, with a radius of -1 for none; a crease as its middle, which way
+/// it runs, half its length, how dark it is, and two spare.
 pub struct GpuTexture {
     pub min: [f32; 2],
     pub max: [f32; 2],
     pub tables: Vec<u32>,
-    pub speck_origin: (i32, i32),
-    pub speck_size: (u32, u32),
-    pub specks: Vec<f32>,
+    pub grids: [[i32; 4]; 3],
+    pub marks: Vec<f32>,
 }
 
 pub fn gpu_texture(sheet: &Sheet) -> GpuTexture {
@@ -135,32 +138,65 @@ pub fn gpu_texture(sheet: &Sheet) -> GpuTexture {
             (0..256isize).map(move |v| table.hash(&[v]) as u32)
         })
         .collect();
-    let cell = |v: f64| (v / SPECK_CELL).floor() as i64;
-    let (x0, y0) = (cell(texture.min[0]) - 1, cell(texture.min[1]) - 1);
-    let (x1, y1) = (cell(texture.max[0]) + 1, cell(texture.max[1]) + 1);
-    let mut specks = Vec::new();
-    for cy in y0..=y1 {
-        for cx in x0..=x1 {
-            specks.extend(match texture.speck(cx, cy, SPECK_DENSITY) {
-                Some(([x, y], radius, dark)) => [x as f32, y as f32, radius as f32, dark as f32],
-                None => [0.0, 0.0, -1.0, 0.0],
-            });
+    // Cells `cell` units across, for pixels that look `off` units away.
+    let grid = |cell: f64, off: f64| {
+        let first = texture.min.map(|v| ((v - off) / cell).floor() as i64 - 1);
+        let last = texture.max.map(|v| ((v + off) / cell).floor() as i64 + 1);
+        [first[0], first[1], last[0] - first[0] + 1, last[1] - first[1] + 1]
+    };
+    let cells = |[x, y, across, down]: [i64; 4]| (y..y + down).flat_map(move |cy| (x..x + across).map(move |cx| (cx, cy)));
+    let density = match sheet.paper {
+        Paper::Parchment => SPECK_DENSITY,
+        Paper::Cream => CREAM_SPECK_DENSITY,
+        Paper::Photocopy => COPY_SPECK_DENSITY,
+    };
+    let mut grids = [grid(SPECK_CELL, 0.0), [0; 4], [0; 4]];
+    let mut marks = Vec::new();
+    for (cx, cy) in cells(grids[0]) {
+        marks.extend(match texture.speck(cx, cy, density) {
+            Some(([x, y], radius, dark)) => [x, y, radius, dark],
+            None => [0.0, 0.0, -1.0, 0.0],
+        });
+    }
+    if sheet.paper == Paper::Photocopy {
+        for (n, creases) in [(1, LONG_CREASES), (2, SHORT_CREASES)] {
+            // (The noise they're bent by strays to 1.4, at most.)
+            grids[n] = grid(creases.cell, BENT * 1.4);
+            for ((cx, cy), k) in cells(grids[n]).flat_map(|cell| (0..creases.per_cell).map(move |k| (cell, k))) {
+                let ([x, y], [across, down], half, dark) = texture.crease(&creases, cx, cy, k);
+                marks.extend([x, y, across, down, half, dark, 0.0, 0.0]);
+            }
         }
     }
     GpuTexture {
         min: texture.min.map(|v| v as f32),
         max: texture.max.map(|v| v as f32),
         tables,
-        speck_origin: (x0 as i32, y0 as i32),
-        speck_size: ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32),
-        specks,
+        grids: grids.map(|grid| grid.map(|v| v as i32)),
+        marks: marks.into_iter().map(|v| v as f32).collect(),
     }
 }
 
 /// Grit specks are one to a cell this many units across, at most.
 const SPECK_CELL: f64 = 14.0;
-/// The share of cells with a speck.
+/// The share of cells with a speck, on cream paper, and on a photocopy.
 const SPECK_DENSITY: f64 = 0.05;
+const CREAM_SPECK_DENSITY: f64 = SPECK_DENSITY * 0.6;
+const COPY_SPECK_DENSITY: f64 = SPECK_DENSITY * 2.5;
+
+/// Creases of the sheet a photocopy was made from: straight ones, `per_cell`
+/// to a cell `cell` units across, each up to as long, `width` units wide,
+/// faint or dark at random.
+struct Creases {
+    cell: f64,
+    per_cell: i64,
+    width: f64,
+    salt: u64,
+}
+const LONG_CREASES: Creases = Creases { cell: 300.0, per_cell: 5, width: 1.1, salt: 0x0c4e };
+const SHORT_CREASES: Creases = Creases { cell: 110.0, per_cell: 3, width: 0.8, salt: 0x5c4e };
+/// How far they're bent, at most, in units.
+const BENT: f64 = 9.0;
 
 type Rgb = [f64; 3];
 
@@ -299,30 +335,34 @@ impl Texture {
         darkest
     }
 
-    /// How dark creases are at `p`: `per_cell` straight ones to a cell
-    /// `cell` units across, each up to as long, `width` units wide, faint
-    /// or dark at random.
-    fn creases(&self, p: [f64; 2], cell: f64, per_cell: i64, salt: u64, width: f64) -> f64 {
+    /// Crease `k` of those in cell `(cx, cy)`: its middle, which way it runs,
+    /// half its length and how dark it is.
+    fn crease(&self, creases: &Creases, cx: i64, cy: i64, k: i64) -> ([f64; 2], [f64; 2], f64, f64) {
+        let cell = creases.cell;
+        let h = hash(self.seed ^ creases.salt, cx * 8 + k, cy);
+        let u = |n: i64| unit(hash(h, n, 3));
+        let centre = [cx as f64 * cell + u(1) * cell, cy as f64 * cell + u(2) * cell];
+        let angle = u(3) * std::f64::consts::PI;
+        (centre, [angle.cos(), angle.sin()], 0.5 * cell * (0.35 + 0.65 * u(4)), 0.25 + 0.75 * u(5) * u(5))
+    }
+
+    /// How dark `creases` are at `p`.
+    fn creases(&self, p: [f64; 2], creases: &Creases) -> f64 {
         // At least a pixel wide, fainter for it.
-        let wide = width.max(1.1 / self.scale);
-        let faint = width / wide;
-        let (cx, cy) = ((p[0] / cell).floor() as i64, (p[1] / cell).floor() as i64);
+        let wide = creases.width.max(1.1 / self.scale);
+        let faint = creases.width / wide;
+        let (cx, cy) = ((p[0] / creases.cell).floor() as i64, (p[1] / creases.cell).floor() as i64);
         let mut darkest: f64 = 0.0;
         for dx in -1..=1 {
             for dy in -1..=1 {
-                for k in 0..per_cell {
-                    let h = hash(self.seed ^ salt, (cx + dx) * 8 + k, cy + dy);
-                    let u = |n: i64| unit(hash(h, n, 3));
-                    let centre = [(cx + dx) as f64 * cell + u(1) * cell, (cy + dy) as f64 * cell + u(2) * cell];
-                    let angle = u(3) * std::f64::consts::PI;
-                    let half = 0.5 * cell * (0.35 + 0.65 * u(4));
-                    let (dir_x, dir_y) = (angle.cos(), angle.sin());
+                for k in 0..creases.per_cell {
+                    let (centre, dir, half, dark) = self.crease(creases, cx + dx, cy + dy, k);
                     let (rx, ry) = (p[0] - centre[0], p[1] - centre[1]);
-                    let along = (rx * dir_x + ry * dir_y).clamp(-half, half);
-                    let d = ((rx - along * dir_x).powi(2) + (ry - along * dir_y).powi(2)).sqrt();
+                    let along = (rx * dir[0] + ry * dir[1]).clamp(-half, half);
+                    let d = ((rx - along * dir[0]).powi(2) + (ry - along * dir[1]).powi(2)).sqrt();
                     // Fading out toward its ends.
                     let ends = smoothstep(half, half * 0.6, along.abs());
-                    darkest = darkest.max((0.25 + 0.75 * u(5) * u(5)) * ends * smoothstep(wide, 0.0, d) * faint);
+                    darkest = darkest.max(dark * ends * smoothstep(wide, 0.0, d) * faint);
                 }
             }
         }
@@ -369,7 +409,7 @@ impl Texture {
         // Its edges only a little darker, and unevenly.
         let (into, width) = self.edge(p);
         c = mix(c, rgb(0xB9AA88), 0.35 * smoothstep(width * 0.6, -width * 0.1, into));
-        mix(c, rgb(0x4A3E30), self.specks(p, SPECK_DENSITY * 0.6))
+        mix(c, rgb(0x4A3E30), self.specks(p, CREAM_SPECK_DENSITY))
     }
 
     fn photocopy(&self, p: [f64; 2]) -> Rgb {
@@ -380,8 +420,8 @@ impl Texture {
         let mut c = mix(white, grey, 0.6 * smoothstep(0.1, 1.0, cloud) + 0.14 * smoothstep(-0.4, 0.6, self.fbm(CLOUD, p, 70.0, 4)));
         // The creases of the sheet it was copied from: long ones, and short
         // ones among them, each bent a little.
-        let bent = [p[0] + 9.0 * self.fbm(FIBRE, p, 90.0, 2), p[1] + 9.0 * self.fbm(FIBRE, [p[0] + 211.0, p[1] - 73.0], 90.0, 2)];
-        let creases = self.creases(bent, 300.0, 5, 0x0c4e, 1.1).max(0.7 * self.creases(bent, 110.0, 3, 0x5c4e, 0.8));
+        let bent = [p[0] + BENT * self.fbm(FIBRE, p, 90.0, 2), p[1] + BENT * self.fbm(FIBRE, [p[0] + 211.0, p[1] - 73.0], 90.0, 2)];
+        let creases = self.creases(bent, &LONG_CREASES).max(0.7 * self.creases(bent, &SHORT_CREASES));
         c = mix(c, rgb(0x7C7A78), 0.7 * creases);
         c = shade(c, 1.0 + 0.6 * (self.tooth(p) - 1.0));
         // A grey shadow along its edges, where the lid didn't close.
@@ -396,7 +436,7 @@ impl Texture {
         let threshold = 1.15 - 0.45 * gritty;
         let fade = (1.5 * self.scale).min(1.0);
         c = mix(c, rgb(0x2A2928), fade * (0.2 + 0.5 * gritty) * smoothstep(threshold, threshold + 0.1, n));
-        mix(c, rgb(0x1C1B1A), self.specks(p, SPECK_DENSITY * 2.5))
+        mix(c, rgb(0x1C1B1A), self.specks(p, COPY_SPECK_DENSITY))
     }
 }
 

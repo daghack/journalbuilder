@@ -9,6 +9,8 @@
 //! Everything is worked out in canvas units, so it looks the same at any
 //! scale. The region's outline is roughened by noise of its own, so a plain
 //! circle comes out as a stain.
+//!
+//! The GPU does the same in `gpu_damage/water.wgsl`: keep the two in step.
 
 use noise::{NoiseFn, Perlin};
 use parry2d::math::Vec2;
@@ -66,12 +68,28 @@ pub(super) struct Noise {
     layers: Vec<Perlin>,
 }
 
+/// How many layers of noise there are. (Past them they come round again.)
+const LAYERS: usize = 16;
+
 impl Noise {
     pub(super) fn new(seed: u32) -> Self {
-        Noise { layers: (0..16).map(|k| Perlin::new(seed.wrapping_mul(7919).wrapping_add(k * 104_729))).collect() }
+        Noise { layers: Self::seeds(seed).map(Perlin::new).collect() }
+    }
+    /// Each layer's own seed.
+    fn seeds(seed: u32) -> impl Iterator<Item = u32> {
+        (0..LAYERS as u32).map(move |k| seed.wrapping_mul(7919).wrapping_add(k * 104_729))
+    }
+    /// The layers' permutation tables, 256 numbers each, for the GPU to make
+    /// the same noise from.
+    pub(super) fn tables(seed: u32) -> Vec<u32> {
+        use noise::permutationtable::{NoiseHasher, PermutationTable};
+        Self::seeds(seed).flat_map(|seed| {
+            let table = PermutationTable::new(seed);
+            (0..256isize).map(move |v| table.hash(&[v]) as u32)
+        }).collect()
     }
     fn at(&self, layer: usize, x: f32, y: f32) -> f32 {
-        self.layers[layer].get([x as f64, y as f64]) as f32
+        self.layers[layer % LAYERS].get([x as f64, y as f64]) as f32
     }
     /// Fractal noise of `octaves`, about -1 to 1, at `p / size`.
     pub(super) fn fbm(&self, layer: usize, p: Vec2, size: f32, octaves: u32) -> f32 {
@@ -172,30 +190,40 @@ pub(super) fn distance(source: &[bool], w: usize, h: usize) -> Vec<f32> {
 pub(super) fn rasterize(outlines: &[Vec<Vec2>], x0: i64, y0: i64, w: usize, h: usize, scale: f32) -> Vec<bool> {
     let mut inside = vec![false; w * h];
     inside.par_chunks_mut(w).enumerate().for_each(|(row, cells)| {
-        let y = ((y0 + row as i64) as f32 + 0.5) / scale;
-        let mut xs: Vec<(f32, i32)> = Vec::new();
-        for poly in outlines {
-            for i in 0..poly.len() {
-                let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
-                if (a.y <= y) != (b.y <= y) {
-                    xs.push((a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x), if b.y > a.y { 1 } else { -1 }));
-                }
-            }
-        }
-        xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-        let mut winding = 0;
-        for k in 0..xs.len() {
-            winding += xs[k].1;
-            if winding != 0 && k + 1 < xs.len() {
-                let from = ((xs[k].0 * scale - 0.5).ceil() as i64 - x0).max(0) as usize;
-                let to = ((xs[k + 1].0 * scale - 0.5).floor() as i64 - x0 + 1).clamp(0, w as i64) as usize;
-                for c in cells.iter_mut().take(to).skip(from) {
-                    *c = true;
-                }
-            }
+        for (from, to) in spans(outlines, x0, y0 + row as i64, w, scale) {
+            cells[from..to].fill(true);
         }
     });
     inside
+}
+
+/// The pixels of row `y` whose centres are inside the outlines, of the `w`
+/// from `x0`: from each stretch's first to one past its last.
+pub(super) fn spans(outlines: &[Vec<Vec2>], x0: i64, y: i64, w: usize, scale: f32) -> Vec<(usize, usize)> {
+    let y = (y as f32 + 0.5) / scale;
+    let mut xs: Vec<(f32, i32)> = Vec::new();
+    for poly in outlines {
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            if (a.y <= y) != (b.y <= y) {
+                xs.push((a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x), if b.y > a.y { 1 } else { -1 }));
+            }
+        }
+    }
+    xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    let mut winding = 0;
+    let mut spans = Vec::new();
+    for pair in xs.windows(2) {
+        winding += pair[0].1;
+        if winding != 0 {
+            let from = ((pair[0].0 * scale - 0.5).ceil() as i64 - x0).max(0) as usize;
+            let to = ((pair[1].0 * scale - 0.5).floor() as i64 - x0 + 1).clamp(0, w as i64) as usize;
+            if from < to {
+                spans.push((from, to));
+            }
+        }
+    }
+    spans
 }
 
 /// The profile of a tide line across it, `t` units inside its edge: sharp
@@ -206,34 +234,51 @@ fn tide_line(t: f32) -> f32 {
     edge * (0.7 * (-t / 1.6).exp() + 0.3 * (-t / 9.0).exp())
 }
 
+impl Water {
+    /// How far past its outline it's worked out.
+    pub(super) fn margin(&self) -> f32 {
+        self.edge * 2.5 + 30.0
+    }
+
+    /// The pixels it can mark, of those in `clip`: left, top, right and
+    /// bottom. `None` if there aren't any.
+    pub(super) fn extent(&self, scale: f32, clip: (i64, i64, i64, i64)) -> Option<(i64, i64, i64, i64)> {
+        let (mut min, mut max) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+        for p in self.outlines.iter().flatten() {
+            min = min.min(*p);
+            max = max.max(*p);
+        }
+        if min.x > max.x {
+            return None;
+        }
+        let margin = self.margin();
+        let x0 = (((min.x - margin) * scale).floor() as i64).max(clip.0);
+        let y0 = (((min.y - margin) * scale).floor() as i64).max(clip.1);
+        let x1 = (((max.x + margin) * scale).ceil() as i64).min(clip.2);
+        let y1 = (((max.y + margin) * scale).ceil() as i64).min(clip.3);
+        (x0 < x1 && y0 < y1).then_some((x0, y0, x1, y1))
+    }
+
+    /// How far in from the rim each of its rings is, the first out.
+    pub(super) fn ring_gaps(&self) -> Vec<f32> {
+        let noise = Noise::new(self.seed);
+        (1..=self.rings).map(|k| {
+            let jitter = 0.5 + 0.5 * noise.at(15, k as f32 * 3.7, 0.5);
+            self.ring_gap * (k as f32 - 0.35 + 0.6 * jitter)
+        }).collect()
+    }
+}
+
 fn maps(water: &Water, scale: f32, clip: (i64, i64, i64, i64)) -> Option<Maps> {
-    let pts = water.outlines.iter().flatten();
-    let (mut min, mut max) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
-    for p in pts {
-        min = min.min(*p);
-        max = max.max(*p);
-    }
-    if min.x > max.x {
-        return None;
-    }
-    let margin = water.edge * 2.5 + 30.0;
-    let x0 = (((min.x - margin) * scale).floor() as i64).max(clip.0);
-    let y0 = (((min.y - margin) * scale).floor() as i64).max(clip.1);
-    let x1 = (((max.x + margin) * scale).ceil() as i64).min(clip.2);
-    let y1 = (((max.y + margin) * scale).ceil() as i64).min(clip.3);
-    if x0 >= x1 || y0 >= y1 {
-        return None;
-    }
+    let margin = water.margin();
+    let (x0, y0, x1, y1) = water.extent(scale, clip)?;
     let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let inside = rasterize(&water.outlines, x0, y0, w, h, scale);
     let outside: Vec<bool> = inside.iter().map(|i| !i).collect();
     let to_out = distance(&outside, w, h);
     let to_in = distance(&inside, w, h);
     let noise = Noise::new(water.seed);
-    let rings: Vec<(f32, u32)> = (1..=water.rings).map(|k| {
-        let jitter = 0.5 + 0.5 * noise.at(15, k as f32 * 3.7, 0.5);
-        (water.ring_gap * (k as f32 - 0.35 + 0.6 * jitter), k)
-    }).collect();
+    let rings: Vec<(f32, u32)> = water.ring_gaps().into_iter().zip(1..).collect();
     let n = w * h;
     let mut level = vec![0.0; n];
     let mut mark = vec![0.0; n];
@@ -339,9 +384,14 @@ fn box_rows(grid: &mut [[f32; 4]], w: usize, r: usize) {
     });
 }
 
+/// How far either way three boxes reach to blur about `sigma` pixels.
+pub(super) fn box_radius(sigma: f32) -> usize {
+    ((((12.0 * sigma * sigma / 3.0) + 1.0).sqrt() - 1.0) / 2.0).round().max(0.0) as usize
+}
+
 /// `grid` blurred about `sigma` pixels (three boxes each way).
 pub(super) fn blur(grid: &[[f32; 4]], w: usize, h: usize, sigma: f32) -> Vec<[f32; 4]> {
-    let r = ((((12.0 * sigma * sigma / 3.0) + 1.0).sqrt() - 1.0) / 2.0).round().max(0.0) as usize;
+    let r = box_radius(sigma);
     let mut out = grid.to_vec();
     for _ in 0..3 { box_rows(&mut out, w, r); }
     let mut t = transpose(&out, w, h);
@@ -349,10 +399,15 @@ pub(super) fn blur(grid: &[[f32; 4]], w: usize, h: usize, sigma: f32) -> Vec<[f3
     transpose(&t, h, w)
 }
 
+/// How much of what's above it a pixel keeps, for ink to run `length`.
+pub(super) fn kept(length: f32) -> f32 {
+    (-1.0 / length.max(1.0)).exp()
+}
+
 /// Ink carried downhill: each pixel what's above it, fading over `length`
 /// pixels.
 pub(super) fn run_down(grid: &[[f32; 4]], w: usize, h: usize, length: f32) -> Vec<[f32; 4]> {
-    let keep = (-1.0 / length.max(1.0)).exp();
+    let keep = kept(length);
     let mut t = transpose(grid, w, h);
     t.par_chunks_mut(h).for_each(|col| {
         let mut acc = [0.0f32; 4];

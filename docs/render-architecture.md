@@ -87,8 +87,11 @@ script ─> strokes ─> runs ─> tile lists ─> pixels ─> filter ─> PNG
 
 The renderer is in `src/journal/tiles/`. It takes over at `render_started` in
 `src/journal/darkly.rs`, which both `journalbuild` and the web editor call. Scripts,
-canvases, parchment, damage and stitching are as they were. The Darkly fork didn't
-need to change, and the shader code that repeats Darkly's keeps its AGPL licence.
+canvases and stitching are as they were. The Darkly fork didn't need to change, and the
+shader code that repeats Darkly's keeps its AGPL licence.
+
+What happens to a page once it's drawn (water, fire, folds) is worked on the GPU as
+well, before the PNG: [page damage](#page-damage).
 
 There are two ways to draw a tile. This is the quick one, which 33 brushes have, with
 nearly all the strokes. The rest are drawn the exact way: the same tile lists, but
@@ -212,6 +215,39 @@ The CPU finds which of a tile's pixels are inside a fill, and which of its edges
 be nearest. The GPU works out how far each pixel is from those, and from that its edge,
 colour and texture. Only fills coloured by a picture are still drawn on the CPU.
 
+## Page damage
+
+Water, fire, folds and the rest were worked out on the CPU, a pixel at a time. Now
+they're worked on the GPU, in `src/journal/gpu_damage/`, and so is the paper under
+them. Over every page of every journal, that takes 4.1 s in place of 46.9.
+
+One page, 1400 by 1900, with its paper painted and the page read back:
+
+| With | On the CPU, ms | On the GPU, ms | Times faster |
+|---|---|---|---|
+| Nothing but its paper | 205 | 16 | 13 |
+| Crumple | 920 | 46 | 20 |
+| Water, one stain as big as the page | 569 | 53 | 11 |
+| Fold | 434 | 24 | 18 |
+| Fire | 369 | 48 | 8 |
+| Tear | 339 | 35 | 10 |
+| Bleed | 295 | 28 | 11 |
+| Sun | 293 | 24 | 12 |
+| Wear | 270 | 19 | 14 |
+| Stains, gutter or deckle | 206 to 215 | 16 | 13 |
+
+- **The page stays on the GPU from one effect to the next.** Its ink goes up once. Each
+  effect works on the ink, the paper and how much of the paper is left, and only the
+  finished page comes back.
+- **Some of it is still the CPU's:** filling outlines in, where folds and stains fall,
+  and finding the scraps of paper a fire or a tear cuts loose. For the scraps, which
+  pixels are gone has to come back partway, a bit each.
+- **The CPU's version is still there.** It draws pages too big for the GPU to hold, and
+  all of them with `JOURNAL_CPU_PIXELS=1`. Both have to change together:
+  `tests/gpu_damage.rs` does every effect both ways and compares them.
+- **Pages look the same but aren't identical.** Over all 490 pages, 39 pixels are off by
+  more than 3 of 255, and the furthest off is 13.
+
 ## Making scripts faster
 
 1. **Skip a needless search** (built). Each time a closure reads a variable it
@@ -290,8 +326,10 @@ Drawing a preview at its usual size (scale 0.5) in Chrome, scripts not counted:
 | The End | 3,342 | 778 | 782 | 4 |
 | moon_wake: mostly watercolour | 1,076 | 682 | 372 | 3 |
 
-Light pages take 10 to 28 ms. The End didn't gain this time because most of its time
-isn't drawing: it's the page's water damage, which is worked out on the CPU.
+Light pages take 10 to 28 ms. The End didn't gain that time because most of its time
+wasn't drawing: it was the page's water damage, which one CPU thread did alone. That's
+on the GPU now. A 900 by 1200 page with seven effects took Chromium 4.2 s, and takes it
+0.09.
 
 A browser gives this one CPU thread, so placing dabs costs more there than natively.
 The GPU could do that too, as [Vello](https://github.com/linebender/vello) does.
@@ -330,9 +368,7 @@ In the order I'd do what's left:
 
 1. **Keep finished canvases and tiles,** and a `journalbuild` that stays running. After
    a change to one entry, a journal's other entries needn't run or draw again.
-2. **Page damage on the GPU:** water, photocopy wear and the rest. It's about 80% of
-   event_22's time once its scripts have run.
-3. **Small gains in drawing.** A quick form for Cinder would take 10 to 15 ms off a
+2. **Small gains in drawing.** A quick form for Cinder would take 10 to 15 ms off a
    dozen pages. Skipping the edge maths in the middle of a watercolour's dabs might
    save a fifth of its time. Filtering only the tiles that have ink would help light
    pages.
@@ -341,6 +377,8 @@ In the order I'd do what's left:
 
 - **Some brushes exist twice.** A quick form repeats Darkly's maths, so a change to a
   tip in the fork can leave it behind. `tests/tiles.rs` would catch that.
+- **Paper and page damage exist twice,** on the CPU and in shaders. `tests/gpu_damage.rs`
+  fails if only one of them changes.
 - **Heat.** This Mac has no fan. After a minute of steady drawing its pages took
   nearly twice as long.
 - **Bigger GPUs are untested.** I only had this Mac. The work spreads over a GPU's

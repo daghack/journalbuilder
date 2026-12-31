@@ -16,7 +16,7 @@ use image::RgbaImage;
 
 use crate::journal::compose::Placed;
 use crate::journal::darkly::{DarklyEngine, View};
-use crate::journal::parchment::{self, Sheet};
+use crate::journal::parchment::{self, Paper, Sheet};
 use crate::journal::gradient::{Gradient, GradientKind, PackedAlong};
 
 /// How a pass is coloured: its gradient, how its render sees the canvas, and
@@ -133,14 +133,14 @@ fn pipelines(device: &wgpu::Device) -> Arc<Pipelines> {
             layer: pipeline("journal-layer", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "layer_main"),
             place: pipeline("journal-place", concat!(include_str!("gpu_colour.wgsl"), include_str!("gpu_pixels.wgsl")), "place_main"),
             down: pipeline("journal-downsample", include_str!("gpu_downsample.wgsl"), "downsample_main"),
-            sheet: pipeline("journal-parchment", concat!(include_str!("noise.wgsl"), include_str!("gpu_parchment.wgsl")), "sheet_main"),
+            sheet: pipeline("journal-parchment", concat!(include_str!("noise.wgsl"), include_str!("gpu_paper.wgsl"), include_str!("gpu_parchment.wgsl")), "sheet_main"),
         });
         *cached = Some(p.clone());
         p
     })
 }
 
-fn storage(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
+pub(super) fn storage(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
     use wgpu::util::DeviceExt;
     // An empty binding isn't allowed.
     let bytes = if bytes.is_empty() { &[0u8; 16][..] } else { bytes };
@@ -151,7 +151,7 @@ fn storage(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
     })
 }
 
-fn uniform(device: &wgpu::Device, label: &str, words: &[u32]) -> wgpu::Buffer {
+pub(super) fn uniform(device: &wgpu::Device, label: &str, words: &[u32]) -> wgpu::Buffer {
     use wgpu::util::DeviceExt;
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
@@ -331,7 +331,26 @@ impl Layers {
     }
 }
 
-/// `ink` on a sheet of parchment, as `publish::page_image_async` lays it on
+/// What `gpu_paper.wgsl` reads to paint `sheet` and soak ink into it, given
+/// where the ink is and its size: its `Params`, its noise and its marks.
+pub(super) fn sheet_buffers(device: &wgpu::Device, sheet: &Sheet, ink: ((i64, i64), (u32, u32))) -> [wgpu::Buffer; 3] {
+    let texture = parchment::gpu_texture(sheet);
+    let ((x, y), (w, h)) = ink;
+    let paper = match sheet.paper {
+        Paper::Parchment => 0,
+        Paper::Cream => 1,
+        Paper::Photocopy => 2,
+    };
+    let mut params: Vec<u32> = [sheet.corner.0 as i32, sheet.corner.1 as i32, sheet.size.0 as i32, sheet.size.1 as i32, x as i32, y as i32, w as i32, h as i32]
+        .map(|v| v as u32).to_vec();
+    params.extend(words(&[texture.min[0], texture.min[1], texture.max[0], texture.max[1]]));
+    params.extend(texture.grids.as_flattened().iter().map(|v| *v as u32));
+    params.extend([sheet.scale.to_bits(), paper, 0, 0]);
+    [uniform(device, "journal-parchment-params", &params), storage(device, "journal-noise-tables", bytemuck::cast_slice(&texture.tables)),
+        storage(device, "journal-paper-marks", bytemuck::cast_slice(&texture.marks))]
+}
+
+/// `ink` on a sheet of paper, as `publish::page_image_async` lays it on
 /// the CPU (`parchment::soak`, `parchment::paint`, `compose::ink_on_paper`),
 /// or `None` if the sheet or the ink is too big for the device to hold as
 /// one buffer.
@@ -347,17 +366,8 @@ pub async fn on_parchment(engine: &DarklyEngine, ink: &Placed, sheet: &Sheet) ->
     if !fits(w, h) || !fits(ink.image.width(), ink.image.height()) {
         return Ok(None);
     }
-    let texture = parchment::gpu_texture(sheet);
     let pipes = pipelines(&device);
-    let mut params: Vec<u32> = [sheet.corner.0 as i32, sheet.corner.1 as i32, w as i32, h as i32,
-        ink.at.0 as i32, ink.at.1 as i32, ink.image.width() as i32, ink.image.height() as i32]
-        .map(|v| v as u32).to_vec();
-    params.extend(words(&[sheet.scale, texture.min[0], texture.min[1], 0.0]));
-    params.extend(words(&[texture.max[0], texture.max[1], 0.0, 0.0]));
-    params.extend([texture.speck_origin.0, texture.speck_origin.1, texture.speck_size.0 as i32, texture.speck_size.1 as i32].map(|v| v as u32));
-    let params = uniform(&device, "journal-parchment-params", &params);
-    let tables = storage(&device, "journal-noise-tables", &texture.tables.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
-    let specks = storage(&device, "journal-specks", &texture.specks.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    let [params, tables, marks] = sheet_buffers(&device, sheet, (ink.at, ink.image.dimensions()));
     let ink_buffer = storage(&device, "journal-ink", ink.image.as_raw());
     let out = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("journal-sheet"),
@@ -371,7 +381,7 @@ pub async fn on_parchment(engine: &DarklyEngine, ink: &Placed, sheet: &Sheet) ->
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: tables.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: specks.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: marks.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: ink_buffer.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 4, resource: out.as_entire_binding() },
         ],
@@ -403,7 +413,7 @@ pub struct Readback {
 impl Readback {
     /// Start reading back `buffer`, an image `size` big (or `(0, 0)` for raw
     /// bytes, see `bytes`).
-    fn start(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, size: (u32, u32)) -> Readback {
+    pub(super) fn start(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, size: (u32, u32)) -> Readback {
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("journal-readback"),
             size: buffer.size(),
@@ -440,7 +450,7 @@ impl Readback {
 
     /// The buffer's bytes, once they're back: in a browser, when the
     /// mapping's callback says so; natively, blocking until the GPU's done.
-    async fn bytes(self) -> Result<Vec<u8>, String> {
+    pub(super) async fn bytes(self) -> Result<Vec<u8>, String> {
         #[cfg(target_arch = "wasm32")]
         crate::journal::darkly::browser::until(self.ready).await?;
         #[cfg(not(target_arch = "wasm32"))]
