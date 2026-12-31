@@ -389,6 +389,8 @@ pub struct StartedPage {
     /// The page it's drawn on, on its way back too.
     over: Option<Box<StartedPage>>,
     effects: Vec<Effect>,
+    /// The colour behind it where its paper's gone.
+    background: Option<[u8; 4]>,
     /// The whole page's region, which a tile is part of.
     region: Aabb,
 }
@@ -434,14 +436,21 @@ pub async fn page_started(page: &FinishedPage, engine: &mut DarklyEngine, render
         let rendered = darkly::render_started(&canvas, engine, scale, render.supersample, render.strokes_by, &mut canvas_progress).await?;
         started.push((canvas.render_origin(scale), rendered));
     }
-    Ok(StartedPage { canvases: started, frame, label: page.label.clone(), scale, parchment: render.parchment, paper: page.paper.unwrap_or_default(), over, effects: page.effects.clone(), region })
+    Ok(StartedPage { canvases: started, frame, label: page.label.clone(), scale, parchment: render.parchment, paper: page.paper.unwrap_or_default(), over, effects: page.effects.clone(), background: page.background, region })
 }
 
 impl StartedPage {
     /// The page's image, once its canvases are back, `None` if nothing is
     /// drawn. Fails if the GPU does.
     pub async fn image(self, engine: &mut DarklyEngine) -> Result<Option<RgbaImage>, String> {
-        self.image_on(engine, None).await
+        // Behind the finished page only: a page drawn on another shows its
+        // own background through the other's holes, not the other's.
+        let background = self.background.filter(|_| self.parchment);
+        let mut image = self.image_on(engine, None).await?;
+        if let (Some(image), Some(colour)) = (&mut image, background) {
+            compose::lay_behind(image, image::Rgba(colour));
+        }
+        Ok(image)
     }
 
     /// The bare sheet of paper at the bottom of it: whose it is, and what.

@@ -1332,6 +1332,28 @@ brush.color = \"darkredd\";", BRUSH)).expect_err("bad color should fail").to_str
     }
 
     #[test]
+    fn pages_have_a_background_their_tiles_keep() {
+        let script = r##"
+            let ink = new_style(new_brush_style("black", "Ink Pen", #{ brush_size: 1.0 }), new_handwriting_style());
+            let p = new_page(#{ name: "p", size: vec2(20, 20), background: "#102030" }).add(new_canvas().add(new_line(vec2(1, 1), vec2(19, 19)), ink));
+            if p.background != "#102030" { throw "it reads back: " + p.background; }
+            journal_entry.add(p);
+            journal_entry.add(p.split(#{ columns: 2 }));
+            p.name = "bare";
+            p.background = ();
+            if p.background != () { throw "and unset"; }
+            journal_entry.add(p);
+        "##;
+        let pages = engine().build_entry_str(script).expect("script should run").finished(None);
+        let set = Some([0x10, 0x20, 0x30, 255]);
+        assert_eq!(pages.iter().map(|page| page.background).collect::<Vec<_>>(), [set, set, set, None]);
+        for (value, want) in [("3", "expected a colour string or ()"), ("\"blakc\"", "Invalid color 'blakc'")] {
+            let err = engine().build_entry_str(&format!("let p = new_page();\np.background = {};", value)).expect_err(value).to_string();
+            assert!(err.contains(want) && err.contains("line 2"), "{}: {}", want, err);
+        }
+    }
+
+    #[test]
     fn answers_list_each_run_and_its_solutions() {
         let mut engine = engine();
         engine.build_entry_str("journal_entry.add(new_page());").unwrap();

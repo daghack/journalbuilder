@@ -1,14 +1,14 @@
 //! The journal entry and its pages, as rhai scripts build them.
 
 use std::rc::Rc;
-use rhai::{CustomType, Dynamic, Engine, EvalAltResult, Map, NativeCallContext, TypeBuilder};
+use rhai::{CustomType, Dynamic, Engine, EvalAltResult, ImmutableString, Map, NativeCallContext, TypeBuilder};
 
 use super::options::{apply_props, check_keys, number};
 use super::{Canvas, CanvasData, RhaiResult, Vec2};
 use parry2d::bounding_volume::{Aabb, BoundingVolume};
 use parry2d::math::Vec2 as PVec;
 use crate::journal::canvas::Canvas as JournalCanvas;
-use crate::journal::canvas::{SvgStyle, Frame};
+use crate::journal::canvas::{parse_color, SvgStyle, Frame};
 use crate::journal::damage::Effect;
 use crate::journal::parchment::Paper;
 use crate::journal::stable_hash;
@@ -116,6 +116,9 @@ pub struct FinishedPage {
     /// The page it's drawn on instead, when it's rendered on paper: as big
     /// as this one, and cut to the same part of itself.
     pub over: Option<Box<FinishedPage>>,
+    /// What shows behind it, when it's rendered on paper, where its paper's
+    /// gone (straight sRGB); `None` for nothing.
+    pub background: Option<[u8; 4]>,
 }
 
 impl FinishedPage {
@@ -146,7 +149,7 @@ pub(super) fn check_name(caller: &str, name: Dynamic) -> Result<String, Box<Eval
 
 
 /// What `new_page` takes, as the page's properties.
-const PAGE_PROPS: [&str; 5] = ["name", "size", "margin", "svg_style", "paper"];
+const PAGE_PROPS: [&str; 6] = ["name", "size", "margin", "svg_style", "paper", "background"];
 
 /// What a page is drawn on.
 #[derive(Debug, Clone)]
@@ -191,6 +194,10 @@ pub struct Page {
     /// journal's (journal.json's `paper`), or parchment.
     #[rhai_type(skip)]
     pub(super) paper: Option<Ground>,
+    /// The colour behind it where its paper's gone, as it was given and as
+    /// it's drawn; `None` for nothing, left transparent.
+    #[rhai_type(skip)]
+    pub(super) background: Option<(ImmutableString, [u8; 4])>,
 }
 
 impl Default for Page {
@@ -204,6 +211,7 @@ impl Default for Page {
             crop: None,
             effects: Vec::new(),
             paper: None,
+            background: None,
         }
     }
 }
@@ -252,6 +260,7 @@ impl Page {
             effects: self.effects.clone(),
             paper,
             over,
+            background: self.background.as_ref().map(|(_, colour)| *colour),
         }
     }
     /// Its name as the paper of the page named `over`: its own, so its
@@ -418,6 +427,21 @@ impl Page {
         }
         Self::check_fits(CALLER, self.own_region(), &under)?;
         self.paper = Some(Ground::Page(Rc::new(under)));
+        Ok(())
+    }
+    fn get_background(&mut self) -> Dynamic {
+        self.background.as_ref().map_or(Dynamic::UNIT, |(name, _)| name.clone().into())
+    }
+    /// `page.background = "black"`, or `()` for nothing.
+    fn set_background(&mut self, background: Dynamic) -> Result<(), Box<EvalAltResult>> {
+        if background.is_unit() {
+            self.background = None;
+            return Ok(());
+        }
+        let name = background.into_immutable_string()
+            .map_err(|t| -> Box<EvalAltResult> { format!("page.background: expected a colour string or (), got {}", t).into() })?;
+        let colour = parse_color(&name).map_err(|e| -> Box<EvalAltResult> { format!("page.background: {}", e).into() })?;
+        self.background = Some((name, colour.map(|v| (v * 255.0).round() as u8)));
         Ok(())
     }
     /// The page's name in output files, given its index in the entry.
@@ -594,6 +618,7 @@ impl Page {
                 // What happened lies where it is on the whole page.
                 effects: self.effects.clone(),
                 paper,
+                background: self.background.clone(),
             }
         }).collect()
     }
@@ -617,6 +642,7 @@ impl Page {
             .with_get_set("margin", Self::get_margin, Self::set_margin)
             .with_get_set("size", Self::get_size, Self::set_size)
             .with_get_set("paper", Self::get_paper, Self::set_paper)
+            .with_get_set("background", Self::get_background, Self::set_background)
             .with_fn("split", |page: &mut Page| page.split_with(Map::new()))
             .with_fn("split", Self::split_with)
             .with_get("tile", Self::get_tile)

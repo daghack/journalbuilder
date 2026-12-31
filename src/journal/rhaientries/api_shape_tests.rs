@@ -28,7 +28,7 @@ fn constructors_take_every_settable_property() {
     // Each constructor, a value for each property, and the same value set
     // after: they read back the same.
     for (made, set, props) in [
-        ("new_page(#{OPTS})", "new_page()", r#"name: "p" | size: vec2(10, 20) | margin: 3.0 | svg_style: ()"#),
+        ("new_page(#{OPTS})", "new_page()", r#"name: "p" | size: vec2(10, 20) | margin: 3.0 | svg_style: () | background: "black""#),
         ("new_canvas(#{OPTS})", "new_canvas()", r#"name: "c""#),
         ("new_brush_style(\"red\", \"Ink Pen\", #{OPTS})", "new_brush_style(\"red\", \"Ink Pen\")",
             r#"color: "blue" | brush: "Calligraphy" | brush_size: 3.0 | min_pressure: 0.1 | max_pressure: 0.9 | pressure_profile: "taper" | pressure_wander: 0.2 | pressure_wander_length: 9.0 | pool: 0.4 | pool_depth: 0.5 | ink_load: 0.4 | redip_every: 30.0 | redip_by: "length""#),
